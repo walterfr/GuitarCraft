@@ -1,7 +1,9 @@
 package com.guitarcraft.edit
 
 import com.guitarcraft.model.Bar
+import com.guitarcraft.model.BarDirection
 import com.guitarcraft.model.Beat
+import com.guitarcraft.model.BeatAutomation
 import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
@@ -43,6 +45,28 @@ data class ScoreCursor(
     val beatIndex: Int = 0,
     val string: Int = 1,
 )
+
+/** Position of a beat within a track voice. */
+data class BeatPosition(val barIndex: Int, val beatIndex: Int) : Comparable<BeatPosition> {
+    override fun compareTo(other: BeatPosition): Int =
+        compareValuesBy(this, other, { it.barIndex }, { it.beatIndex })
+}
+
+/** Contiguous beat range selection within a single track and voice. */
+data class BeatSelection(
+    val trackIndex: Int,
+    val voiceIndex: Int,
+    val anchor: BeatPosition,
+    val focus: BeatPosition,
+) {
+    val start: BeatPosition get() = minOf(anchor, focus)
+    val end: BeatPosition get() = maxOf(anchor, focus)
+
+    fun contains(barIndex: Int, beatIndex: Int): Boolean {
+        val pos = BeatPosition(barIndex, beatIndex)
+        return pos in start..end
+    }
+}
 
 /** Reversible edit operation on an immutable [Score]. */
 interface ScoreCommand {
@@ -117,6 +141,9 @@ class ScoreEditor(
     var cursor: ScoreCursor = clampCursor(initialScore, initialCursor)
         private set
 
+    var selection: BeatSelection? = null
+        private set
+
     val canUndo: Boolean get() = commandStack.canUndo
     val canRedo: Boolean get() = commandStack.canRedo
     val undoDescription: String? get() = commandStack.undoDescription
@@ -126,34 +153,26 @@ class ScoreEditor(
         commandStack.clear()
         score = newScore
         cursor = clampCursor(newScore, newCursor)
+        selection = null
+    }
+
+    fun clearSelection() {
+        selection = null
     }
 
     fun moveLeft() {
-        val c = clampCursor(score, cursor)
-        val track = score.tracks.getOrNull(c.trackIndex) ?: return
-        cursor = when {
-            c.beatIndex > 0 -> c.copy(beatIndex = c.beatIndex - 1)
-            c.barIndex > 0 -> {
-                val prevBar = track.bars[c.barIndex - 1]
-                val vi = if (prevBar.voices.isEmpty()) 0 else c.voiceIndex.coerceIn(0, prevBar.voices.lastIndex)
-                val lastBeat = max(0, (prevBar.voices.getOrNull(vi)?.beats?.size ?: 1) - 1)
-                clampCursor(score, c.copy(barIndex = c.barIndex - 1, voiceIndex = vi, beatIndex = lastBeat))
-            }
-            else -> c
-        }
+        selection = null
+        cursor = stepLeft(clampCursor(score, cursor))
     }
 
     fun moveRight() {
-        val c = clampCursor(score, cursor)
-        val track = score.tracks.getOrNull(c.trackIndex) ?: return
-        val bar = track.bars.getOrNull(c.barIndex) ?: return
-        val voice = bar.voices.getOrNull(c.voiceIndex) ?: return
-        cursor = when {
-            c.beatIndex < voice.beats.lastIndex -> c.copy(beatIndex = c.beatIndex + 1)
-            c.barIndex < track.bars.lastIndex -> clampCursor(score, c.copy(barIndex = c.barIndex + 1, beatIndex = 0))
-            else -> c
-        }
+        selection = null
+        cursor = stepRight(clampCursor(score, cursor))
     }
+
+    fun extendSelectionLeft() = extendSelection(stepLeft(clampCursor(score, cursor)))
+
+    fun extendSelectionRight() = extendSelection(stepRight(clampCursor(score, cursor)))
 
     fun moveUp() {
         val c = clampCursor(score, cursor)
@@ -166,10 +185,12 @@ class ScoreEditor(
     }
 
     fun selectTrack(trackIndex: Int) {
+        selection = null
         cursor = clampCursor(score, cursor.copy(trackIndex = trackIndex))
     }
 
     fun setCursor(barIndex: Int, beatIndex: Int, string: Int) {
+        selection = null
         cursor = clampCursor(score, cursor.copy(barIndex = barIndex, beatIndex = beatIndex, string = string))
     }
 
@@ -332,6 +353,7 @@ class ScoreEditor(
             voice.copy(beats = newBeats)
         } ?: return
         applyCommand("Insert beat", nextScore)
+        selection = null
         cursor = clampCursor(score, c.copy(beatIndex = insertIndex))
     }
 
@@ -345,6 +367,7 @@ class ScoreEditor(
             } ?: return
             applyCommand("Delete beat", nextScore)
             cursor = clampCursor(score, c)
+            selection = clampSelection(score, cursor, selection)
         } else {
             editCurrentBeat("Clear beat to rest") { beat ->
                 beat.copy(notes = emptyList(), isRest = true, isEmpty = false)
@@ -373,6 +396,7 @@ class ScoreEditor(
             tracks = updatedTracks,
         )
         applyCommand("Append bar", nextScore)
+        selection = null
         val targetBarIndex = (score.tracks.getOrNull(c.trackIndex)?.bars?.lastIndex ?: 0)
         cursor = clampCursor(score, c.copy(barIndex = targetBarIndex, voiceIndex = 0, beatIndex = 0))
     }
@@ -471,6 +495,7 @@ class ScoreEditor(
             midiChannels = updatedChannels,
         )
         applyCommand("Add track ${newTrack.name}", nextScore)
+        selection = null
         cursor = clampCursor(score, c.copy(trackIndex = newIndex, voiceIndex = 0, beatIndex = 0, string = 1))
     }
 
@@ -500,6 +525,7 @@ class ScoreEditor(
         )
         val nextScore = score.copy(tracks = updatedTracks, midiChannels = updatedChannels)
         applyCommand("Duplicate track ${source.name}", nextScore)
+        selection = null
         cursor = clampCursor(score, c.copy(trackIndex = newIndex))
     }
 
@@ -517,6 +543,7 @@ class ScoreEditor(
         }
         val nextScore = score.copy(tracks = remainingTracks, midiChannels = updatedChannels)
         applyCommand("Delete track ${removed.name}", nextScore)
+        selection = null
         cursor = clampCursor(score, c.copy(trackIndex = c.trackIndex.coerceAtMost(score.tracks.lastIndex)))
         return true
     }
@@ -550,6 +577,7 @@ class ScoreEditor(
 
         val nextScore = score.copy(tracks = reindexedTracks, midiChannels = updatedChannels)
         applyCommand("Move track ${movedTrack.name}", nextScore)
+        selection = null
         cursor = clampCursor(score, c.copy(trackIndex = toIdx))
         return true
     }
@@ -616,6 +644,7 @@ class ScoreEditor(
         val nextScore = score.copy(masterBars = updatedMasterBars, tracks = updatedTracks)
         applyCommand("Insert bar at ${insertIdx + 1}", nextScore)
         cursor = clampCursor(score, c.copy(barIndex = insertIdx, voiceIndex = 0, beatIndex = 0))
+        selection = clampSelection(score, cursor, selection)
     }
 
     fun deleteBarAt(barIndex: Int = cursor.barIndex): Boolean {
@@ -639,6 +668,7 @@ class ScoreEditor(
             score,
             c.copy(barIndex = targetIdx.coerceAtMost(score.masterBars.lastIndex), voiceIndex = 0, beatIndex = 0),
         )
+        selection = clampSelection(score, cursor, selection)
         return true
     }
 
@@ -679,11 +709,29 @@ class ScoreEditor(
         applyCommand("Update bar ${targetIdx + 1}", score.copy(masterBars = updatedMasterBars))
     }
 
+    fun toggleMasterBarDirection(direction: BarDirection) {
+        if (score.masterBars.isEmpty()) return
+        val targetIdx = cursor.barIndex.coerceIn(0, score.masterBars.lastIndex)
+        val mb = score.masterBars[targetIdx]
+        val nextDirections = if (direction in mb.directions) {
+            mb.directions - direction
+        } else {
+            mb.directions + direction
+        }
+        val updatedMasterBars = score.masterBars.mapIndexed { idx, item ->
+            if (idx == targetIdx) item.copy(directions = nextDirections) else item
+        }
+        applyCommand("Toggle direction ${direction.name}", score.copy(masterBars = updatedMasterBars))
+    }
+
     fun selectVoice(voiceIndex: Int) {
         val targetVoice = voiceIndex.coerceIn(0, 1)
         val c = clampCursor(score, cursor)
         val track = score.tracks.getOrNull(c.trackIndex) ?: return
         val bar = track.bars.getOrNull(c.barIndex) ?: return
+        if (targetVoice != c.voiceIndex) {
+            selection = null
+        }
         if (targetVoice == 1 && bar.voices.size < 2) {
             val paddedVoices = bar.voices.toMutableList().apply {
                 while (size < 2) add(defaultRestVoice())
@@ -728,17 +776,22 @@ class ScoreEditor(
     }
 
     fun setNoteBendPoints(points: List<BendPoint>) {
-        val normalized = points
-            .map {
-                BendPoint(
-                    position = it.position.coerceIn(0, 100),
-                    value = it.value.coerceIn(0, 300),
-                    vibrato = it.vibrato,
-                )
-            }
-            .sortedBy { it.position }
+        val normalized = normalizeBendPoints(points, minValue = 0, maxValue = 300)
         editCurrentNote("Edit bend curve") { note ->
             note.copy(effects = note.effects.copy(bendPoints = normalized))
+        }
+    }
+
+    fun setBeatAutomation(automation: BeatAutomation?) {
+        editCurrentBeat(if (automation == null) "Clear beat automation" else "Set beat automation") { beat ->
+            beat.copy(automation = automation)
+        }
+    }
+
+    fun setBeatTremoloBar(points: List<BendPoint>) {
+        val normalized = normalizeBendPoints(points, minValue = -600, maxValue = 300)
+        editCurrentBeat(if (normalized.isEmpty()) "Clear tremolo bar" else "Edit tremolo bar") { beat ->
+            beat.copy(effects = beat.effects.copy(tremoloBar = normalized))
         }
     }
 
@@ -831,6 +884,7 @@ class ScoreEditor(
             nextScore,
         )
         cursor = clampCursor(score, c)
+        selection = clampSelection(score, cursor, selection)
     }
 
     fun arrangeCurrentTrackBars() {
@@ -838,12 +892,96 @@ class ScoreEditor(
         val nextScore = ScoreTools.arrangeBars(score, c.trackIndex)
         applyCommand("Arrange bars", nextScore)
         cursor = clampCursor(score, c)
+        selection = clampSelection(score, cursor, selection)
     }
 
     fun setTuplet(tuplet: Tuplet?) = editCurrentBeat(
         if (tuplet == null) "Clear tuplet" else "Set tuplet ${tuplet.enters}:${tuplet.times}",
     ) { beat ->
         beat.copy(tuplet = tuplet)
+    }
+
+    fun copySelection(): List<Beat> {
+        val range = activeSelectionRange() ?: return emptyList()
+        return collectBeatsInRange(range)
+    }
+
+    fun cutSelection(): List<Beat> = clearSelectedBeatsToRests("Cut selection")
+
+    fun deleteSelection() {
+        clearSelectedBeatsToRests("Delete selection")
+    }
+
+    fun pasteSelection(beats: List<Beat>) {
+        if (beats.isEmpty()) return
+        val c = clampCursor(score, cursor)
+        val track = score.tracks.getOrNull(c.trackIndex) ?: return
+        if (track.bars.isEmpty() || c.voiceIndex !in 0..1) return
+
+        val sanitized = beats.map { sanitizeBeatForTrack(it, track) }
+        val mutableBars = track.bars.toMutableList()
+        var barIdx = c.barIndex.coerceIn(0, mutableBars.lastIndex)
+        var beatIdx = c.beatIndex.coerceAtLeast(0)
+        var pasteIdx = 0
+
+        while (pasteIdx < sanitized.size && barIdx <= mutableBars.lastIndex) {
+            val bar = mutableBars[barIdx]
+            val paddedVoices = if (c.voiceIndex < bar.voices.size) {
+                bar.voices.toMutableList()
+            } else {
+                bar.voices.toMutableList().apply {
+                    while (size <= c.voiceIndex) add(defaultRestVoice())
+                }
+            }
+            val voice = paddedVoices[c.voiceIndex]
+            val mutableBeats = voice.beats.toMutableList()
+            var idx = beatIdx.coerceIn(0, mutableBeats.size)
+
+            while (pasteIdx < sanitized.size && idx < mutableBeats.size) {
+                mutableBeats[idx] = sanitized[pasteIdx]
+                pasteIdx++
+                idx++
+            }
+
+            if (pasteIdx < sanitized.size && barIdx == mutableBars.lastIndex) {
+                while (pasteIdx < sanitized.size) {
+                    mutableBeats.add(sanitized[pasteIdx])
+                    pasteIdx++
+                }
+            }
+
+            paddedVoices[c.voiceIndex] = voice.copy(beats = mutableBeats)
+            mutableBars[barIdx] = bar.copy(voices = paddedVoices)
+            barIdx++
+            beatIdx = 0
+        }
+
+        val updatedTracks = score.tracks.mapIndexed { tIdx, t ->
+            if (tIdx == c.trackIndex) t.copy(bars = mutableBars) else t
+        }
+        applyCommand("Paste selection", score.copy(tracks = updatedTracks))
+        cursor = clampCursor(score, c)
+        selection = null
+    }
+
+    fun transposeSelection(semitones: Int) {
+        if (semitones == 0) return
+        val range = activeSelectionRange() ?: return
+        val track = score.tracks.getOrNull(range.trackIndex) ?: return
+        if (track.isPercussion) return
+        val maxFret = max(0, track.fretCount)
+        val label = if (semitones > 0) "+$semitones" else "$semitones"
+        transformSelectedBeats("Transpose selection $label", range) { beat ->
+            if (beat.notes.isEmpty()) {
+                beat
+            } else {
+                beat.copy(
+                    notes = beat.notes.map { note ->
+                        note.copy(fret = (note.fret + semitones).coerceIn(0, maxFret))
+                    },
+                )
+            }
+        }
     }
 
     fun copyCurrentBeat(): Beat? {
@@ -887,6 +1025,7 @@ class ScoreEditor(
         }
         applyCommand("Paste bar ${targetBarIndex + 1}", score.copy(tracks = updatedTracks))
         cursor = clampCursor(score, c.copy(barIndex = targetBarIndex))
+        selection = clampSelection(score, cursor, selection)
     }
 
     fun transposeTrack(semitones: Int, trackIndex: Int = cursor.trackIndex) {
@@ -916,6 +1055,7 @@ class ScoreEditor(
         if (!commandStack.canUndo) return false
         score = commandStack.undo(score)
         cursor = clampCursor(score, cursor)
+        selection = clampSelection(score, cursor, selection)
         return true
     }
 
@@ -923,12 +1063,181 @@ class ScoreEditor(
         if (!commandStack.canRedo) return false
         score = commandStack.redo(score)
         cursor = clampCursor(score, cursor)
+        selection = clampSelection(score, cursor, selection)
         return true
     }
 
     private fun applyCommand(description: String, nextScore: Score) {
         if (nextScore == score) return
         score = commandStack.apply(score, SnapshotCommand(description, score, nextScore))
+    }
+
+    private fun stepLeft(c: ScoreCursor): ScoreCursor {
+        val track = score.tracks.getOrNull(c.trackIndex) ?: return c
+        return when {
+            c.beatIndex > 0 -> c.copy(beatIndex = c.beatIndex - 1)
+            c.barIndex > 0 -> {
+                val prevBar = track.bars[c.barIndex - 1]
+                val vi = if (prevBar.voices.isEmpty()) 0 else c.voiceIndex.coerceIn(0, prevBar.voices.lastIndex)
+                val lastBeat = max(0, (prevBar.voices.getOrNull(vi)?.beats?.size ?: 1) - 1)
+                clampCursor(score, c.copy(barIndex = c.barIndex - 1, voiceIndex = vi, beatIndex = lastBeat))
+            }
+            else -> c
+        }
+    }
+
+    private fun stepRight(c: ScoreCursor): ScoreCursor {
+        val track = score.tracks.getOrNull(c.trackIndex) ?: return c
+        val bar = track.bars.getOrNull(c.barIndex) ?: return c
+        val voice = bar.voices.getOrNull(c.voiceIndex) ?: return c
+        return when {
+            c.beatIndex < voice.beats.lastIndex -> c.copy(beatIndex = c.beatIndex + 1)
+            c.barIndex < track.bars.lastIndex -> clampCursor(score, c.copy(barIndex = c.barIndex + 1, beatIndex = 0))
+            else -> c
+        }
+    }
+
+    private fun extendSelection(nextCursor: ScoreCursor) {
+        val c = clampCursor(score, cursor)
+        if (score.tracks.getOrNull(c.trackIndex)?.bars?.isEmpty() != false) return
+        val existing = selection
+        val anchor = if (
+            existing != null &&
+            existing.trackIndex == c.trackIndex &&
+            existing.voiceIndex == c.voiceIndex
+        ) {
+            existing.anchor
+        } else {
+            BeatPosition(c.barIndex, c.beatIndex)
+        }
+        cursor = nextCursor
+        val focus = BeatPosition(nextCursor.barIndex, nextCursor.beatIndex)
+        selection = BeatSelection(
+            trackIndex = c.trackIndex,
+            voiceIndex = c.voiceIndex,
+            anchor = anchor,
+            focus = focus,
+        )
+    }
+
+    private fun activeSelectionRange(): BeatSelection? {
+        val sel = selection
+        if (sel != null) {
+            val track = score.tracks.getOrNull(sel.trackIndex)
+            if (track != null && track.bars.isNotEmpty()) return sel
+        }
+        val c = clampCursor(score, cursor)
+        if (score.tracks.getOrNull(c.trackIndex)?.bars?.isEmpty() != false) return null
+        val pos = BeatPosition(c.barIndex, c.beatIndex)
+        return BeatSelection(
+            trackIndex = c.trackIndex,
+            voiceIndex = c.voiceIndex,
+            anchor = pos,
+            focus = pos,
+        )
+    }
+
+    private fun collectBeatsInRange(range: BeatSelection): List<Beat> {
+        val track = score.tracks.getOrNull(range.trackIndex) ?: return emptyList()
+        if (track.bars.isEmpty()) return emptyList()
+        val start = range.start
+        val end = range.end
+        val fromBar = start.barIndex.coerceIn(0, track.bars.lastIndex)
+        val toBar = end.barIndex.coerceIn(0, track.bars.lastIndex)
+        if (fromBar > toBar) return emptyList()
+
+        val collected = mutableListOf<Beat>()
+        for (barIdx in fromBar..toBar) {
+            val voice = track.bars[barIdx].voices.getOrNull(range.voiceIndex) ?: continue
+            if (voice.beats.isEmpty()) continue
+            val fromBeat = if (barIdx == start.barIndex) start.beatIndex.coerceIn(0, voice.beats.lastIndex) else 0
+            val toBeat = if (barIdx == end.barIndex) end.beatIndex.coerceIn(0, voice.beats.lastIndex) else voice.beats.lastIndex
+            for (beatIdx in fromBeat..toBeat) {
+                collected.add(voice.beats[beatIdx])
+            }
+        }
+        return collected
+    }
+
+    private fun clearSelectedBeatsToRests(description: String): List<Beat> {
+        val range = activeSelectionRange() ?: return emptyList()
+        val copied = collectBeatsInRange(range)
+        transformSelectedBeats(description, range) { beat ->
+            Beat(
+                duration = beat.duration,
+                isDotted = beat.isDotted,
+                tuplet = beat.tuplet,
+                isRest = true,
+            )
+        }
+        return copied
+    }
+
+    private inline fun transformSelectedBeats(
+        description: String,
+        range: BeatSelection,
+        transform: (Beat) -> Beat,
+    ) {
+        val track = score.tracks.getOrNull(range.trackIndex) ?: return
+        if (track.bars.isEmpty()) return
+        val start = range.start
+        val end = range.end
+        val fromBar = start.barIndex.coerceIn(0, track.bars.lastIndex)
+        val toBar = end.barIndex.coerceIn(0, track.bars.lastIndex)
+        if (fromBar > toBar) return
+
+        val updatedBars = track.bars.mapIndexed { barIdx, bar ->
+            if (barIdx !in fromBar..toBar) {
+                bar
+            } else {
+                val voice = bar.voices.getOrNull(range.voiceIndex)
+                if (voice == null || voice.beats.isEmpty()) {
+                    bar
+                } else {
+                    val fromBeat = if (barIdx == start.barIndex) start.beatIndex.coerceIn(0, voice.beats.lastIndex) else 0
+                    val toBeat = if (barIdx == end.barIndex) end.beatIndex.coerceIn(0, voice.beats.lastIndex) else voice.beats.lastIndex
+                    if (fromBeat > toBeat) {
+                        bar
+                    } else {
+                        val updatedBeats = voice.beats.mapIndexed { beatIdx, beat ->
+                            if (beatIdx in fromBeat..toBeat) transform(beat) else beat
+                        }
+                        val updatedVoices = bar.voices.mapIndexed { vIdx, v ->
+                            if (vIdx == range.voiceIndex) v.copy(beats = updatedBeats) else v
+                        }
+                        bar.copy(voices = updatedVoices)
+                    }
+                }
+            }
+        }
+        val updatedTracks = score.tracks.mapIndexed { tIdx, t ->
+            if (tIdx == range.trackIndex) t.copy(bars = updatedBars) else t
+        }
+        applyCommand(description, score.copy(tracks = updatedTracks))
+    }
+
+    private fun normalizeBendPoints(points: List<BendPoint>, minValue: Int, maxValue: Int): List<BendPoint> =
+        points
+            .map {
+                BendPoint(
+                    position = it.position.coerceIn(0, 100),
+                    value = it.value.coerceIn(minValue, maxValue),
+                    vibrato = it.vibrato,
+                )
+            }
+            .sortedBy { it.position }
+
+    private fun clampSelection(targetScore: Score, currentCursor: ScoreCursor, sel: BeatSelection?): BeatSelection? {
+        if (sel == null) return null
+        if (sel.trackIndex != currentCursor.trackIndex) return null
+        val track = targetScore.tracks.getOrNull(sel.trackIndex) ?: return null
+        val start = sel.start
+        val end = sel.end
+        if (start.barIndex !in track.bars.indices || end.barIndex !in track.bars.indices) return null
+        val startVoice = track.bars[start.barIndex].voices.getOrNull(sel.voiceIndex) ?: return null
+        val endVoice = track.bars[end.barIndex].voices.getOrNull(sel.voiceIndex) ?: return null
+        if (start.beatIndex !in startVoice.beats.indices || end.beatIndex !in endVoice.beats.indices) return null
+        return sel
     }
 
     private fun currentTrack(): Track? = score.tracks.getOrNull(cursor.trackIndex)

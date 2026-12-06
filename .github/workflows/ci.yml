@@ -35,7 +35,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run tests and build Desktop JAR & Android APK
-        run: ./gradlew :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug --no-daemon --stacktrace
 
       - name: Upload JUnit test results
         if: always()
@@ -49,7 +49,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: guitarcraft-android-debug-apk
-          path: composeApp/build/outputs/apk/debug/composeApp-debug.apk
+          path: androidApp/build/outputs/apk/debug/androidApp-debug.apk
 
       - name: Upload Desktop JAR
         uses: actions/upload-artifact@v7

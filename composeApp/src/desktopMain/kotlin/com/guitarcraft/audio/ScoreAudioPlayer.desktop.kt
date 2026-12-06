@@ -27,6 +27,9 @@ actual class ScoreAudioPlayer {
     private var mixState: TrackMixState = TrackMixState()
 
     @Volatile
+    private var activeBpm: Int = 120
+
+    @Volatile
     private var playing: Boolean = false
 
     @Volatile
@@ -67,6 +70,7 @@ actual class ScoreAudioPlayer {
             this.lastReportedBeat = -1
             this.metronomeCursor.reset(sequence, 0L)
             this.metronomeSyncNeeded = false
+            this.activeBpm = sequence.tempoBpm.coerceAtLeast(1)
         }
     }
 
@@ -90,6 +94,7 @@ actual class ScoreAudioPlayer {
                     lastReportedBeat = -1
                 }
                 val startTick = currentTick.toLong()
+                activeBpm = resolveBpmAtTick(seq, startTick)
                 metronomeCursor.reset(seq, startTick)
                 metronomeSyncNeeded = false
                 val loopStart = loopRangeTicks?.takeIf { it.second > it.first }?.first
@@ -132,6 +137,7 @@ actual class ScoreAudioPlayer {
             lastReportedBeat = -1
             metronomeCursor.reset(sequence, 0L)
             metronomeSyncNeeded = false
+            activeBpm = sequence?.tempoBpm?.coerceAtLeast(1) ?: 120
             threadToJoin = workerThread
             workerThread = null
         }
@@ -168,6 +174,7 @@ actual class ScoreAudioPlayer {
     private fun seekToTickLocked(seq: SequencedScore, targetTick: Long) {
         currentTick = targetTick.toDouble()
         eventCursor = findFirstEventIndexAtOrAfter(seq.events, targetTick)
+        activeBpm = resolveBpmAtTick(seq, targetTick)
         lastReportedBar = -1
         lastReportedBeat = -1
         metronomeCursor.reset(seq, targetTick)
@@ -293,7 +300,7 @@ actual class ScoreAudioPlayer {
             val dtSec = ((nowNs - lastNs).coerceAtLeast(0L)) / 1_000_000_000.0
             lastNs = nowNs
 
-            val effBpm = (seq.tempoBpm * tempoScale.toDouble()).coerceIn(10.0, 600.0)
+            val effBpm = (activeBpm * tempoScale.toDouble()).coerceIn(10.0, 600.0)
             val ticksPerSec = (effBpm / 60.0) * seq.ppq
 
             var posBar = -1
@@ -337,6 +344,9 @@ actual class ScoreAudioPlayer {
                             is MidiEvent.PitchBend -> {
                                 channels?.getOrNull(ev.channel)?.pitchBend = ev.value
                             }
+                            is MidiEvent.TempoChange -> {
+                                activeBpm = ev.tempoBpm.coerceAtLeast(1)
+                            }
                             is MidiEvent.BeatMarker -> {
                                 if (ev.barIndex != lastReportedBar || ev.beatIndex != lastReportedBeat) {
                                     lastReportedBar = ev.barIndex
@@ -370,6 +380,7 @@ actual class ScoreAudioPlayer {
                         allNotesOffLocked(resetPitchBend = true)
                         currentTick = loop.first.toDouble()
                         eventCursor = findFirstEventIndexAtOrAfter(seq.events, loop.first)
+                        activeBpm = resolveBpmAtTick(seq, loop.first)
                         lastReportedBar = -1
                         lastReportedBeat = -1
                         metronomeCursor.reset(seq, loop.first)
@@ -433,7 +444,7 @@ actual class ScoreAudioPlayer {
             }
             val beatStartNs = System.nanoTime()
             while (playing && !closed && playGeneration == gen) {
-                val effBpm = (seq.tempoBpm * tempoScale.toDouble()).coerceIn(10.0, 600.0)
+                val effBpm = (activeBpm * tempoScale.toDouble()).coerceIn(10.0, 600.0)
                 val beatDurationNs = ((60.0 / effBpm) * 1_000_000_000.0).toLong()
                 val elapsedNs = System.nanoTime() - beatStartNs
                 if (elapsedNs >= beatDurationNs) break
@@ -503,6 +514,17 @@ actual class ScoreAudioPlayer {
                 }
             }
         }
+    }
+
+    private fun resolveBpmAtTick(seq: SequencedScore, targetTick: Long): Int {
+        var bpm = seq.tempoBpm.coerceAtLeast(1)
+        for (ev in seq.events) {
+            if (ev.tick > targetTick) break
+            if (ev is MidiEvent.TempoChange) {
+                bpm = ev.tempoBpm.coerceAtLeast(1)
+            }
+        }
+        return bpm
     }
 
     private fun replayProgramChangesUpToLocked(seq: SequencedScore, targetTick: Long) {

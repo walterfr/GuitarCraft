@@ -52,13 +52,13 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run tests & build artifacts
-        run: ./gradlew :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug -PappVersion=${{ steps.meta.outputs.version }} --no-daemon --stacktrace
+        run: ./gradlew :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug -PappVersion=${{ steps.meta.outputs.version }} --no-daemon --stacktrace
 
       - name: Stage release artifacts
         shell: bash
         run: |
           mkdir -p release-assets
-          cp composeApp/build/outputs/apk/debug/composeApp-debug.apk "release-assets/GuitarCRAFT-v${{ steps.meta.outputs.version }}-android-debug.apk"
+          cp androidApp/build/outputs/apk/debug/androidApp-debug.apk "release-assets/GuitarCRAFT-v${{ steps.meta.outputs.version }}-android-debug.apk"
           DESKTOP_JAR=$(ls composeApp/build/libs/*.jar | head -n 1)
           cp "$DESKTOP_JAR" "release-assets/GuitarCRAFT-v${{ steps.meta.outputs.version }}-desktop.jar"
 

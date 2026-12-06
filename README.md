@@ -3,8 +3,8 @@
 [![CI](https://github.com/walterfr/GuitarCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/walterfr/GuitarCraft/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/walterfr/GuitarCraft)](https://github.com/walterfr/GuitarCraft/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin-2.1.10-7F52FF.svg)](https://kotlinlang.org/docs/multiplatform.html)
-[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.7.3-4285F4.svg)](https://www.jetbrains.com/compose-multiplatform/)
+[![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF.svg)](https://kotlinlang.org/docs/multiplatform.html)
+[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-4285F4.svg)](https://www.jetbrains.com/compose-multiplatform/)
 
 Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and standard score editor, player, and practice studio targeting **Windows Desktop (JVM)** and **Android**.
 
@@ -17,14 +17,15 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
   - **Export:** Guitar Pro `.gp` (`Gp7Writer` + `GpifWriter`), MusicXML 4.0 `.musicxml` (`MusicXmlWriter`), Standard MIDI `.mid` (`MidiWriter`), Vector **PDF 1.4** (`ScorePdfWriter`), **SVG** (`ScoreSvgWriter`), and 44.1 kHz stereo **WAV** (`WavAudioRenderer`).
 - **Notation & Tablature Rendering:**
   - Proportional layout engine (`ScoreLayoutEngine`) with system wrapping, beaming, tuplets, staff pitch mapping, and dedicated GM percussion notation (`PercussionMap` with cross/circle-cross/diamond/triangle drum heads + drum legend).
-  - SMuFL **Bravura** notation glyphs (`Bravura.otf`), clefs, key/time signatures, stems, rests, bends, slides, hammer-ons/pull-offs, harmonics, vibrato, palm mute, repeats, chord diagrams, zoom, persistent light-paper mode, and multi-track view.
+  - SMuFL **Bravura** notation glyphs (`Bravura.otf`), clefs, key/time signatures, stems, rests, **H-bar multirests**, **musical directions** (`D.C.`, `D.S.`, `Segno`, `Coda`, `To Coda`, `Fine`), bends, slides, hammer-ons/pull-offs, harmonics, vibrato, palm mute, repeats, chord diagrams, zoom, persistent light-paper mode, **Focus Active Track**, **Horizontal Continuous Layout**, and multi-track view.
 - **960 PPQ Playback, Backing Track & Mixer Engine:**
-  - **Desktop (JVM):** `javax.sound` Gervill synthesizer with custom `.sf2` SoundFont picker, SoundFont setup guide, and drag-and-drop (`.gp*`, `.musicxml`, `.mxl`, `.json`, `.sf2`, `.wav`).
+  - **Desktop (JVM):** `javax.sound` Gervill synthesizer with custom `.sf2` SoundFont picker, SoundFont setup guide, native **OS printing (`Ctrl+P`)**, fullscreen (`F11`), and drag-and-drop (`.gp*`, `.musicxml`, `.mxl`, `.json`, `.sf2`, `.wav`).
   - **Android:** 44.1 kHz Karplus-Strong plucked-string & multi-drum synthesizer (`AudioTrack`).
-  - Synchronized **Backing Track** playback (`BackingTrackPlayer` with volume & ms offset sync), recent files history, Transport LCD, A–B loop highlighting, Speed Trainer, count-in, playback metronome, and per-track Mute/Solo/Volume mixer.
+  - **Beat Automations & Directions:** `ScoreSequencer` follows `D.C.` / `D.S.` / `Coda` / `Fine` navigation, `MidiEvent.TempoChange` mid-song automations, volume scaling, and tremolo/whammy pitch ramps.
+  - Synchronized **Backing Track** playback (`BackingTrackPlayer` + `BackingWaveformBar` visual peak scrubber with seek, volume & ms offset sync), recent files history, Transport LCD, A–B loop highlighting, Speed Trainer, count-in, playback metronome, and per-track Mute/Solo/Volume mixer.
 - **Tablature Editor, Rhythm Tools & Interactive Studio Views:**
   - Studio vector icons (`StudioIcons`) on transport/docks plus **Bravura SMuFL** glyph buttons in `EditingPalettePanel` (all 6 slide types, pickstrokes, brush, arpeggio, tapping, slap/pop, fade, staccato/accents, trill, tremolo picking, and beat text/lyrics).
-  - Full cursor navigation (`ScoreCursor`), Undo/Redo (`CommandStack`), 2-digit fret entry (`FretInputBuffer`), **Command Palette (`Ctrl+E`)**, **Check Bar Duration (`F4`)**, **Complete/Reduce Rests**, **Bar Arranger**, **Scale Finder**, string shift (`Alt+Up/Down`), track reordering, **Graphical Bend Curve Editor** (`BendCurveEditorDialog`), **Chord Library** (38 shapes), interactive **Fretboard** (12 scales), **Piano Keyboard (`C2–B5`)**, **GM Drum Kit pads**, Inspector, and Global View matrix.
+  - Full cursor navigation (`ScoreCursor`), **Beat Range Selection (`Shift+Left/Right`, `Esc`, `Ctrl+X/C/V`, `Del`)** with range transpose, Undo/Redo (`CommandStack`), 2-digit fret entry (`FretInputBuffer`), **Command Palette (`Ctrl+E`)**, **Check Bar Duration (`F4`)**, **Complete/Reduce Rests**, **Bar Arranger**, **Scale Finder**, string shift (`Alt+Up/Down`), track reordering, **Graphical Bend Curve Editor** (`BendCurveEditorDialog`), **Whammy/Tremolo Bar Editor** (`WhammyBarEditorDialog`), **Beat Automation Editor** (`BeatAutomationDialog`), **Chord Library** (38 shapes), interactive **Fretboard** (12 scales), **Piano Keyboard (`C2–B5`)**, **GM Drum Kit pads**, Inspector, and Global View matrix.
 - **Practice Tools:**
   - Chromatic YIN pitch tuner (`YinPitchDetector`, `< 2` cents accuracy on guitar/bass presets) + sample-accurate standalone metronome with Tap Tempo.
 
@@ -51,21 +52,23 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
 
 ```text
 GuitarCRAFT/
-├── core/                  # Pure Kotlin Multiplatform library (jvm + androidTarget)
+├── core/                  # Pure Kotlin Multiplatform library (jvm + android)
 │   └── src/
 │       ├── commonMain/    # ScoreModel, MusicTheory, ScoreEditor, ScoreTools, ScoreLayoutEngine,
-│       │                  # ScoreSequencer, MidiWriter, WavAudioRenderer, PitchDetector,
-│       │                  # ScoreSvgWriter, ScorePdfWriter, PercussionMap, ScoreLoader,
-│       │                  # Gp3Gp4Reader, Gp5Reader, GpxReader, GpifReader/Writer,
-│       │                  # Gp7Reader/Writer, MusicXmlReader/Writer, JsonTabReader
-│       └── jvmTest/       # 18 unit & fixture test suites (82 tests)
-├── composeApp/            # Compose Multiplatform UI + platform audio/file engines
+│       │                  # MultirestGrouper, ScoreSequencer, MidiWriter, WavAudioRenderer,
+│       │                  # WavWaveformAnalyzer, PitchDetector, ScoreSvgWriter, ScorePdfWriter,
+│       │                  # PercussionMap, ScoreLoader, Gp3Gp4Reader, Gp5Reader, GpxReader,
+│       │                  # GpifReader/Writer, Gp7Reader/Writer, MusicXmlReader/Writer, JsonTabReader
+│       └── jvmTest/       # 20 unit & fixture test suites (99 tests)
+├── composeApp/            # Compose Multiplatform UI + KMP Android/Desktop audio & file engines
 │   └── src/
 │       ├── commonMain/    # GP8-style workspace, TabView (Bravura SMuFL), StudioIcons,
-│       │                  # CommandPalette, BarCheck, ScaleFinder, Piano, DrumKit,
-│       │                  # Mixer, Palette, Inspector, Fretboard, GlobalView, ToolsPanel
-│       ├── desktopMain/   # JVM Window, AWT dialogs, Gervill/.sf2, Windows ICO/MSI config
-│       └── androidMain/   # Android Activity, AudioTrack Karplus-Strong synth, mic tuner
+│       │                  # CommandPalette, BarCheck, ScaleFinder, WhammyBarEditor,
+│       │                  # BeatAutomation, BackingWaveformBar, Piano, DrumKit, Mixer,
+│       │                  # Palette, Inspector, Fretboard, GlobalView, ToolsPanel
+│       ├── desktopMain/   # JVM Window, AWT dialogs, DesktopScorePrinter, Gervill/.sf2, MSI/EXE
+│       └── androidMain/   # AudioTrack Karplus-Strong synth, MediaPlayer backing, mic tuner
+├── androidApp/            # Dedicated AGP 9 Android application module (MainActivity, manifest, assets)
 ├── fixtures/              # Checked-in .gp3, .gp4, .gp5, and .gpx test fixtures
 └── .github/workflows/     # CI (Linux + Windows MSI) & tagged Release automation
 ```
@@ -77,7 +80,8 @@ GuitarCRAFT/
 ### Prerequisites
 
 - **JDK 17** (e.g. Eclipse Temurin or Microsoft OpenJDK 17)
-- **Android SDK** (`compileSdk = 35`, `minSdk = 24`, `targetSdk = 35`) — set `ANDROID_HOME` or create a gitignored `local.properties` file:
+- **Toolchain:** Gradle `9.9.3`, Kotlin `2.5.0`, Compose Multiplatform `1.13.0`, AGP `9.5.3`
+- **Android SDK** (`compileSdk = 37.2`, `minSdk = 24`, `targetSdk = 36`) — set `ANDROID_HOME` or create a gitignored `local.properties` file:
   ```properties
   sdk.dir=C:\\Users\\<user>\\AppData\\Local\\Android\\Sdk
   ```
@@ -94,7 +98,7 @@ GuitarCRAFT/
 .\gradlew.bat :composeApp:run
 
 # Build Android Debug APK & Desktop JAR
-.\gradlew.bat :composeApp:desktopJar :composeApp:assembleDebug
+.\gradlew.bat :composeApp:desktopJar :androidApp:assembleDebug
 
 # Package Windows portable app & MSI installer (with .gp* file associations)
 .\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi
@@ -103,7 +107,7 @@ GuitarCRAFT/
 **Linux / macOS:**
 
 ```bash
-./gradlew :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug
+./gradlew :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug
 ```
 
 Optional external corpus stress test (`CorpusStressTest`): set `GUITARCRAFT_CORPUS_DIR` to a local folder of `.gp3`/`.gp4`/`.gp5`/`.gpx` files before running `:core:jvmTest`.

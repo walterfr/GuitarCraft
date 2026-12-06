@@ -1,5 +1,6 @@
 package com.guitarcraft.audio
 
+import com.guitarcraft.model.BarDirection
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.MasterBar
@@ -57,6 +58,13 @@ sealed class MidiEvent(
         override val tick: Long,
         override val barIndex: Int,
         override val beatIndex: Int,
+    ) : MidiEvent(tick, barIndex, beatIndex)
+
+    data class TempoChange(
+        override val tick: Long,
+        override val barIndex: Int,
+        override val beatIndex: Int,
+        val tempoBpm: Int,
     ) : MidiEvent(tick, barIndex, beatIndex)
 }
 
@@ -163,9 +171,10 @@ class ScoreSequencer {
             )
         }
 
-        val barOrder = unrollMasterBars(score.masterBars)
+        val barOrder = expandPlayOrder(score.masterBars)
         val barTickRanges = ArrayList<BarTickRange>(barOrder.size)
         val activeNotes = LinkedHashMap<NoteKey, ActiveNote>()
+        val emittedTempoTicks = HashSet<Long>()
         var currentTick = 0L
 
         for (mbIndex in barOrder) {
@@ -189,6 +198,18 @@ class ScoreSequencer {
                         val beatTicks = computeBeatTicks(beat)
                         val beatStartTick = voiceTick
 
+                        val autoTempo = beat.automation?.tempoBpm
+                        if (autoTempo != null && emittedTempoTicks.add(beatStartTick)) {
+                            events.add(
+                                MidiEvent.TempoChange(
+                                    tick = beatStartTick,
+                                    barIndex = mbIndex,
+                                    beatIndex = beatIdx,
+                                    tempoBpm = autoTempo.coerceIn(20, 400),
+                                ),
+                            )
+                        }
+
                         if (beat.isRest) {
                             flushVoiceActiveNotes(activeNotes, track.index, vIdx, beatStartTick, events)
                         } else if (!beat.isEmpty) {
@@ -204,6 +225,18 @@ class ScoreSequencer {
                                     beatStartTick = beatStartTick,
                                     durationTicks = beatTicks,
                                     activeNotes = activeNotes,
+                                    events = events,
+                                )
+                            }
+                            if (beat.effects.tremoloBar.isNotEmpty() && beat.notes.none { it.effects.bendPoints.isNotEmpty() }) {
+                                emitTremoloBarRamp(
+                                    points = beat.effects.tremoloBar,
+                                    startTick = beatStartTick,
+                                    beatTicks = beatTicks,
+                                    barIndex = mbIndex,
+                                    beatIndex = beatIdx,
+                                    channel = channel,
+                                    trackIndex = track.index,
                                     events = events,
                                 )
                             }
@@ -394,6 +427,43 @@ class ScoreSequencer {
         }
     }
 
+    private fun emitTremoloBarRamp(
+        points: List<BendPoint>,
+        startTick: Long,
+        beatTicks: Long,
+        barIndex: Int,
+        beatIndex: Int,
+        channel: Int,
+        trackIndex: Int,
+        events: MutableList<MidiEvent>,
+    ) {
+        val beforeSize = events.size
+        emitBendRamp(
+            points = points,
+            startTick = startTick,
+            gateTicks = beatTicks,
+            barIndex = barIndex,
+            beatIndex = beatIndex,
+            channel = channel,
+            trackIndex = trackIndex,
+            events = events,
+        )
+        val endTick = startTick + beatTicks
+        val lastEmitted = if (events.size > beforeSize) events.last() as? MidiEvent.PitchBend else null
+        if (lastEmitted == null || lastEmitted.tick != endTick || lastEmitted.value != 8192) {
+            events.add(
+                MidiEvent.PitchBend(
+                    tick = endTick,
+                    barIndex = barIndex,
+                    beatIndex = beatIndex,
+                    channel = channel,
+                    value = 8192,
+                    trackIndex = trackIndex,
+                ),
+            )
+        }
+    }
+
     private fun emitBendRamp(
         points: List<BendPoint>,
         startTick: Long,
@@ -484,8 +554,13 @@ class ScoreSequencer {
         }
     }
 
-    internal fun unrollMasterBars(masterBars: List<MasterBar>): List<Int> {
+    internal fun unrollMasterBars(masterBars: List<MasterBar>): List<Int> =
+        expandPlayOrder(masterBars)
+
+    internal fun expandPlayOrder(masterBars: List<MasterBar>): List<Int> {
+        if (masterBars.isEmpty()) return emptyList()
         val maxBars = (masterBars.size * 8).coerceAtLeast(1)
+        val maxJumps = (masterBars.size * 4).coerceAtLeast(1)
         val order = ArrayList<Int>(masterBars.size)
         val repeatTaken = IntArray(masterBars.size)
 
@@ -493,6 +568,9 @@ class ScoreSequencer {
         var repeatStart = 0
         var pass = 1
         var inAltEnding = false
+        var hasJumped = false
+        var hasTakenToCoda = false
+        var jumpCount = 0
 
         while (idx < masterBars.size && order.size < maxBars) {
             val mb = masterBars[idx]
@@ -527,14 +605,54 @@ class ScoreSequencer {
                 pass++
                 inAltEnding = false
                 idx = repeatStart
-            } else {
-                if (mb.repeatCount > 0) {
+                continue
+            }
+
+            if (mb.repeatCount > 0) {
+                pass = 1
+                inAltEnding = false
+                repeatStart = idx + 1
+            }
+
+            val dirs = mb.directions
+            if (hasJumped && BarDirection.FINE in dirs) {
+                break
+            }
+
+            if (hasJumped && !hasTakenToCoda && BarDirection.TO_CODA in dirs && jumpCount < maxJumps) {
+                val codaIdx = masterBars.indexOfFirst { BarDirection.CODA in it.directions }
+                if (codaIdx >= 0) {
+                    hasTakenToCoda = true
+                    jumpCount++
                     pass = 1
                     inAltEnding = false
-                    repeatStart = idx + 1
+                    repeatStart = codaIdx
+                    idx = codaIdx
+                    continue
                 }
-                idx++
             }
+
+            if (!hasJumped && jumpCount < maxJumps) {
+                val jumpTarget = when {
+                    BarDirection.DC in dirs || BarDirection.DC_AL_FINE in dirs -> 0
+                    BarDirection.DS in dirs || BarDirection.DS_AL_CODA in dirs || BarDirection.DS_AL_FINE in dirs -> {
+                        val segnoIdx = masterBars.indexOfFirst { BarDirection.SEGNO in it.directions }
+                        if (segnoIdx >= 0) segnoIdx else 0
+                    }
+                    else -> -1
+                }
+                if (jumpTarget >= 0) {
+                    hasJumped = true
+                    jumpCount++
+                    pass = 1
+                    inAltEnding = false
+                    repeatStart = jumpTarget
+                    idx = jumpTarget
+                    continue
+                }
+            }
+
+            idx++
         }
 
         return order
@@ -613,14 +731,19 @@ class ScoreSequencer {
         if (note.effects.heavyAccent) vel *= 1.25
         if (note.isDead) vel *= 0.7
         if (note.isGhost) vel *= 0.6
+        val autoVolume = beat.automation?.volume
+        if (autoVolume != null) {
+            vel *= (autoVolume.coerceIn(0, 127) / 127f).toDouble()
+        }
         return vel.roundToInt().coerceIn(1, 127)
     }
 
     private fun eventPriority(event: MidiEvent): Int = when (event) {
         is MidiEvent.ProgramChange -> 0
-        is MidiEvent.NoteOff -> 1
-        is MidiEvent.PitchBend -> 2
-        is MidiEvent.NoteOn -> 3
-        is MidiEvent.BeatMarker -> 4
+        is MidiEvent.TempoChange -> 1
+        is MidiEvent.NoteOff -> 2
+        is MidiEvent.PitchBend -> 3
+        is MidiEvent.NoteOn -> 4
+        is MidiEvent.BeatMarker -> 5
     }
 }

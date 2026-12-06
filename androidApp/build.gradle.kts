@@ -1,0 +1,33 @@
+plugins {
+    alias(libs.plugins.androidApplication)
+    alias(libs.plugins.composeCompiler)
+}
+
+val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v")?.ifBlank { null } ?: "2.0.0"
+
+android {
+    namespace = "com.guitarcraft.app"
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.guitarcraft.app"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 2
+        versionName = appVersion
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation(project(":composeApp"))
+    implementation(libs.androidx.activity.compose)
+}

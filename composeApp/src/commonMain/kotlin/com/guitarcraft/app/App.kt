@@ -71,6 +71,7 @@ import com.guitarcraft.audio.TrackMixState
 import com.guitarcraft.audio.WavAudioRenderer
 import com.guitarcraft.audio.formatPlaybackTime
 import com.guitarcraft.audio.ticksToMs
+import com.guitarcraft.edit.BeatSelection
 import com.guitarcraft.edit.BendPreset
 import com.guitarcraft.edit.FretInputBuffer
 import com.guitarcraft.edit.ScoreCursor
@@ -82,14 +83,18 @@ import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.gp7.Gp7Writer
 import com.guitarcraft.io.musicxml.MusicXmlWriter
 import com.guitarcraft.model.Bar
+import com.guitarcraft.model.BarDirection
 import com.guitarcraft.model.Beat
+import com.guitarcraft.model.BeatAutomation
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.tools.ToolsPanel
+import com.guitarcraft.ui.BackingWaveformBar
 import com.guitarcraft.ui.BarCheckDialog
+import com.guitarcraft.ui.BeatAutomationDialog
 import com.guitarcraft.ui.BendCurveEditorDialog
 import com.guitarcraft.ui.ChordLibraryDialog
 import com.guitarcraft.ui.CommandAction
@@ -103,6 +108,7 @@ import com.guitarcraft.ui.PianoKeyboardPanel
 import com.guitarcraft.ui.ScaleFinderDialog
 import com.guitarcraft.ui.SoundFontGuideDialog
 import com.guitarcraft.ui.StudioIcons
+import com.guitarcraft.ui.WhammyBarEditorDialog
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -141,10 +147,15 @@ fun GuitarCraftApp(
     externalFile: LoadedScoreFile? = null,
     externalSoundFontPath: String? = null,
     externalBackingTrackPath: String? = null,
+    onRequestPrint: ((Score, trackIndex: Int, includeStandardNotation: Boolean, onStatus: (String) -> Unit) -> Unit)? = null,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
+    onLoadBackingWaveform: ((String) -> List<Float>)? = null,
 ) {
     val editor = remember { ScoreEditor(ScoreEditor.createBlankScore()) }
     var score by remember { mutableStateOf<Score?>(null) }
     var editorCursor by remember { mutableStateOf(ScoreCursor()) }
+    var editorSelection by remember { mutableStateOf<BeatSelection?>(null) }
     var loadedName by remember { mutableStateOf(initialFile?.fileName ?: "") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -157,6 +168,8 @@ fun GuitarCraftApp(
     var bottomDock by remember { mutableStateOf(BottomDock.NONE) }
     var showChordDialog by remember { mutableStateOf(false) }
     var showBendCurveDialog by remember { mutableStateOf(false) }
+    var showWhammyDialog by remember { mutableStateOf(false) }
+    var showAutomationDialog by remember { mutableStateOf(false) }
     var showSoundFontDialog by remember { mutableStateOf(false) }
     var showCommandPalette by remember { mutableStateOf(false) }
     var showBarCheckDialog by remember { mutableStateOf(false) }
@@ -167,10 +180,14 @@ fun GuitarCraftApp(
     var lightPaperTheme by remember { mutableStateOf(initialLightPaper) }
     var showAllTracks by remember { mutableStateOf(false) }
     var showChordDiagrams by remember { mutableStateOf(true) }
+    var enableMultirests by remember { mutableStateOf(false) }
+    var focusActiveTrack by remember { mutableStateOf(false) }
+    var horizontalLayout by remember { mutableStateOf(false) }
     var autoScroll by remember { mutableStateOf(true) }
 
-    // Clipboard for beat & bar copy/paste
+    // Clipboard for beat, selection & bar copy/paste
     var copiedBeat by remember { mutableStateOf<Beat?>(null) }
+    var copiedSelectionBeats by remember { mutableStateOf<List<Beat>>(emptyList()) }
     var copiedBar by remember { mutableStateOf<Bar?>(null) }
 
     // Playback & audio state
@@ -198,6 +215,7 @@ fun GuitarCraftApp(
     var soundFontLabel by remember { mutableStateOf(player.loadedSoundFontName) }
     var savedSf2Path by remember { mutableStateOf(initialSoundFontPath) }
     var backingTrackName by remember { mutableStateOf<String?>(backingPlayer.loadedName) }
+    var backingPeaks by remember { mutableStateOf<List<Float>>(emptyList()) }
     var backingVolume by remember { mutableStateOf(backingPlayer.volume) }
     var backingOffsetMs by remember { mutableStateOf(backingPlayer.offsetMs) }
 
@@ -232,6 +250,7 @@ fun GuitarCraftApp(
     fun syncFromEditor(markSequenceDirty: Boolean = true) {
         score = editor.score
         editorCursor = editor.cursor
+        editorSelection = editor.selection
         selectedTrackIndex = editor.cursor.trackIndex
         if (markSequenceDirty) {
             sequencedDirty = true
@@ -295,6 +314,7 @@ fun GuitarCraftApp(
         stopPlayback()
         fretBuffer.reset()
         editor.reset(parsed)
+        editorSelection = null
         loadedName = fileName
         errorMsg = null
         statusMessage = null
@@ -413,6 +433,7 @@ fun GuitarCraftApp(
         backingPlayer.load(path)
             .onSuccess { name ->
                 backingTrackName = name
+                backingPeaks = onLoadBackingWaveform?.invoke(path).orEmpty()
                 statusMessage = "Backing: $name"
                 if (isPlaying) {
                     score?.let { s ->
@@ -501,10 +522,43 @@ fun GuitarCraftApp(
                             bottomDock = if (bottomDock == BottomDock.FRETBOARD) BottomDock.NONE else BottomDock.FRETBOARD
                             return@onPreviewKeyEvent true
                         }
+                        event.key == Key.F11 && onToggleFullscreen != null -> {
+                            onToggleFullscreen.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+                        event.isCtrlPressed && event.key == Key.P && onRequestPrint != null -> {
+                            score?.let { s ->
+                                onRequestPrint.invoke(s, selectedTrackIndex, showStandardNotation) { msg ->
+                                    statusMessage = msg
+                                }
+                            }
+                            return@onPreviewKeyEvent true
+                        }
                     }
 
                     if (score == null) return@onPreviewKeyEvent false
                     when {
+                        event.key == Key.Escape && editorSelection != null -> {
+                            editor.clearSelection()
+                            editorSelection = null
+                            true
+                        }
+                        event.isShiftPressed && event.key == Key.DirectionLeft -> {
+                            editor.extendSelectionLeft()
+                            syncFromEditor(false)
+                            true
+                        }
+                        event.isShiftPressed && event.key == Key.DirectionRight -> {
+                            editor.extendSelectionRight()
+                            syncFromEditor(false)
+                            true
+                        }
+                        (event.key == Key.Delete || event.key == Key.Backspace) && editorSelection != null -> {
+                            if (isPlaying) stopPlayback()
+                            editor.deleteSelection()
+                            syncFromEditor(true)
+                            true
+                        }
                         event.key == Key.Spacebar -> {
                             togglePlayPause()
                             true
@@ -556,16 +610,35 @@ fun GuitarCraftApp(
                             }
                             true
                         }
+                        event.isCtrlPressed && event.key == Key.X && editorSelection != null -> {
+                            if (isPlaying) stopPlayback()
+                            copiedSelectionBeats = editor.cutSelection()
+                            syncFromEditor(true)
+                            statusMessage = "${copiedSelectionBeats.size} beat(s) recortados"
+                            true
+                        }
                         event.isCtrlPressed && event.key == Key.C -> {
-                            copiedBeat = editor.copyCurrentBeat()
-                            statusMessage = "Beat copiado"
+                            if (editorSelection != null) {
+                                copiedSelectionBeats = editor.copySelection()
+                                statusMessage = "${copiedSelectionBeats.size} beat(s) copiados"
+                            } else {
+                                copiedSelectionBeats = emptyList()
+                                copiedBeat = editor.copyCurrentBeat()
+                                statusMessage = "Beat copiado"
+                            }
                             true
                         }
                         event.isCtrlPressed && event.key == Key.V -> {
-                            copiedBeat?.let { beat ->
+                            if (copiedSelectionBeats.isNotEmpty()) {
                                 if (isPlaying) stopPlayback()
-                                editor.pasteBeat(beat)
+                                editor.pasteSelection(copiedSelectionBeats)
                                 syncFromEditor(true)
+                            } else {
+                                copiedBeat?.let { beat ->
+                                    if (isPlaying) stopPlayback()
+                                    editor.pasteBeat(beat)
+                                    syncFromEditor(true)
+                                }
                             }
                             true
                         }
@@ -600,10 +673,13 @@ fun GuitarCraftApp(
                     hasScore = score != null,
                     canUndo = editor.canUndo,
                     canRedo = editor.canRedo,
-                    hasCopiedBeat = copiedBeat != null,
+                    hasSelection = editorSelection != null,
+                    hasCopiedBeat = copiedBeat != null || copiedSelectionBeats.isNotEmpty(),
                     hasCopiedBar = copiedBar != null,
                     hasSoundFontPicker = onRequestPickSoundFont != null,
                     hasBackingTrackPicker = onRequestPickBackingTrack != null,
+                    hasPrintHandler = onRequestPrint != null,
+                    hasFullscreenToggle = onToggleFullscreen != null,
                     recentFiles = recentFiles,
                     backingTrackName = backingTrackName,
                     backingVolume = backingVolume,
@@ -615,6 +691,11 @@ fun GuitarCraftApp(
                     showAllTracks = showAllTracks,
                     showChordDiagrams = showChordDiagrams,
                     lightPaperTheme = lightPaperTheme,
+                    enableMultirests = enableMultirests,
+                    focusActiveTrack = focusActiveTrack,
+                    horizontalLayout = horizontalLayout,
+                    isFullscreen = isFullscreen,
+                    currentDirections = score?.masterBars?.getOrNull(editorCursor.barIndex)?.directions.orEmpty(),
                     countInEnabled = countInEnabled,
                     playbackMetronome = playbackMetronome,
                     speedTrainerEnabled = speedTrainerEnabled,
@@ -631,6 +712,13 @@ fun GuitarCraftApp(
                     onExportPdf = { exportPdfFile() },
                     onExportSvg = { exportSvgFile() },
                     onExportWav = { exportWavFile() },
+                    onPrint = {
+                        score?.let { s ->
+                            onRequestPrint?.invoke(s, selectedTrackIndex, showStandardNotation) { msg ->
+                                statusMessage = msg
+                            }
+                        }
+                    },
                     onOpenSoundFontGuide = { showSoundFontDialog = true },
                     onPickBackingTrack = {
                         onRequestPickBackingTrack?.invoke { path -> loadBackingTrackPath(path) }
@@ -648,6 +736,7 @@ fun GuitarCraftApp(
                     onClearBackingTrack = {
                         backingPlayer.clear()
                         backingTrackName = null
+                        backingPeaks = emptyList()
                         statusMessage = "Backing track removida"
                     },
                     onUndo = {
@@ -662,11 +751,48 @@ fun GuitarCraftApp(
                             syncFromEditor(true)
                         }
                     },
-                    onCopyBeat = { copiedBeat = editor.copyCurrentBeat(); statusMessage = "Beat copiado" },
-                    onPasteBeat = {
-                        copiedBeat?.let {
+                    onCopyBeat = {
+                        if (editorSelection != null) {
+                            copiedSelectionBeats = editor.copySelection()
+                            statusMessage = "${copiedSelectionBeats.size} beat(s) copiados"
+                        } else {
+                            copiedSelectionBeats = emptyList()
+                            copiedBeat = editor.copyCurrentBeat()
+                            statusMessage = "Beat copiado"
+                        }
+                    },
+                    onCutSelection = {
+                        if (editorSelection != null) {
                             if (isPlaying) stopPlayback()
-                            editor.pasteBeat(it)
+                            copiedSelectionBeats = editor.cutSelection()
+                            syncFromEditor(true)
+                            statusMessage = "${copiedSelectionBeats.size} beat(s) recortados"
+                        }
+                    },
+                    onPasteBeat = {
+                        if (copiedSelectionBeats.isNotEmpty()) {
+                            if (isPlaying) stopPlayback()
+                            editor.pasteSelection(copiedSelectionBeats)
+                            syncFromEditor(true)
+                        } else {
+                            copiedBeat?.let {
+                                if (isPlaying) stopPlayback()
+                                editor.pasteBeat(it)
+                                syncFromEditor(true)
+                            }
+                        }
+                    },
+                    onDeleteSelection = {
+                        if (editorSelection != null) {
+                            if (isPlaying) stopPlayback()
+                            editor.deleteSelection()
+                            syncFromEditor(true)
+                        }
+                    },
+                    onTransposeSelection = { st ->
+                        if (editorSelection != null) {
+                            if (isPlaying) stopPlayback()
+                            editor.transposeSelection(st)
                             syncFromEditor(true)
                         }
                     },
@@ -747,6 +873,13 @@ fun GuitarCraftApp(
                     onToggleHopo = { if (isPlaying) stopPlayback(); editor.toggleHammerOnPullOff(); syncFromEditor(true) },
                     onBendPreset = { p -> if (isPlaying) stopPlayback(); editor.setNoteBendPreset(p); syncFromEditor(true) },
                     onOpenBendEditor = { showBendCurveDialog = true },
+                    onOpenWhammyEditor = { showWhammyDialog = true },
+                    onOpenAutomationDialog = { showAutomationDialog = true },
+                    onToggleDirection = { dir ->
+                        if (isPlaying) stopPlayback()
+                        editor.toggleMasterBarDirection(dir)
+                        syncFromEditor(true)
+                    },
                     onHarmonic = { h -> if (isPlaying) stopPlayback(); editor.setNoteHarmonic(h); syncFromEditor(true) },
                     onToggleCountIn = {
                         countInEnabled = !countInEnabled
@@ -795,6 +928,10 @@ fun GuitarCraftApp(
                         lightPaperTheme = !lightPaperTheme
                         onLightPaperChanged?.invoke(lightPaperTheme)
                     },
+                    onToggleMultirests = { enableMultirests = !enableMultirests },
+                    onToggleFocusTrack = { focusActiveTrack = !focusActiveTrack },
+                    onToggleHorizontalLayout = { horizontalLayout = !horizontalLayout },
+                    onToggleFullscreen = { onToggleFullscreen?.invoke() },
                     onZoomChange = { delta -> zoomScale = (zoomScale + delta).coerceIn(0.6f, 1.8f) },
                 )
 
@@ -832,6 +969,9 @@ fun GuitarCraftApp(
                         zoomScale = zoomScale,
                         lightPaperTheme = lightPaperTheme,
                         showAllTracks = showAllTracks,
+                        enableMultirests = enableMultirests,
+                        focusActiveTrack = focusActiveTrack,
+                        horizontalLayout = horizontalLayout,
                         showPalette = showPalette,
                         showInspector = showInspector,
                         bottomDock = bottomDock,
@@ -886,6 +1026,9 @@ fun GuitarCraftApp(
                             onLightPaperChanged?.invoke(lightPaperTheme)
                         },
                         onToggleAllTracks = { showAllTracks = !showAllTracks },
+                        onToggleMultirests = { enableMultirests = !enableMultirests },
+                        onToggleFocusTrack = { focusActiveTrack = !focusActiveTrack },
+                        onToggleHorizontalLayout = { horizontalLayout = !horizontalLayout },
                         onTogglePalette = { showPalette = !showPalette },
                         onToggleInspector = { showInspector = !showInspector },
                         onToggleDock = { target ->
@@ -920,6 +1063,38 @@ fun GuitarCraftApp(
                                 },
                             )
                         }
+                    }
+
+                    if (backingTrackName != null) {
+                        BackingWaveformBar(
+                            trackName = backingTrackName ?: "Backing Track",
+                            peaks = backingPeaks,
+                            progress = if (totalSeqTicks > 0L) (currentPlayTick.toFloat() / totalSeqTicks.toFloat()).coerceIn(0f, 1f) else 0f,
+                            offsetMs = backingOffsetMs,
+                            volume = backingVolume,
+                            onSeekFraction = { frac ->
+                                if (totalSeqTicks > 0L) {
+                                    val targetTick = (frac.coerceIn(0f, 1f) * totalSeqTicks).roundToLong()
+                                    ensureSequenceLoaded(currentScore)
+                                    player.seekToTick(targetTick)
+                                    currentPlayTick = targetTick
+                                    if (isPlaying && backingPlayer.isLoaded) {
+                                        backingPlayer.playFromMs(ticksToMs(targetTick, currentScore.tempo, PPQ, currentTempoScale))
+                                    }
+                                }
+                            },
+                            onAdjustOffset = { deltaMs ->
+                                val next = backingOffsetMs + deltaMs
+                                backingOffsetMs = next
+                                backingPlayer.setOffsetMs(next)
+                            },
+                            onRemove = {
+                                backingPlayer.clear()
+                                backingTrackName = null
+                                backingPeaks = emptyList()
+                                statusMessage = "Backing track removida"
+                            },
+                        )
                     }
 
                     // 3. Main Studio Workspace (Responsive Wide vs Compact)
@@ -990,11 +1165,17 @@ fun GuitarCraftApp(
                                             lightPaperTheme = lightPaperTheme,
                                             showAllTracks = showAllTracks,
                                             showChordDiagrams = showChordDiagrams,
+                                            selection = editorSelection,
+                                            enableMultirests = enableMultirests,
+                                            focusActiveTrack = focusActiveTrack,
+                                            horizontalLayout = horizontalLayout,
                                             onCellTap = { barIdx, beatIdx, str ->
                                                 runCatching { focusRequester.requestFocus() }
                                                 if (showPalette) {
+                                                    editor.clearSelection()
                                                     editor.setCursor(barIdx, beatIdx, str)
                                                     editorCursor = editor.cursor
+                                                    editorSelection = null
                                                     fretBuffer.reset()
                                                 } else {
                                                     ensureSequenceLoaded(currentScore)
@@ -1293,11 +1474,17 @@ fun GuitarCraftApp(
                                         lightPaperTheme = lightPaperTheme,
                                         showAllTracks = showAllTracks,
                                         showChordDiagrams = showChordDiagrams,
+                                        selection = editorSelection,
+                                        enableMultirests = enableMultirests,
+                                        focusActiveTrack = focusActiveTrack,
+                                        horizontalLayout = horizontalLayout,
                                         onCellTap = { barIdx, beatIdx, str ->
                                             runCatching { focusRequester.requestFocus() }
                                             if (showPalette) {
+                                                editor.clearSelection()
                                                 editor.setCursor(barIdx, beatIdx, str)
                                                 editorCursor = editor.cursor
+                                                editorSelection = null
                                                 fretBuffer.reset()
                                             } else {
                                                 ensureSequenceLoaded(currentScore)
@@ -1352,6 +1539,36 @@ fun GuitarCraftApp(
                 )
             }
 
+            if (showWhammyDialog && score != null) {
+                val curBeat = currentBeatAt(score!!, editorCursor)
+                WhammyBarEditorDialog(
+                    initialPoints = curBeat?.effects?.tremoloBar.orEmpty(),
+                    onApply = { points ->
+                        if (isPlaying) stopPlayback()
+                        editor.setBeatTremoloBar(points)
+                        syncFromEditor(true)
+                        showWhammyDialog = false
+                    },
+                    onDismiss = { showWhammyDialog = false },
+                )
+            }
+
+            if (showAutomationDialog && score != null) {
+                val curScore = score!!
+                val curBeat = currentBeatAt(curScore, editorCursor)
+                BeatAutomationDialog(
+                    initial = curBeat?.automation,
+                    currentScoreTempo = curScore.tempo,
+                    onApply = { auto ->
+                        if (isPlaying) stopPlayback()
+                        editor.setBeatAutomation(auto)
+                        syncFromEditor(true)
+                        showAutomationDialog = false
+                    },
+                    onDismiss = { showAutomationDialog = false },
+                )
+            }
+
             if (showSoundFontDialog) {
                 SoundFontGuideDialog(
                     loadedSoundFontName = soundFontLabel,
@@ -1385,6 +1602,13 @@ fun GuitarCraftApp(
                     CommandAction("export.pdf", "Exportar", "Exportar Partitura PDF (.pdf)...", enabled = hasScoreLoaded) { exportPdfFile() },
                     CommandAction("export.svg", "Exportar", "Exportar Partitura SVG (.svg)...", enabled = hasScoreLoaded) { exportSvgFile() },
                     CommandAction("export.wav", "Exportar", "Exportar Áudio WAV (.wav)...", enabled = hasScoreLoaded) { exportWavFile() },
+                    CommandAction("file.print", "Arquivo", "Imprimir Partitura...", "Ctrl+P", enabled = hasScoreLoaded && onRequestPrint != null) {
+                        score?.let { s ->
+                            onRequestPrint?.invoke(s, selectedTrackIndex, showStandardNotation) { msg ->
+                                statusMessage = msg
+                            }
+                        }
+                    },
                     CommandAction("edit.undo", "Editar", "Desfazer", "Ctrl+Z", enabled = editor.canUndo) {
                         if (editor.undo()) { if (isPlaying) stopPlayback(); syncFromEditor(true) }
                     },
@@ -1409,6 +1633,13 @@ fun GuitarCraftApp(
                     CommandAction("tools.scalefinder", "Ferramentas", "Localizador de Escalas (Scale Finder)", enabled = hasScoreLoaded) { showScaleFinderDialog = true },
                     CommandAction("tools.chords", "Ferramentas", "Biblioteca de Acordes...", enabled = hasScoreLoaded) { showChordDialog = true },
                     CommandAction("fx.bend", "Efeitos", "Editor de Curva de Bend...", enabled = hasScoreLoaded) { showBendCurveDialog = true },
+                    CommandAction("fx.whammy", "Efeitos", "Editor de Alavanca (Whammy Bar)...", enabled = hasScoreLoaded) { showWhammyDialog = true },
+                    CommandAction("bar.automation", "Compasso", "Automação de Tempo / Volume / Pan...", enabled = hasScoreLoaded) { showAutomationDialog = true },
+                    CommandAction("edit.cutsel", "Editar", "Recortar Seleção de Beats", "Ctrl+X", enabled = editorSelection != null) {
+                        if (isPlaying) stopPlayback()
+                        copiedSelectionBeats = editor.cutSelection()
+                        syncFromEditor(true)
+                    },
                     CommandAction("note.shiftup", "Nota", "Mover nota para corda acima (mesma altura)", "Alt+Up", enabled = hasScoreLoaded) {
                         if (isPlaying) stopPlayback()
                         if (editor.shiftNoteToAdjacentString(-1)) syncFromEditor(true)
@@ -1445,6 +1676,12 @@ fun GuitarCraftApp(
                     CommandAction("view.paper", "Exibir", "Alternar Papel Claro / Escuro") {
                         lightPaperTheme = !lightPaperTheme
                         onLightPaperChanged?.invoke(lightPaperTheme)
+                    },
+                    CommandAction("view.multirest", "Exibir", "Alternar Multirests (Pausas Agrupadas)") { enableMultirests = !enableMultirests },
+                    CommandAction("view.focus", "Exibir", "Alternar Destacar Faixa Ativa (Focus)") { focusActiveTrack = !focusActiveTrack },
+                    CommandAction("view.horizontal", "Exibir", "Alternar Layout Horizontal Contínuo") { horizontalLayout = !horizontalLayout },
+                    CommandAction("view.fullscreen", "Exibir", "Alternar Tela Cheia", "F11", enabled = onToggleFullscreen != null) {
+                        onToggleFullscreen?.invoke()
                     },
                     CommandAction("sound.sf2", "Som", "Configurar SoundFont (.sf2)...", enabled = onRequestPickSoundFont != null) {
                         showSoundFontDialog = true
@@ -1618,10 +1855,13 @@ private fun TopMenuBar(
     hasScore: Boolean,
     canUndo: Boolean,
     canRedo: Boolean,
+    hasSelection: Boolean,
     hasCopiedBeat: Boolean,
     hasCopiedBar: Boolean,
     hasSoundFontPicker: Boolean,
     hasBackingTrackPicker: Boolean,
+    hasPrintHandler: Boolean,
+    hasFullscreenToggle: Boolean,
     recentFiles: List<RecentFileEntry>,
     backingTrackName: String?,
     backingVolume: Float,
@@ -1633,6 +1873,11 @@ private fun TopMenuBar(
     showAllTracks: Boolean,
     showChordDiagrams: Boolean,
     lightPaperTheme: Boolean,
+    enableMultirests: Boolean,
+    focusActiveTrack: Boolean,
+    horizontalLayout: Boolean,
+    isFullscreen: Boolean,
+    currentDirections: Set<BarDirection>,
     countInEnabled: Boolean,
     playbackMetronome: Boolean,
     speedTrainerEnabled: Boolean,
@@ -1646,6 +1891,7 @@ private fun TopMenuBar(
     onExportPdf: () -> Unit,
     onExportSvg: () -> Unit,
     onExportWav: () -> Unit,
+    onPrint: () -> Unit,
     onOpenSoundFontGuide: () -> Unit,
     onPickBackingTrack: () -> Unit,
     onAdjustBackingVolume: (Float) -> Unit,
@@ -1654,7 +1900,10 @@ private fun TopMenuBar(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onCopyBeat: () -> Unit,
+    onCutSelection: () -> Unit,
     onPasteBeat: () -> Unit,
+    onDeleteSelection: () -> Unit,
+    onTransposeSelection: (Int) -> Unit,
     onCopyBar: () -> Unit,
     onPasteBar: () -> Unit,
     onAddTrack: () -> Unit,
@@ -1678,6 +1927,9 @@ private fun TopMenuBar(
     onToggleHopo: () -> Unit,
     onBendPreset: (BendPreset) -> Unit,
     onOpenBendEditor: () -> Unit,
+    onOpenWhammyEditor: () -> Unit,
+    onOpenAutomationDialog: () -> Unit,
+    onToggleDirection: (BarDirection) -> Unit,
     onHarmonic: (HarmonicType?) -> Unit,
     onToggleCountIn: () -> Unit,
     onToggleClick: () -> Unit,
@@ -1697,6 +1949,10 @@ private fun TopMenuBar(
     onToggleAllTracks: () -> Unit,
     onToggleChordDiagrams: () -> Unit,
     onTogglePaperTheme: () -> Unit,
+    onToggleMultirests: () -> Unit,
+    onToggleFocusTrack: () -> Unit,
+    onToggleHorizontalLayout: () -> Unit,
+    onToggleFullscreen: () -> Unit,
     onZoomChange: (Float) -> Unit,
 ) {
     Row(
@@ -1733,14 +1989,25 @@ private fun TopMenuBar(
             MenuItem("Exportar PDF (.pdf)...", enabled = hasScore) { onOpenMenu(null); onExportPdf() }
             MenuItem("Exportar SVG (.svg)...", enabled = hasScore) { onOpenMenu(null); onExportSvg() }
             MenuItem("Exportar Áudio WAV (.wav)...", enabled = hasScore) { onOpenMenu(null); onExportWav() }
+            if (hasPrintHandler) {
+                HorizontalDivider()
+                MenuItem("Imprimir (Ctrl+P)...", enabled = hasScore) { onOpenMenu(null); onPrint() }
+            }
         }
 
         MenuChip("Editar", TopMenu.EDIT, openMenu, onOpenMenu) {
             MenuItem("Desfazer (Ctrl+Z)", enabled = canUndo) { onOpenMenu(null); onUndo() }
             MenuItem("Refazer (Ctrl+Y)", enabled = canRedo) { onOpenMenu(null); onRedo() }
             HorizontalDivider()
-            MenuItem("Copiar Beat (Ctrl+C)", enabled = hasScore) { onOpenMenu(null); onCopyBeat() }
-            MenuItem("Colar Beat (Ctrl+V)", enabled = hasScore && hasCopiedBeat) { onOpenMenu(null); onPasteBeat() }
+            MenuItem(if (hasSelection) "Copiar Seleção (Ctrl+C)" else "Copiar Beat (Ctrl+C)", enabled = hasScore) {
+                onOpenMenu(null); onCopyBeat()
+            }
+            MenuItem("Recortar Seleção (Ctrl+X)", enabled = hasScore && hasSelection) { onOpenMenu(null); onCutSelection() }
+            MenuItem("Colar (Ctrl+V)", enabled = hasScore && hasCopiedBeat) { onOpenMenu(null); onPasteBeat() }
+            MenuItem("Remover Seleção (Del)", enabled = hasScore && hasSelection) { onOpenMenu(null); onDeleteSelection() }
+            MenuItem("Transpor Seleção +1", enabled = hasScore && hasSelection) { onOpenMenu(null); onTransposeSelection(1) }
+            MenuItem("Transpor Seleção -1", enabled = hasScore && hasSelection) { onOpenMenu(null); onTransposeSelection(-1) }
+            HorizontalDivider()
             MenuItem("Copiar Compasso (Ctrl+Shift+C)", enabled = hasScore) { onOpenMenu(null); onCopyBar() }
             MenuItem("Colar Compasso (Ctrl+Shift+V)", enabled = hasScore && hasCopiedBar) { onOpenMenu(null); onPasteBar() }
         }
@@ -1760,6 +2027,15 @@ private fun TopMenuBar(
             MenuItem("Inserir Compasso Aqui", enabled = hasScore) { onOpenMenu(null); onInsertBar() }
             MenuItem("Adicionar Compasso no Fim", enabled = hasScore) { onOpenMenu(null); onAppendBar() }
             MenuItem("Remover Compasso", enabled = hasScore) { onOpenMenu(null); onDeleteBar() }
+            HorizontalDivider()
+            MenuItem("Automação Tempo / Vol / Pan...", enabled = hasScore) { onOpenMenu(null); onOpenAutomationDialog() }
+            HorizontalDivider()
+            BarDirection.entries.forEach { dir ->
+                val checked = dir in currentDirections
+                MenuItem(if (checked) "✓ Direção: ${dir.label}" else "Direção: ${dir.label}", enabled = hasScore) {
+                    onOpenMenu(null); onToggleDirection(dir)
+                }
+            }
             HorizontalDivider()
             MenuItem("Fórmula / Repetições / Marcador (Inspetor)") { onOpenMenu(null); if (!showInspector) onToggleInspector() }
         }
@@ -1792,6 +2068,7 @@ private fun TopMenuBar(
             MenuItem("Bend 1 Tom", enabled = hasScore) { onOpenMenu(null); onBendPreset(BendPreset.FULL) }
             MenuItem("Bend & Release", enabled = hasScore) { onOpenMenu(null); onBendPreset(BendPreset.FULL_RELEASE) }
             MenuItem("Editor de Curva de Bend...", enabled = hasScore) { onOpenMenu(null); onOpenBendEditor() }
+            MenuItem("Editor de Alavanca / Whammy Bar...", enabled = hasScore) { onOpenMenu(null); onOpenWhammyEditor() }
             MenuItem("Remover Bend", enabled = hasScore) { onOpenMenu(null); onBendPreset(BendPreset.NONE) }
             HorizontalDivider()
             MenuItem("Harmônico Natural", enabled = hasScore) { onOpenMenu(null); onHarmonic(HarmonicType.NATURAL) }
@@ -1862,8 +2139,14 @@ private fun TopMenuBar(
             HorizontalDivider()
             MenuItem(if (showStandardNotation) "✓ Notação Padrão" else "Notação Padrão") { onOpenMenu(null); onToggleNotation() }
             MenuItem(if (showAllTracks) "✓ Visão Multifaixa (Score)" else "Visão Multifaixa (Score)") { onOpenMenu(null); onToggleAllTracks() }
+            MenuItem(if (focusActiveTrack) "✓ Destacar Faixa Ativa (Focus)" else "Destacar Faixa Ativa (Focus)") { onOpenMenu(null); onToggleFocusTrack() }
+            MenuItem(if (enableMultirests) "✓ Multirests (Pausas Agrupadas)" else "Multirests (Pausas Agrupadas)") { onOpenMenu(null); onToggleMultirests() }
+            MenuItem(if (horizontalLayout) "✓ Layout Horizontal (Contínuo)" else "Layout Horizontal (Contínuo)") { onOpenMenu(null); onToggleHorizontalLayout() }
             MenuItem(if (showChordDiagrams) "✓ Diagramas de Acorde" else "Diagramas de Acorde") { onOpenMenu(null); onToggleChordDiagrams() }
             MenuItem(if (lightPaperTheme) "✓ Papel Claro" else "Papel Claro") { onOpenMenu(null); onTogglePaperTheme() }
+            if (hasFullscreenToggle) {
+                MenuItem(if (isFullscreen) "✓ Tela Cheia (F11)" else "Tela Cheia (F11)") { onOpenMenu(null); onToggleFullscreen() }
+            }
             HorizontalDivider()
             MenuItem("Zoom +10%") { onOpenMenu(null); onZoomChange(0.1f) }
             MenuItem("Zoom -10%") { onOpenMenu(null); onZoomChange(-0.1f) }
@@ -1929,6 +2212,9 @@ private fun TransportAndLcdBar(
     zoomScale: Float,
     lightPaperTheme: Boolean,
     showAllTracks: Boolean,
+    enableMultirests: Boolean,
+    focusActiveTrack: Boolean,
+    horizontalLayout: Boolean,
     showPalette: Boolean,
     showInspector: Boolean,
     bottomDock: BottomDock,
@@ -1945,6 +2231,9 @@ private fun TransportAndLcdBar(
     onZoomDelta: (Float) -> Unit,
     onTogglePaper: () -> Unit,
     onToggleAllTracks: () -> Unit,
+    onToggleMultirests: () -> Unit,
+    onToggleFocusTrack: () -> Unit,
+    onToggleHorizontalLayout: () -> Unit,
     onTogglePalette: () -> Unit,
     onToggleInspector: () -> Unit,
     onToggleDock: (BottomDock) -> Unit,
@@ -2122,6 +2411,21 @@ private fun TransportAndLcdBar(
                     onClick = onToggleAllTracks,
                     leadingIcon = { Icon(StudioIcons.Layers, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("Score", fontSize = 11.sp) },
+                )
+                FilterChip(
+                    selected = focusActiveTrack,
+                    onClick = onToggleFocusTrack,
+                    label = { Text("Focus", fontSize = 11.sp) },
+                )
+                FilterChip(
+                    selected = enableMultirests,
+                    onClick = onToggleMultirests,
+                    label = { Text("Multirest", fontSize = 11.sp) },
+                )
+                FilterChip(
+                    selected = horizontalLayout,
+                    onClick = onToggleHorizontalLayout,
+                    label = { Text("Horizontal", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = showPalette,

@@ -17,16 +17,15 @@ class MidiWriter {
 
     fun write(sequence: SequencedScore, trackNames: List<String> = emptyList()): ByteArray {
         val eventsByTrack = LinkedHashMap<Int, MutableList<MidiEvent>>()
+        val tempoChanges = ArrayList<MidiEvent.TempoChange>()
         for (ev in sequence.events) {
-            val trackIdx = when (ev) {
-                is MidiEvent.ProgramChange -> ev.trackIndex
-                is MidiEvent.NoteOn -> ev.trackIndex
-                is MidiEvent.NoteOff -> ev.trackIndex
-                is MidiEvent.PitchBend -> ev.trackIndex
-                is MidiEvent.BeatMarker -> null
-            }
-            if (trackIdx != null) {
-                eventsByTrack.getOrPut(trackIdx) { ArrayList() }.add(ev)
+            when (ev) {
+                is MidiEvent.ProgramChange -> eventsByTrack.getOrPut(ev.trackIndex) { ArrayList() }.add(ev)
+                is MidiEvent.NoteOn -> eventsByTrack.getOrPut(ev.trackIndex) { ArrayList() }.add(ev)
+                is MidiEvent.NoteOff -> eventsByTrack.getOrPut(ev.trackIndex) { ArrayList() }.add(ev)
+                is MidiEvent.PitchBend -> eventsByTrack.getOrPut(ev.trackIndex) { ArrayList() }.add(ev)
+                is MidiEvent.TempoChange -> tempoChanges.add(ev)
+                is MidiEvent.BeatMarker -> Unit
             }
         }
         val trackIndices = eventsByTrack.keys.sorted()
@@ -40,7 +39,7 @@ class MidiWriter {
         out.writeInt16(sequence.ppq.coerceIn(1, 0x7FFF))
 
         // Track 0: tempo + end-of-track
-        val tempoTrack = buildTempoTrack(sequence.tempoBpm)
+        val tempoTrack = buildTempoTrack(sequence.tempoBpm, tempoChanges)
         out.writeAscii("MTrk")
         out.writeInt32(tempoTrack.size)
         out.writeBytes(tempoTrack)
@@ -61,22 +60,36 @@ class MidiWriter {
         return out.toByteArray()
     }
 
-    private fun buildTempoTrack(tempoBpm: Int): ByteArray {
-        val buf = ByteBuf(32)
-        val usPerQuarter = (60_000_000L / tempoBpm.coerceAtLeast(1)).coerceIn(1L, 0xFFFFFFL)
-        writeVlq(buf, 0L)
-        buf.writeByte(0xFF)
-        buf.writeByte(0x51)
-        buf.writeByte(0x03)
-        buf.writeByte(((usPerQuarter shr 16) and 0xFFL).toInt())
-        buf.writeByte(((usPerQuarter shr 8) and 0xFFL).toInt())
-        buf.writeByte((usPerQuarter and 0xFFL).toInt())
+    private fun buildTempoTrack(
+        tempoBpm: Int,
+        tempoChanges: List<MidiEvent.TempoChange> = emptyList(),
+    ): ByteArray {
+        val buf = ByteBuf(32 + tempoChanges.size * 8)
+        writeTempoMeta(buf, delta = 0L, bpm = tempoBpm)
+        var prevTick = 0L
+        for (tc in tempoChanges.sortedBy { it.tick }) {
+            val tick = tc.tick.coerceAtLeast(prevTick)
+            val delta = tick - prevTick
+            prevTick = tick
+            writeTempoMeta(buf, delta = delta, bpm = tc.tempoBpm)
+        }
 
         writeVlq(buf, 0L)
         buf.writeByte(0xFF)
         buf.writeByte(0x2F)
         buf.writeByte(0x00)
         return buf.toByteArray()
+    }
+
+    private fun writeTempoMeta(buf: ByteBuf, delta: Long, bpm: Int) {
+        val usPerQuarter = (60_000_000L / bpm.coerceAtLeast(1)).coerceIn(1L, 0xFFFFFFL)
+        writeVlq(buf, delta)
+        buf.writeByte(0xFF)
+        buf.writeByte(0x51)
+        buf.writeByte(0x03)
+        buf.writeByte(((usPerQuarter shr 16) and 0xFFL).toInt())
+        buf.writeByte(((usPerQuarter shr 8) and 0xFFL).toInt())
+        buf.writeByte((usPerQuarter and 0xFFL).toInt())
     }
 
     private fun buildChannelTrack(
@@ -124,7 +137,7 @@ class MidiWriter {
                     buf.writeByte(lsb)
                     buf.writeByte(msb)
                 }
-                is MidiEvent.BeatMarker -> Unit
+                is MidiEvent.BeatMarker, is MidiEvent.TempoChange -> Unit
             }
         }
 

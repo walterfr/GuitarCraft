@@ -19,8 +19,8 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature/sco
 
 - **Host OS:** Windows 11 (`PowerShell 5.1` — use `;` instead of `&&`/`||` for chaining) / Linux CI (`ubuntu-latest`).
 - **JDK:** OpenJDK 17 (Temurin / Microsoft JDK 17)
-- **Android SDK:** `%LOCALAPPDATA%\Android\Sdk` (or `$ANDROID_HOME`, `compileSdk = 35`, `minSdk = 24`, `targetSdk = 35`, configured in gitignored `local.properties`)
-- **Toolchain:** Gradle `8.11.1` (`.\gradlew.bat` / `./gradlew`), Kotlin `2.1.10`, Compose Multiplatform `1.7.3`, AGP `8.7.3`.
+- **Android SDK:** `%LOCALAPPDATA%\Android\Sdk` (or `$ANDROID_HOME`, `compileSdk = 37.2`, `minSdk = 24`, `targetSdk = 36`, configured in gitignored `local.properties`)
+- **Toolchain:** Gradle `9.9.3` (`.\gradlew.bat` / `./gradlew`), Kotlin `2.5.0`, Compose Multiplatform `1.13.0`, AGP `9.5.3`.
 
 ### Essential Commands (run from repository root)
 
@@ -37,10 +37,10 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature/sco
 .\gradlew.bat :composeApp:packageMsi
 
 # Build Android Debug APK
-.\gradlew.bat :composeApp:assembleDebug
+.\gradlew.bat :androidApp:assembleDebug
 
 # Full verification gate (must pass before finishing any change)
-.\gradlew.bat :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug
+.\gradlew.bat :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug
 ```
 
 ---
@@ -50,15 +50,18 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature/sco
 ```text
 GuitarCRAFT/
 ├── AGENTS.md
-├── settings.gradle.kts                  # Modules: :core, :composeApp
+├── settings.gradle.kts                  # Modules: :core, :composeApp, :androidApp
 ├── build.gradle.kts
 ├── gradle.properties
 ├── local.properties                     # sdk.dir (Windows escaped path)
 ├── gradle/
-│   ├── libs.versions.toml               # Kotlin 2.1.10, AGP 8.7.3, Compose MP 1.7.3
-│   └── wrapper/
+│   ├── libs.versions.toml               # Kotlin 2.5.0, AGP 9.5.3, Compose MP 1.13.0
+│   └── wrapper/                         # Gradle 9.9.3
 ├── fixtures/                            # Checked-in .gp3, .gp4, .gp5 (v5.00/v5.10) & .gpx test files
-├── core/                                # KMP library (jvm + androidTarget)
+├── androidApp/                          # Android Application module (AGP 9 com.android.application)
+│   ├── build.gradle.kts
+│   └── src/main/                        # MainActivity.kt, AndroidManifest.xml, assets/
+├── core/                                # KMP library (jvm + android via androidKmpLibrary)
 │   ├── build.gradle.kts
 │   └── src/
 │       ├── commonMain/kotlin/com/guitarcraft/
@@ -271,4 +274,4 @@ Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCR
 
 - **Minimal & surgical:** Keep code concise; no speculative abstractions or unused dependencies.
 - **Test-first for parsers:** Every new format reader must assert exact byte/XML consumption and structural invariants against real fixtures.
-- **Verify before handoff:** Always run `.\gradlew.bat :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug` after code edits.
+- **Verify before handoff:** Always run `.\gradlew.bat :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug` after code edits.

@@ -4,6 +4,24 @@ All notable changes to **GuitarCRAFT** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-06
+
+### Added
+- **Wave 3 — Guitar Pro 8 Pro Parity (`:core` + `:composeApp` + `:androidApp`):**
+  - **Musical Directions & Jumps:** `BarDirection` (`Segno`, `Coda`, `To Coda`, `D.C.`, `D.C. al Fine`, `D.S.`, `D.S. al Coda`, `D.S. al Fine`, `Fine`) expanded in `ScoreSequencer`, rendered in `TabView`, `ScoreSvgWriter`, `ScorePdfWriter`, and `DesktopScorePrinter`.
+  - **Beat Automations & Mid-Song Tempo Events:** `BeatAutomation` (`tempoBpm`, `volume`, `balance`) + `MidiEvent.TempoChange` propagated across `ScoreSequencer`, `MidiWriter`, `WavAudioRenderer`, `ScoreAudioPlayer.desktop`, and `ScoreAudioPlayer.android`, with `BeatAutomationDialog`.
+  - **Whammy / Tremolo Bar Editor:** `WhammyBarEditorDialog` graphical curve editor (`-6` to `+3` tones, presets) + pitch-bend ramps in `ScoreSequencer` and `ScoreEditor.setBeatTremoloBar`.
+  - **Multi-Measure Rests (`MultirestGrouper`):** Automatic grouping of consecutive empty rests in `TabView`, `ScoreSvgWriter`, `ScorePdfWriter`, and `DesktopScorePrinter`.
+  - **Beat Range Selection:** `BeatSelection`, `Shift+Left/Right` extend, `Esc` clear, `Ctrl+X/C/V` cut/copy/paste, `Del` delete, and `transposeSelection` in `ScoreEditor` with highlight in `TabView`.
+  - **Pro Workspace Modes & Scrubber:** **Focus Active Track**, **Horizontal Continuous Layout**, `WavWaveformAnalyzer` + `BackingWaveformBar` visual peak scrubber, `DesktopScorePrinter` native OS print dialog (`Ctrl+P`), and `F11` Fullscreen toggle.
+- **Test Coverage:** Expanded to 20 JUnit suites / 99 tests (`MultirestGrouperTest`, `WavWaveformAnalyzerTest`, extended `ScoreSequencerTest` and `ScoreEditorTest`).
+
+### Changed
+- **Toolchain & Module Architecture Migration (Breaking for Gradle module paths):**
+  - Upgraded to **Gradle 9.9.3**, **AGP 9.5.3**, **Kotlin 2.5.0**, **Compose Multiplatform 1.13.0**, and Android `compileSdk 37.2`.
+  - Migrated `:core` and `:composeApp` to `com.android.kotlin.multiplatform.library` and moved the Android application entry point (`MainActivity.kt`, `AndroidManifest.xml`, `assets/`) to a dedicated `:androidApp` module (`:androidApp:assembleDebug`).
+  - Removed deprecated Compose plugin accessor shortcuts in favor of explicit `org.jetbrains.compose.*:1.13.0` coordinates and updated Dependabot grouping for Gradle dependencies.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added

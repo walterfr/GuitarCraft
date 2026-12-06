@@ -2,7 +2,10 @@ package com.guitarcraft.audio
 
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
+import com.guitarcraft.model.BarDirection
 import com.guitarcraft.model.Beat
+import com.guitarcraft.model.BeatAutomation
+import com.guitarcraft.model.BeatEffects
 import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
@@ -289,5 +292,178 @@ class ScoreSequencerTest {
             val offCounts = noteOffs.groupingBy { it.channel to it.pitch }.eachCount()
             assertEquals(onCounts, offCounts, "$name: unbalanced NoteOn/NoteOff counts")
         }
+    }
+
+    @Test
+    fun dsAlCodaNavigatesSegnoToCodaAndCoda() {
+        val masterBars = listOf(
+            MasterBar(index = 0),
+            MasterBar(index = 1, directions = setOf(BarDirection.SEGNO)),
+            MasterBar(index = 2, directions = setOf(BarDirection.TO_CODA)),
+            MasterBar(index = 3, directions = setOf(BarDirection.DS_AL_CODA)),
+            MasterBar(index = 4, directions = setOf(BarDirection.CODA)),
+            MasterBar(index = 5),
+        )
+        val order = sequencer.expandPlayOrder(masterBars)
+        assertEquals(listOf(0, 1, 2, 3, 1, 2, 4, 5), order)
+
+        val score = Score(
+            tempo = 120,
+            masterBars = masterBars,
+            tracks = listOf(
+                Track(
+                    index = 0,
+                    name = "Guitar",
+                    isPercussion = false,
+                    strings = listOf(64, 59, 55, 50, 45, 40),
+                    bars = masterBars.map { mb ->
+                        Bar(
+                            masterBarIndex = mb.index,
+                            voices = listOf(
+                                Voice(listOf(Beat(duration = Duration.WHOLE, notes = listOf(Note(1, mb.index))))),
+                            ),
+                        )
+                    },
+                ),
+            ),
+        )
+        val seq = sequencer.sequence(score)
+        assertEquals(order, seq.barTickRanges.map { it.barIndex })
+    }
+
+    @Test
+    fun dcAlFineJumpsToStartAndStopsAtFine() {
+        val masterBars = listOf(
+            MasterBar(index = 0),
+            MasterBar(index = 1, directions = setOf(BarDirection.FINE)),
+            MasterBar(index = 2, directions = setOf(BarDirection.DC_AL_FINE)),
+            MasterBar(index = 3),
+        )
+        val order = sequencer.expandPlayOrder(masterBars)
+        assertEquals(listOf(0, 1, 2, 0, 1), order)
+    }
+
+    @Test
+    fun beatAutomationEmitsTempoChangeAndScalesNoteVelocity() {
+        val track = Track(
+            index = 0,
+            name = "Guitar",
+            isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            bars = listOf(
+                Bar(
+                    masterBarIndex = 0,
+                    voices = listOf(
+                        Voice(
+                            listOf(
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    dynamic = 100,
+                                    notes = listOf(Note(string = 1, fret = 0, dynamic = 100)),
+                                ),
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    dynamic = 100,
+                                    notes = listOf(Note(string = 1, fret = 2, dynamic = 100)),
+                                    automation = BeatAutomation(tempoBpm = 160, volume = 64),
+                                ),
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    isRest = true,
+                                    automation = BeatAutomation(tempoBpm = 999),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val score = Score(
+            tempo = 120,
+            masterBars = listOf(MasterBar(index = 0)),
+            tracks = listOf(track),
+        )
+
+        val seq = sequencer.sequence(score)
+        val tempoChanges = seq.events.filterIsInstance<MidiEvent.TempoChange>()
+        assertEquals(2, tempoChanges.size)
+        assertEquals(960L, tempoChanges[0].tick)
+        assertEquals(160, tempoChanges[0].tempoBpm)
+        assertEquals(1920L, tempoChanges[1].tick)
+        assertEquals(400, tempoChanges[1].tempoBpm)
+
+        val noteOns = seq.events.filterIsInstance<MidiEvent.NoteOn>()
+        assertEquals(2, noteOns.size)
+        assertEquals(100, noteOns[0].velocity)
+        assertEquals(50, noteOns[1].velocity)
+    }
+
+    @Test
+    fun tremoloBarEmitsInterpolatedPitchBendsAndResetsAtBeatEnd() {
+        val track = Track(
+            index = 0,
+            name = "Guitar",
+            isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            bars = listOf(
+                Bar(
+                    masterBarIndex = 0,
+                    voices = listOf(
+                        Voice(
+                            listOf(
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    notes = listOf(Note(string = 1, fret = 5)),
+                                    effects = BeatEffects(
+                                        tremoloBar = listOf(
+                                            BendPoint(position = 0, value = 0),
+                                            BendPoint(position = 30, value = -100),
+                                            BendPoint(position = 60, value = -100),
+                                        ),
+                                    ),
+                                ),
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    notes = listOf(
+                                        Note(
+                                            string = 1,
+                                            fret = 7,
+                                            effects = NoteEffects(
+                                                bendPoints = listOf(
+                                                    BendPoint(position = 0, value = 0),
+                                                    BendPoint(position = 60, value = 100),
+                                                ),
+                                            ),
+                                        ),
+                                    ),
+                                    effects = BeatEffects(
+                                        tremoloBar = listOf(
+                                            BendPoint(position = 0, value = 0),
+                                            BendPoint(position = 60, value = -100),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val score = Score(
+            tempo = 120,
+            masterBars = listOf(MasterBar(index = 0)),
+            tracks = listOf(track),
+        )
+
+        val seq = sequencer.sequence(score)
+        val beat0Bends = seq.events.filterIsInstance<MidiEvent.PitchBend>().filter { it.beatIndex == 0 }
+        assertTrue(beat0Bends.size >= 3, "Expected interpolated tremolo bar ramp plus reset")
+        assertTrue(beat0Bends.any { it.value < 8192 }, "Expected downward whammy pitch bend")
+        assertEquals(8192, beat0Bends.last().value)
+        assertEquals(960L, beat0Bends.last().tick)
+
+        val beat1Bends = seq.events.filterIsInstance<MidiEvent.PitchBend>().filter { it.beatIndex == 1 }
+        assertTrue(beat1Bends.any { it.value > 8192 }, "Note bendPoints should override tremoloBar")
+        assertTrue(beat1Bends.none { it.value < 8192 }, "tremoloBar should not emit when note has bendPoints")
     }
 }

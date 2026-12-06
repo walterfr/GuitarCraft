@@ -7,8 +7,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.guitarcraft.audio.WavWaveformAnalyzer
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -192,6 +194,24 @@ fun main(args: Array<String>) = application {
             externalFile = externalFile,
             externalSoundFontPath = externalSf2Path,
             externalBackingTrackPath = externalBackingPath,
+            onRequestPrint = { s, trackIdx, showStd, onStatus ->
+                DesktopScorePrinter.printScore(s, trackIdx, showStd)
+                    .onSuccess { msg -> onStatus(msg) }
+                    .onFailure { err -> onStatus("Erro Impressão: ${err.message}") }
+            },
+            isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+            onToggleFullscreen = {
+                windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
+                    WindowPlacement.Floating
+                } else {
+                    WindowPlacement.Fullscreen
+                }
+            },
+            onLoadBackingWaveform = { path ->
+                runCatching { WavWaveformAnalyzer.extractPeaks(File(path).readBytes(), 160) }
+                    .getOrNull()
+                    .orEmpty()
+            },
         )
     }
 }

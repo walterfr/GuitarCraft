@@ -38,18 +38,39 @@ class WavAudioRenderer {
     ): ByteArray {
         val safeRate = sampleRate.coerceIn(MIN_SAMPLE_RATE, MAX_SAMPLE_RATE)
         val clampedScale = tempoScale.coerceIn(0.25f, 2.0f)
-        val effBpm = (sequence.tempoBpm.coerceAtLeast(1) * clampedScale.toDouble()).coerceIn(10.0, 600.0)
         val ppq = sequence.ppq.coerceAtLeast(1).toDouble()
-        val ticksPerSecond = (effBpm / 60.0) * ppq
-        val samplesPerTick = safeRate.toDouble() / ticksPerSecond
 
         val sortedEvents = sequence.events.sortedWith(
             compareBy<MidiEvent>({ it.tick }, { eventPriority(it) }),
         )
         val maxEventTick = sortedEvents.lastOrNull()?.tick ?: 0L
         val effectiveTotalTicks = maxOf(sequence.totalTicks, maxEventTick).coerceAtLeast(0L)
-        val totalDurationSec = (effectiveTotalTicks.toDouble() / ticksPerSecond) + TAIL_SECONDS
+
+        var activeBpm = sequence.tempoBpm.coerceAtLeast(1)
+        var curTick = 0L
+        var curSec = 0.0
+        val eventTimesSec = DoubleArray(sortedEvents.size)
+        for (i in sortedEvents.indices) {
+            val ev = sortedEvents[i]
+            val evTick = ev.tick.coerceAtLeast(curTick)
+            val deltaTicks = evTick - curTick
+            if (deltaTicks > 0L) {
+                val effBpm = (activeBpm * clampedScale.toDouble()).coerceIn(10.0, 600.0)
+                curSec += deltaTicks.toDouble() / ((effBpm / 60.0) * ppq)
+                curTick = evTick
+            }
+            eventTimesSec[i] = curSec
+            if (ev is MidiEvent.TempoChange) {
+                activeBpm = ev.tempoBpm.coerceAtLeast(1)
+            }
+        }
+        val tailTicks = (effectiveTotalTicks - curTick).coerceAtLeast(0L)
+        val endEffBpm = (activeBpm * clampedScale.toDouble()).coerceIn(10.0, 600.0)
+        val totalDurationSec = curSec + (tailTicks.toDouble() / ((endEffBpm / 60.0) * ppq)) + TAIL_SECONDS
         val totalSamples = (totalDurationSec * safeRate).roundToInt().coerceAtLeast(safeRate)
+        val eventSampleIndices = IntArray(sortedEvents.size) { i ->
+            (eventTimesSec[i] * safeRate).roundToLong().coerceIn(0L, (totalSamples - 1).toLong()).toInt()
+        }
 
         val maxDelaySamples = maxOf(2048, (safeRate / 20) + 8)
         val attackSamples = (safeRate * 0.003).roundToInt().coerceAtLeast(1)
@@ -77,14 +98,11 @@ class WavAudioRenderer {
 
         for (sampleIdx in 0 until totalSamples) {
             while (eventCursor < sortedEvents.size) {
-                val ev = sortedEvents[eventCursor]
-                val evSample = (ev.tick.coerceAtLeast(0L).toDouble() * samplesPerTick)
-                    .roundToLong()
-                    .coerceIn(0L, (totalSamples - 1).toLong())
-                    .toInt()
+                val evSample = eventSampleIndices[eventCursor]
                 if (evSample > sampleIdx) {
                     break
                 }
+                val ev = sortedEvents[eventCursor]
                 dispatchEvent(
                     ev = ev,
                     sampleRate = safeRate,
@@ -188,7 +206,7 @@ class WavAudioRenderer {
             is MidiEvent.NoteOff -> {
                 releaseVoice(voices, ev.channel, ev.pitch)
             }
-            is MidiEvent.BeatMarker -> Unit
+            is MidiEvent.BeatMarker, is MidiEvent.TempoChange -> Unit
         }
     }
 
@@ -466,11 +484,12 @@ class WavAudioRenderer {
     }
 
     private fun eventPriority(event: MidiEvent): Int = when (event) {
-        is MidiEvent.ProgramChange -> 0
-        is MidiEvent.NoteOff -> 1
-        is MidiEvent.PitchBend -> 2
-        is MidiEvent.NoteOn -> 3
-        is MidiEvent.BeatMarker -> 4
+        is MidiEvent.TempoChange -> 0
+        is MidiEvent.ProgramChange -> 1
+        is MidiEvent.NoteOff -> 2
+        is MidiEvent.PitchBend -> 3
+        is MidiEvent.NoteOn -> 4
+        is MidiEvent.BeatMarker -> 5
     }
 
     private fun writeWavHeader(

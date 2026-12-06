@@ -39,6 +39,24 @@ data class Score(
     val midiChannels: List<MidiChannel> = emptyList(),
 )
 
+enum class BarDirection(val symbol: String, val label: String) {
+    SEGNO("𝄋", "Segno"),
+    CODA("𝄌", "Coda"),
+    TO_CODA("To 𝄌", "To Coda"),
+    DC("D.C.", "Da Capo"),
+    DC_AL_FINE("D.C. al Fine", "D.C. al Fine"),
+    DS("D.S.", "Dal Segno"),
+    DS_AL_CODA("D.S. al Coda", "D.S. al Coda"),
+    DS_AL_FINE("D.S. al Fine", "D.S. al Fine"),
+    FINE("Fine", "Fine"),
+}
+
+data class BeatAutomation(
+    val tempoBpm: Int? = null,
+    val volume: Int? = null,
+    val balance: Int? = null,
+)
+
 data class MasterBar(
     val index: Int,
     val timeSignature: TimeSignature = TimeSignature(4, 4),
@@ -49,6 +67,7 @@ data class MasterBar(
     val isDoubleBar: Boolean = false,
     val marker: Marker? = null,
     val tripletFeel: TripletFeel = TripletFeel.NONE,
+    val directions: Set<BarDirection> = emptySet(),
 )
 
 data class TimeSignature(val numerator: Int, val denominator: Int)
@@ -108,6 +127,7 @@ data class Beat(
     val dynamic: Int = 95,
     val notes: List<Note> = emptyList(),
     val effects: BeatEffects = BeatEffects(),
+    val automation: BeatAutomation? = null,
 )
 
 enum class Duration(val gpValue: Int, val denominator: Int) {

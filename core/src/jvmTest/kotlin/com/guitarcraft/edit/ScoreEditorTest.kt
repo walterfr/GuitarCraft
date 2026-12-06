@@ -2,7 +2,9 @@ package com.guitarcraft.edit
 
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
+import com.guitarcraft.model.BarDirection
 import com.guitarcraft.model.Beat
+import com.guitarcraft.model.BeatAutomation
 import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
@@ -22,6 +24,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -968,5 +971,249 @@ class ScoreEditorTest {
         assertTrue(ScoreTools.checkBarDurations(editor.score).isEmpty())
         assertTrue(editor.undo())
         assertEquals(beforeArrange, editor.score)
+    }
+
+    @Test
+    fun rangeSelectionExtendLeftRightAndClearOnNavigationOrTrackChange() {
+        val original = ScoreEditor.createBlankScore(barCount = 3)
+        val editor = ScoreEditor(original)
+        // Bar 0: 2 beats, Bar 1: 2 beats, Bar 2: 1 beat
+        editor.setCursor(0, 0, 1)
+        editor.setFret(1)
+        editor.insertBeatAfter()
+        editor.setFret(2)
+        editor.setCursor(1, 0, 1)
+        editor.setFret(3)
+        editor.insertBeatAfter()
+        editor.setFret(4)
+        editor.addTrack(name = "Bass", strings = listOf(43, 38, 33, 28), midiProgram = 33)
+        editor.selectTrack(0)
+
+        // Start at (0, 1) and extend right across bar boundary to (1, 1)
+        editor.setCursor(0, 1, 1)
+        assertNull(editor.selection)
+        editor.extendSelectionRight()
+        assertEquals(BeatPosition(0, 1), editor.selection?.anchor)
+        assertEquals(BeatPosition(1, 0), editor.selection?.focus)
+        assertEquals(BeatPosition(1, 0), BeatPosition(editor.cursor.barIndex, editor.cursor.beatIndex))
+
+        editor.extendSelectionRight()
+        val forwardSel = editor.selection!!
+        assertEquals(BeatPosition(0, 1), forwardSel.start)
+        assertEquals(BeatPosition(1, 1), forwardSel.end)
+        assertFalse(forwardSel.contains(0, 0))
+        assertTrue(forwardSel.contains(0, 1))
+        assertTrue(forwardSel.contains(1, 0))
+        assertTrue(forwardSel.contains(1, 1))
+        assertFalse(forwardSel.contains(2, 0))
+
+        // Extend left past anchor -> focus becomes earlier than anchor, start..end flips cleanly
+        editor.extendSelectionLeft()
+        editor.extendSelectionLeft()
+        editor.extendSelectionLeft()
+        val backwardSel = editor.selection!!
+        assertEquals(BeatPosition(0, 1), backwardSel.anchor)
+        assertEquals(BeatPosition(0, 0), backwardSel.focus)
+        assertEquals(BeatPosition(0, 0), backwardSel.start)
+        assertEquals(BeatPosition(0, 1), backwardSel.end)
+        assertTrue(backwardSel.contains(0, 0))
+        assertTrue(backwardSel.contains(0, 1))
+
+        // Explicit clearSelection
+        editor.clearSelection()
+        assertNull(editor.selection)
+
+        // Track change clears selection
+        editor.extendSelectionRight()
+        assertNotNull(editor.selection)
+        editor.selectTrack(1)
+        assertNull(editor.selection)
+
+        // Plain navigation and reset clear selection
+        editor.extendSelectionRight()
+        assertNotNull(editor.selection)
+        editor.moveLeft()
+        assertNull(editor.selection)
+
+        editor.extendSelectionRight()
+        assertNotNull(editor.selection)
+        editor.reset(original)
+        assertNull(editor.selection)
+    }
+
+    @Test
+    fun rangeSelectionCopyCutPasteDeleteWithUndoRedo() {
+        val original = ScoreEditor.createBlankScore(barCount = 2)
+        val editor = ScoreEditor(original)
+
+        // Build Bar 0 with 3 beats (frets 3, 5 dotted eighth, 7 triplet) and Bar 1 with 2 beats (frets 9, 11)
+        editor.setCursor(0, 0, 1)
+        editor.setFret(3)
+        editor.insertBeatAfter()
+        editor.setFret(5)
+        editor.setDuration(Duration.EIGHTH)
+        editor.toggleDot()
+        editor.insertBeatAfter()
+        editor.setFret(7)
+        editor.toggleTriplet()
+
+        editor.setCursor(1, 0, 1)
+        editor.setFret(9)
+        editor.insertBeatAfter()
+        editor.setFret(11)
+
+        val beforeOps = editor.score
+
+        // Select from (0, 1) across to (1, 0) -> 3 beats: frets 5, 7, 9
+        editor.setCursor(0, 1, 1)
+        editor.extendSelectionRight()
+        editor.extendSelectionRight()
+
+        val copied = editor.copySelection()
+        assertEquals(listOf(5, 7, 9), copied.map { it.notes.single().fret })
+        assertEquals(beforeOps, editor.score)
+
+        // Cut selection -> single undoable command replacing 3 beats with rhythm-preserving rests
+        val cut = editor.cutSelection()
+        assertEquals(copied, cut)
+        assertEquals(3, editor.score.tracks[0].bars[0].voices[0].beats.size)
+        val b01 = editor.score.tracks[0].bars[0].voices[0].beats[1]
+        val b02 = editor.score.tracks[0].bars[0].voices[0].beats[2]
+        val b10 = editor.score.tracks[0].bars[1].voices[0].beats[0]
+        assertTrue(b01.isRest && b01.duration == Duration.EIGHTH && b01.isDotted)
+        assertTrue(b02.isRest && b02.tuplet == Tuplet(3, 2))
+        assertTrue(b10.isRest && b10.duration == Duration.QUARTER)
+        // Untouched beats remain intact
+        assertEquals(3, editor.score.tracks[0].bars[0].voices[0].beats[0].notes.single().fret)
+        assertEquals(11, editor.score.tracks[0].bars[1].voices[0].beats[1].notes.single().fret)
+
+        assertTrue(editor.undo())
+        assertEquals(beforeOps, editor.score)
+        assertTrue(editor.redo())
+        assertTrue(editor.score.tracks[0].bars[0].voices[0].beats[1].isRest)
+
+        // Paste 3 copied beats starting at Bar 1 beat 1 -> overwrites (1, 1) and appends 2 beats to last bar
+        editor.setCursor(1, 1, 1)
+        editor.pasteSelection(copied)
+        val bar1Beats = editor.score.tracks[0].bars[1].voices[0].beats
+        assertEquals(4, bar1Beats.size)
+        assertTrue(bar1Beats[0].isRest)
+        assertEquals(listOf(5, 7, 9), bar1Beats.drop(1).map { it.notes.single().fret })
+
+        assertTrue(editor.undo())
+        assertEquals(2, editor.score.tracks[0].bars[1].voices[0].beats.size)
+        assertEquals(11, editor.score.tracks[0].bars[1].voices[0].beats[1].notes.single().fret)
+
+        // Restore beforeOps, test deleteSelection on single current beat (no range selection)
+        assertTrue(editor.undo())
+        assertEquals(beforeOps, editor.score)
+        editor.setCursor(0, 0, 1)
+        editor.deleteSelection()
+        assertTrue(editor.score.tracks[0].bars[0].voices[0].beats[0].isRest)
+        assertTrue(editor.undo())
+        assertEquals(3, editor.score.tracks[0].bars[0].voices[0].beats[0].notes.single().fret)
+    }
+
+    @Test
+    fun transposeSelectionClampsFretsAndSupportsUndoRedo() {
+        val original = ScoreEditor.createBlankScore(barCount = 2)
+        val editor = ScoreEditor(original)
+
+        editor.setCursor(0, 0, 1)
+        editor.setFret(2)
+        editor.insertBeatAfter()
+        editor.setFret(22)
+        editor.setCursor(1, 0, 1)
+        editor.setFret(5)
+        editor.insertBeatAfter()
+        editor.setFret(12)
+
+        val beforeTranspose = editor.score
+
+        // Select (0, 1) and (1, 0) -> frets 22 and 5
+        editor.setCursor(0, 1, 1)
+        editor.extendSelectionRight()
+
+        editor.transposeSelection(4)
+        assertEquals(2, editor.score.tracks[0].bars[0].voices[0].beats[0].notes.single().fret)
+        assertEquals(24, editor.score.tracks[0].bars[0].voices[0].beats[1].notes.single().fret)
+        assertEquals(9, editor.score.tracks[0].bars[1].voices[0].beats[0].notes.single().fret)
+        assertEquals(12, editor.score.tracks[0].bars[1].voices[0].beats[1].notes.single().fret)
+
+        // Single beat transpose down when selection == null, clamping at 0
+        editor.clearSelection()
+        editor.setCursor(0, 0, 1)
+        editor.transposeSelection(-5)
+        assertEquals(0, editor.score.tracks[0].bars[0].voices[0].beats[0].notes.single().fret)
+
+        assertTrue(editor.undo())
+        assertEquals(2, editor.score.tracks[0].bars[0].voices[0].beats[0].notes.single().fret)
+        assertTrue(editor.undo())
+        assertEquals(beforeTranspose, editor.score)
+        assertTrue(editor.redo())
+        assertEquals(24, editor.score.tracks[0].bars[0].voices[0].beats[1].notes.single().fret)
+    }
+
+    @Test
+    fun toggleMasterBarDirectionRecordsUndoHistory() {
+        val original = ScoreEditor.createBlankScore(barCount = 2)
+        val editor = ScoreEditor(original)
+
+        editor.setCursor(barIndex = 1, beatIndex = 0, string = 1)
+        editor.toggleMasterBarDirection(BarDirection.SEGNO)
+        editor.toggleMasterBarDirection(BarDirection.TO_CODA)
+        assertEquals(setOf(BarDirection.SEGNO, BarDirection.TO_CODA), editor.score.masterBars[1].directions)
+
+        editor.toggleMasterBarDirection(BarDirection.SEGNO)
+        assertEquals(setOf(BarDirection.TO_CODA), editor.score.masterBars[1].directions)
+
+        assertTrue(editor.undo())
+        assertEquals(setOf(BarDirection.SEGNO, BarDirection.TO_CODA), editor.score.masterBars[1].directions)
+        assertTrue(editor.undo())
+        assertEquals(setOf(BarDirection.SEGNO), editor.score.masterBars[1].directions)
+        assertTrue(editor.undo())
+        assertEquals(original, editor.score)
+        assertTrue(editor.redo())
+        assertEquals(setOf(BarDirection.SEGNO), editor.score.masterBars[1].directions)
+    }
+
+    @Test
+    fun setBeatAutomationAndTremoloBarSupportUndoRedo() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 1))
+        editor.setFret(7)
+        val base = editor.score
+
+        val auto = BeatAutomation(tempoBpm = 148, volume = 110, balance = 64)
+        editor.setBeatAutomation(auto)
+        assertEquals(auto, currentBeat(editor).automation)
+
+        val whammy = listOf(
+            BendPoint(position = 120, value = 400),
+            BendPoint(position = -10, value = -700),
+            BendPoint(position = 50, value = -200, vibrato = true),
+        )
+        val expectedWhammy = listOf(
+            BendPoint(position = 0, value = -600),
+            BendPoint(position = 50, value = -200, vibrato = true),
+            BendPoint(position = 100, value = 300),
+        )
+        editor.setBeatTremoloBar(whammy)
+        assertEquals(expectedWhammy, currentBeat(editor).effects.tremoloBar)
+
+        editor.setBeatAutomation(null)
+        editor.setBeatTremoloBar(emptyList())
+        assertNull(currentBeat(editor).automation)
+        assertTrue(currentBeat(editor).effects.tremoloBar.isEmpty())
+
+        assertTrue(editor.undo())
+        assertEquals(expectedWhammy, currentBeat(editor).effects.tremoloBar)
+        assertTrue(editor.undo())
+        assertEquals(auto, currentBeat(editor).automation)
+        assertTrue(editor.undo())
+        assertTrue(currentBeat(editor).effects.tremoloBar.isEmpty())
+        assertTrue(editor.undo())
+        assertEquals(base, editor.score)
+        assertTrue(editor.redo())
+        assertEquals(auto, currentBeat(editor).automation)
     }
 }

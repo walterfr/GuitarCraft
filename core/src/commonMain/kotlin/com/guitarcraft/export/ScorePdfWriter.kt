@@ -312,7 +312,20 @@ private class PdfCanvas(
 internal fun normalizeWinAnsiText(text: String): String {
     if (text.isEmpty()) return ""
     val sb = StringBuilder(text.length)
-    for (ch in text) {
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        if (ch.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+            val lo = text[i + 1]
+            val codePoint = ((ch.code - 0xD800) shl 10) + (lo.code - 0xDC00) + 0x10000
+            when (codePoint) {
+                0x1D10B -> sb.append('%')
+                0x1D10C -> sb.append('O')
+                else -> sb.append('?')
+            }
+            i += 2
+            continue
+        }
         when (ch) {
             '\r', '\n', '\t' -> sb.append(' ')
             '\u2013', '\u2014' -> sb.append('-')
@@ -322,6 +335,8 @@ internal fun normalizeWinAnsiText(text: String): String {
             '\u266F' -> sb.append('#')
             '\u266D' -> sb.append('b')
             '\u266E' -> sb.append('n')
+            '\u2669' -> sb.append('q')
+            '\u2192' -> sb.append("->")
             else -> {
                 val code = ch.code
                 when {
@@ -332,6 +347,7 @@ internal fun normalizeWinAnsiText(text: String): String {
                 }
             }
         }
+        i++
     }
     return sb.toString()
 }

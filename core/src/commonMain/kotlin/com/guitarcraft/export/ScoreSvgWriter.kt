@@ -322,7 +322,9 @@ private class SvgCanvas(private val sb: StringBuilder) : ScoreCanvas {
 
 internal fun escapeXml(text: String): String {
     val out = StringBuilder(text.length)
-    for (ch in text) {
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
         when (ch) {
             '&' -> out.append("&amp;")
             '<' -> out.append("&lt;")
@@ -330,12 +332,20 @@ internal fun escapeXml(text: String): String {
             '"' -> out.append("&quot;")
             '\'' -> out.append("&apos;")
             else -> {
-                val code = ch.code
-                if (code >= 0x20 || ch == '\t' || ch == '\n' || ch == '\r') {
-                    out.append(ch)
+                if (ch.isHighSurrogate()) {
+                    if (i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                        out.append(ch).append(text[i + 1])
+                        i++
+                    }
+                } else if (!ch.isLowSurrogate()) {
+                    val code = ch.code
+                    if (code >= 0x20 || ch == '\t' || ch == '\n' || ch == '\r') {
+                        out.append(ch)
+                    }
                 }
             }
         }
+        i++
     }
     return out.toString()
 }
@@ -360,7 +370,14 @@ internal fun formatCoord(value: Float): String {
 internal fun estimateTextWidth(text: String, fontSize: Float, bold: Boolean = false): Float {
     if (text.isEmpty()) return 0f
     var units = 0f
-    for (ch in text) {
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        if (ch.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+            units += 0.72f
+            i += 2
+            continue
+        }
         units += when (ch) {
             ' ', '.', ',', '\'', '`', '|', ':', ';', '!', 'i', 'l', 'I' -> 0.28f
             '(', ')', '[', ']', 'f', 'j', 'r', 't', '-', '/' -> 0.35f
@@ -369,6 +386,7 @@ internal fun estimateTextWidth(text: String, fontSize: Float, bold: Boolean = fa
             in 'A'..'Z' -> if (bold) 0.70f else 0.67f
             else -> if (bold) 0.56f else 0.53f
         }
+        i++
     }
     return units * fontSize
 }
@@ -460,12 +478,20 @@ internal object ScoreVectorRenderer {
             val notationBlock = if (showStandard) NOTATION_HEIGHT + NOTATION_TO_TAB_GAP else 0f
 
             for (sys in systems) {
-                val hasTopDecorations = sys.bars.any { bar ->
+                val hasDirectionsOrTempo = sys.bars.any { bar ->
+                    bar.masterBar.directions.isNotEmpty() ||
+                        bar.beats.any { it.beat.automation?.tempoBpm != null }
+                }
+                val hasTopDecorations = hasDirectionsOrTempo || sys.bars.any { bar ->
                     bar.masterBar.marker != null ||
                         bar.masterBar.alternateEndingMask != 0 ||
                         bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
                 }
-                val aboveSpace = if (hasTopDecorations) 28f else 20f
+                val aboveSpace = when {
+                    hasDirectionsOrTempo -> 34f
+                    hasTopDecorations -> 28f
+                    else -> 20f
+                }
                 val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE
 
                 if (currentSystems.isNotEmpty() && cursorY + sysHeight > maxContentY) {
@@ -916,6 +942,49 @@ internal object ScoreVectorRenderer {
             )
         }
 
+        if (bar.masterBar.directions.isNotEmpty()) {
+            var leftDirX = barX + 2f
+            var rightDirX = barEndX - 2f
+            val dirBaselineY = staffTop - 24f
+            for (dir in bar.masterBar.directions) {
+                val dirText = when {
+                    dir.symbol.isNotBlank() && dir.label.isNotBlank() && dir.symbol != dir.label -> "${dir.symbol} ${dir.label}"
+                    dir.label.isNotBlank() -> dir.label
+                    else -> dir.symbol
+                }.trim()
+                if (dirText.isEmpty()) continue
+                val fontSize = 7.2f
+                val textW = estimateTextWidth(dirText, fontSize, bold = true)
+                val boxW = textW + 5f
+                val boxH = 9.5f
+                val isRightAligned = dir.label.contains("Fine", ignoreCase = true) ||
+                    dir.label.startsWith("D.", ignoreCase = true) ||
+                    dir.label.startsWith("To ", ignoreCase = true)
+                val bx = if (isRightAligned) {
+                    (rightDirX - boxW).also { rightDirX = it - 3f }
+                } else {
+                    leftDirX.also { leftDirX += boxW + 3f }
+                }
+                canvas.drawRect(
+                    x = bx,
+                    y = dirBaselineY - 7.5f,
+                    width = boxW,
+                    height = boxH,
+                    fillColor = 0xEFF6FF,
+                    strokeColor = COLOR_ACCENT,
+                    strokeWidth = 0.5f,
+                )
+                canvas.drawText(
+                    x = bx + 2.5f,
+                    baselineY = dirBaselineY,
+                    text = dirText,
+                    fontSize = fontSize,
+                    bold = true,
+                    color = COLOR_ACCENT,
+                )
+            }
+        }
+
         if (bar.masterBar.alternateEndingMask != 0) {
             val endings = (1..30)
                 .filter { (bar.masterBar.alternateEndingMask and (1 shl (it - 1))) != 0 }
@@ -1338,6 +1407,19 @@ internal object ScoreVectorRenderer {
                     fontSize = 8f,
                     bold = true,
                     color = COLOR_TEXT,
+                )
+            }
+
+            val tempoBpm = beat.automation?.tempoBpm
+            if (tempoBpm != null && tempoBpm > 0) {
+                val tempoBaselineY = if (chordOrText != null) staffTop - 22f else staffTop - 13f
+                canvas.drawText(
+                    x = beatX,
+                    baselineY = tempoBaselineY,
+                    text = "$tempoBpm bpm",
+                    fontSize = 7.2f,
+                    bold = true,
+                    color = COLOR_ACCENT,
                 )
             }
 
