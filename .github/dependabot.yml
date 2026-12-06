@@ -14,19 +14,23 @@ updates:
     schedule:
       interval: weekly
     groups:
-      gradle-minor-and-patch:
+      gradle-patch:
         patterns:
           - "*"
     ignore:
       - dependency-name: "com.android.*"
         update-types:
           - "version-update:semver-major"
+          - "version-update:semver-minor"
       - dependency-name: "org.jetbrains.kotlin*"
         update-types:
           - "version-update:semver-major"
+          - "version-update:semver-minor"
       - dependency-name: "org.jetbrains.compose*"
         update-types:
           - "version-update:semver-major"
+          - "version-update:semver-minor"
       - dependency-name: "gradle-wrapper"
         update-types:
           - "version-update:semver-major"
+          - "version-update:semver-minor"
