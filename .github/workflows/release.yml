@@ -63,7 +63,7 @@ jobs:
           cp "$DESKTOP_JAR" "release-assets/GuitarCRAFT-v${{ steps.meta.outputs.version }}-desktop.jar"
 
       - name: Upload Linux build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-release-assets
           path: release-assets/*
@@ -108,7 +108,7 @@ jobs:
           Compress-Archive -Path "composeApp\build\compose\binaries\main\app\GuitarCRAFT\*" -DestinationPath "release-assets\GuitarCRAFT-v$ver-windows-x64-portable.zip" -Force
 
       - name: Upload Windows build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-release-assets
           path: release-assets/*

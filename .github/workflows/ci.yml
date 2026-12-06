@@ -39,20 +39,20 @@ jobs:
 
       - name: Upload JUnit test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: junit-test-results
           path: core/build/test-results/jvmTest/
           if-no-files-found: warn
 
       - name: Upload Android Debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: guitarcraft-android-debug-apk
           path: composeApp/build/outputs/apk/debug/composeApp-debug.apk
 
       - name: Upload Desktop JAR
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: guitarcraft-desktop-jar
           path: composeApp/build/libs/*.jar
@@ -78,7 +78,7 @@ jobs:
         run: .\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi --no-daemon --stacktrace
 
       - name: Upload Windows MSI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: guitarcraft-windows-msi
           path: composeApp/build/compose/binaries/main/msi/*.msi
