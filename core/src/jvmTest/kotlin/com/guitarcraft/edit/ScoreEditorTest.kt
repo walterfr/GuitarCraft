@@ -738,4 +738,37 @@ class ScoreEditorTest {
         assertEquals(original, editor.score)
         assertFalse(editor.canUndo)
     }
+
+    @Test
+    fun setNoteBendPointsNormalizesClearsAndSupportsUndoRedo() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 1))
+        editor.setFret(12)
+        val beforeBend = editor.score
+
+        editor.setNoteBendPoints(
+            listOf(
+                BendPoint(position = 130, value = 450),
+                BendPoint(position = -10, value = -5),
+                BendPoint(position = 50, value = 100, vibrato = true),
+            ),
+        )
+        val expected = listOf(
+            BendPoint(position = 0, value = 0),
+            BendPoint(position = 50, value = 100, vibrato = true),
+            BendPoint(position = 100, value = 300),
+        )
+        assertEquals(expected, currentBeat(editor).notes.single().effects.bendPoints)
+
+        editor.setNoteBendPoints(emptyList())
+        assertTrue(currentBeat(editor).notes.single().effects.bendPoints.isEmpty())
+
+        assertTrue(editor.undo())
+        assertEquals(expected, currentBeat(editor).notes.single().effects.bendPoints)
+
+        assertTrue(editor.undo())
+        assertEquals(beforeBend, editor.score)
+
+        assertTrue(editor.redo())
+        assertEquals(expected, currentBeat(editor).notes.single().effects.bendPoints)
+    }
 }

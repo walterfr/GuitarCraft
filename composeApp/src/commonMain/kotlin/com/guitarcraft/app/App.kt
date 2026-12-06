@@ -58,18 +58,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.guitarcraft.audio.BackingTrackPlayer
 import com.guitarcraft.audio.MidiWriter
 import com.guitarcraft.audio.PPQ
 import com.guitarcraft.audio.ScoreAudioPlayer
 import com.guitarcraft.audio.ScoreSequencer
 import com.guitarcraft.audio.SpeedTrainerConfig
 import com.guitarcraft.audio.TrackMixState
+import com.guitarcraft.audio.WavAudioRenderer
 import com.guitarcraft.audio.formatPlaybackTime
 import com.guitarcraft.audio.ticksToMs
 import com.guitarcraft.edit.BendPreset
 import com.guitarcraft.edit.FretInputBuffer
 import com.guitarcraft.edit.ScoreCursor
 import com.guitarcraft.edit.ScoreEditor
+import com.guitarcraft.export.ScorePdfWriter
+import com.guitarcraft.export.ScoreSvgWriter
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.gp7.Gp7Writer
 import com.guitarcraft.io.musicxml.MusicXmlWriter
@@ -81,11 +85,13 @@ import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.tools.ToolsPanel
+import com.guitarcraft.ui.BendCurveEditorDialog
 import com.guitarcraft.ui.ChordLibraryDialog
 import com.guitarcraft.ui.EditingPalettePanel
 import com.guitarcraft.ui.FretboardPanel
 import com.guitarcraft.ui.GlobalViewPanel
 import com.guitarcraft.ui.InspectorPanel
+import com.guitarcraft.ui.SoundFontGuideDialog
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -112,6 +118,18 @@ fun GuitarCraftApp(
     onRequestSaveFile: (suggestedName: String, bytes: ByteArray, onSaved: (String) -> Unit) -> Unit = { _, _, _ -> },
     onRequestMicPermission: ((Boolean) -> Unit) -> Unit = { cb -> cb(true) },
     onRequestPickSoundFont: (((String) -> Unit) -> Unit)? = null,
+    onRequestPickBackingTrack: (((String) -> Unit) -> Unit)? = null,
+    recentFiles: List<RecentFileEntry> = emptyList(),
+    onOpenRecentFile: ((RecentFileEntry) -> Unit)? = null,
+    onClearRecentFiles: (() -> Unit)? = null,
+    initialSoundFontPath: String? = null,
+    onSoundFontPathChanged: ((String?) -> Unit)? = null,
+    initialLightPaper: Boolean = false,
+    onLightPaperChanged: ((Boolean) -> Unit)? = null,
+    externalDropSeq: Int = 0,
+    externalFile: LoadedScoreFile? = null,
+    externalSoundFontPath: String? = null,
+    externalBackingTrackPath: String? = null,
 ) {
     val editor = remember { ScoreEditor(ScoreEditor.createBlankScore()) }
     var score by remember { mutableStateOf<Score?>(null) }
@@ -127,10 +145,12 @@ fun GuitarCraftApp(
     var showInspector by remember { mutableStateOf(false) }
     var bottomDock by remember { mutableStateOf(BottomDock.NONE) }
     var showChordDialog by remember { mutableStateOf(false) }
+    var showBendCurveDialog by remember { mutableStateOf(false) }
+    var showSoundFontDialog by remember { mutableStateOf(false) }
     var openMenu by remember { mutableStateOf<TopMenu?>(null) }
 
     var zoomScale by remember { mutableStateOf(1.0f) }
-    var lightPaperTheme by remember { mutableStateOf(false) }
+    var lightPaperTheme by remember { mutableStateOf(initialLightPaper) }
     var showAllTracks by remember { mutableStateOf(false) }
     var showChordDiagrams by remember { mutableStateOf(true) }
     var autoScroll by remember { mutableStateOf(true) }
@@ -156,18 +176,35 @@ fun GuitarCraftApp(
     var mixState by remember { mutableStateOf(TrackMixState()) }
 
     val player = remember { ScoreAudioPlayer() }
+    val backingPlayer = remember { BackingTrackPlayer() }
     val sequencer = remember { ScoreSequencer() }
     val fretBuffer = remember { FretInputBuffer() }
     val clockStart = remember { TimeSource.Monotonic.markNow() }
     val focusRequester = remember { FocusRequester() }
     var soundFontLabel by remember { mutableStateOf(player.loadedSoundFontName) }
+    var savedSf2Path by remember { mutableStateOf(initialSoundFontPath) }
+    var backingTrackName by remember { mutableStateOf<String?>(backingPlayer.loadedName) }
+    var backingVolume by remember { mutableStateOf(backingPlayer.volume) }
+    var backingOffsetMs by remember { mutableStateOf(backingPlayer.offsetMs) }
 
     DisposableEffect(Unit) {
-        onDispose { player.close() }
+        onDispose {
+            player.close()
+            backingPlayer.close()
+        }
     }
 
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
+    }
+
+    LaunchedEffect(initialSoundFontPath) {
+        if (!initialSoundFontPath.isNullOrBlank()) {
+            player.loadSoundFont(initialSoundFontPath).onSuccess { name ->
+                soundFontLabel = name
+                savedSf2Path = initialSoundFontPath
+            }
+        }
     }
 
     // Poll playback clock smoothly while playing
@@ -189,6 +226,7 @@ fun GuitarCraftApp(
 
     fun stopPlayback() {
         player.stop()
+        backingPlayer.stop()
         isPlaying = false
         activeBarIndex = null
         activeBeatIndex = null
@@ -213,10 +251,12 @@ fun GuitarCraftApp(
         val currentScore = score ?: return
         if (isPlaying) {
             player.pause()
+            backingPlayer.pause()
             isPlaying = false
             currentPlayTick = player.currentTick()
         } else {
             ensureSequenceLoaded(currentScore)
+            val resumeTick = player.currentTick()
             isPlaying = true
             player.play(
                 onPosition = { bar, beat ->
@@ -224,12 +264,16 @@ fun GuitarCraftApp(
                     activeBeatIndex = beat
                 },
                 onFinished = {
+                    backingPlayer.stop()
                     isPlaying = false
                     activeBarIndex = null
                     activeBeatIndex = null
                     currentPlayTick = 0L
                 },
             )
+            if (backingPlayer.isLoaded) {
+                backingPlayer.playFromMs(ticksToMs(resumeTick, currentScore.tempo, PPQ, currentTempoScale))
+            }
         }
     }
 
@@ -296,6 +340,77 @@ fun GuitarCraftApp(
             }
     }
 
+    fun exportPdfFile() {
+        val s = score ?: return
+        runCatching { ScorePdfWriter().write(s, trackIndex = selectedTrackIndex, includeStandardNotation = showStandardNotation) }
+            .onSuccess { bytes ->
+                val baseName = (loadedName.substringBeforeLast('.').ifBlank { "guitarcraft" }) + ".pdf"
+                onRequestSaveFile(baseName, bytes) { savedName ->
+                    statusMessage = "PDF exportado: $savedName"
+                }
+            }
+            .onFailure { err ->
+                statusMessage = "Erro PDF: ${err.message}"
+            }
+    }
+
+    fun exportSvgFile() {
+        val s = score ?: return
+        runCatching { ScoreSvgWriter().write(s, trackIndex = selectedTrackIndex, includeStandardNotation = showStandardNotation) }
+            .onSuccess { bytes ->
+                val baseName = (loadedName.substringBeforeLast('.').ifBlank { "guitarcraft" }) + ".svg"
+                onRequestSaveFile(baseName, bytes) { savedName ->
+                    statusMessage = "SVG exportado: $savedName"
+                }
+            }
+            .onFailure { err ->
+                statusMessage = "Erro SVG: ${err.message}"
+            }
+    }
+
+    fun exportWavFile() {
+        val s = score ?: return
+        runCatching { WavAudioRenderer().render(s, mixState = mixState, tempoScale = currentTempoScale) }
+            .onSuccess { bytes ->
+                val baseName = (loadedName.substringBeforeLast('.').ifBlank { "guitarcraft" }) + ".wav"
+                onRequestSaveFile(baseName, bytes) { savedName ->
+                    statusMessage = "WAV exportado: $savedName"
+                }
+            }
+            .onFailure { err ->
+                statusMessage = "Erro WAV: ${err.message}"
+            }
+    }
+
+    fun loadSoundFontPath(path: String) {
+        player.loadSoundFont(path)
+            .onSuccess { name ->
+                soundFontLabel = name
+                savedSf2Path = path
+                onSoundFontPathChanged?.invoke(path)
+                statusMessage = "SF2: $name"
+            }
+            .onFailure { err ->
+                statusMessage = "Erro SF2: ${err.message}"
+            }
+    }
+
+    fun loadBackingTrackPath(path: String) {
+        backingPlayer.load(path)
+            .onSuccess { name ->
+                backingTrackName = name
+                statusMessage = "Backing: $name"
+                if (isPlaying) {
+                    score?.let { s ->
+                        backingPlayer.playFromMs(ticksToMs(player.currentTick(), s.tempo, PPQ, currentTempoScale))
+                    }
+                }
+            }
+            .onFailure { err ->
+                statusMessage = "Erro Backing: ${err.message}"
+            }
+    }
+
     fun toggleSpeedTrainer() {
         val nextEnabled = !speedTrainerEnabled
         speedTrainerEnabled = nextEnabled
@@ -329,6 +444,14 @@ fun GuitarCraftApp(
             loadBytes(initialFile)
         }
         true
+    }
+
+    LaunchedEffect(externalDropSeq) {
+        if (externalDropSeq > 0) {
+            externalFile?.let(loadBytes)
+            externalSoundFontPath?.let(::loadSoundFontPath)
+            externalBackingTrackPath?.let(::loadBackingTrackPath)
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
@@ -449,6 +572,11 @@ fun GuitarCraftApp(
                     hasCopiedBeat = copiedBeat != null,
                     hasCopiedBar = copiedBar != null,
                     hasSoundFontPicker = onRequestPickSoundFont != null,
+                    hasBackingTrackPicker = onRequestPickBackingTrack != null,
+                    recentFiles = recentFiles,
+                    backingTrackName = backingTrackName,
+                    backingVolume = backingVolume,
+                    backingOffsetMs = backingOffsetMs,
                     showPalette = showPalette,
                     showInspector = showInspector,
                     bottomDock = bottomDock,
@@ -464,18 +592,32 @@ fun GuitarCraftApp(
                         showPalette = true
                     },
                     onOpenFile = { onRequestOpenFile(loadBytes) },
+                    onOpenRecentFile = { entry -> onOpenRecentFile?.invoke(entry) },
+                    onClearRecentFiles = { onClearRecentFiles?.invoke() },
                     onSaveGp = { saveGpFile() },
                     onExportMidi = { exportMidiFile() },
                     onExportMusicXml = { exportMusicXmlFile() },
-                    onPickSoundFont = {
-                        onRequestPickSoundFont?.invoke { path ->
-                            player.loadSoundFont(path)
-                                .onSuccess { name ->
-                                    soundFontLabel = name
-                                    statusMessage = "SF2: $name"
-                                }
-                                .onFailure { err -> statusMessage = "Erro SF2: ${err.message}" }
-                        }
+                    onExportPdf = { exportPdfFile() },
+                    onExportSvg = { exportSvgFile() },
+                    onExportWav = { exportWavFile() },
+                    onOpenSoundFontGuide = { showSoundFontDialog = true },
+                    onPickBackingTrack = {
+                        onRequestPickBackingTrack?.invoke { path -> loadBackingTrackPath(path) }
+                    },
+                    onAdjustBackingVolume = { delta ->
+                        val next = (backingVolume + delta).coerceIn(0f, 1f)
+                        backingVolume = next
+                        backingPlayer.setVolume(next)
+                    },
+                    onAdjustBackingOffset = { deltaMs ->
+                        val next = backingOffsetMs + deltaMs
+                        backingOffsetMs = next
+                        backingPlayer.setOffsetMs(next)
+                    },
+                    onClearBackingTrack = {
+                        backingPlayer.clear()
+                        backingTrackName = null
+                        statusMessage = "Backing track removida"
                     },
                     onUndo = {
                         if (editor.undo()) {
@@ -561,6 +703,7 @@ fun GuitarCraftApp(
                     onToggleVibrato = { if (isPlaying) stopPlayback(); editor.toggleVibrato(); syncFromEditor(true) },
                     onToggleHopo = { if (isPlaying) stopPlayback(); editor.toggleHammerOnPullOff(); syncFromEditor(true) },
                     onBendPreset = { p -> if (isPlaying) stopPlayback(); editor.setNoteBendPreset(p); syncFromEditor(true) },
+                    onOpenBendEditor = { showBendCurveDialog = true },
                     onHarmonic = { h -> if (isPlaying) stopPlayback(); editor.setNoteHarmonic(h); syncFromEditor(true) },
                     onToggleCountIn = {
                         countInEnabled = !countInEnabled
@@ -590,7 +733,10 @@ fun GuitarCraftApp(
                     onToggleNotation = { showStandardNotation = !showStandardNotation },
                     onToggleAllTracks = { showAllTracks = !showAllTracks },
                     onToggleChordDiagrams = { showChordDiagrams = !showChordDiagrams },
-                    onTogglePaperTheme = { lightPaperTheme = !lightPaperTheme },
+                    onTogglePaperTheme = {
+                        lightPaperTheme = !lightPaperTheme
+                        onLightPaperChanged?.invoke(lightPaperTheme)
+                    },
                     onZoomChange = { delta -> zoomScale = (zoomScale + delta).coerceIn(0.6f, 1.8f) },
                 )
 
@@ -672,9 +818,15 @@ fun GuitarCraftApp(
                             ensureSequenceLoaded(currentScore)
                             player.seekToTick(tick)
                             currentPlayTick = tick
+                            if (isPlaying && backingPlayer.isLoaded) {
+                                backingPlayer.playFromMs(ticksToMs(tick, currentScore.tempo, PPQ, currentTempoScale))
+                            }
                         },
                         onZoomDelta = { delta -> zoomScale = (zoomScale + delta).coerceIn(0.6f, 1.8f) },
-                        onTogglePaper = { lightPaperTheme = !lightPaperTheme },
+                        onTogglePaper = {
+                            lightPaperTheme = !lightPaperTheme
+                            onLightPaperChanged?.invoke(lightPaperTheme)
+                        },
                         onToggleAllTracks = { showAllTracks = !showAllTracks },
                         onTogglePalette = { showPalette = !showPalette },
                         onToggleInspector = { showInspector = !showInspector },
@@ -1081,7 +1233,11 @@ fun GuitarCraftApp(
                                                 player.seekTo(barIdx, beatIdx)
                                                 activeBarIndex = barIdx
                                                 activeBeatIndex = beatIdx
-                                                currentPlayTick = player.currentTick()
+                                                val tick = player.currentTick()
+                                                currentPlayTick = tick
+                                                if (isPlaying && backingPlayer.isLoaded) {
+                                                    backingPlayer.playFromMs(ticksToMs(tick, currentScore.tempo, PPQ, currentTempoScale))
+                                                }
                                             }
                                         },
                                     )
@@ -1107,6 +1263,40 @@ fun GuitarCraftApp(
                         showChordDialog = false
                     },
                     onDismiss = { showChordDialog = false },
+                )
+            }
+
+            if (showBendCurveDialog && score != null) {
+                val activeScore = score!!
+                val noteBend = currentNoteAt(activeScore, editorCursor)?.effects?.bendPoints.orEmpty()
+                BendCurveEditorDialog(
+                    initialPoints = noteBend,
+                    onApply = { points ->
+                        if (isPlaying) stopPlayback()
+                        editor.setNoteBendPoints(points)
+                        syncFromEditor(true)
+                        showBendCurveDialog = false
+                    },
+                    onDismiss = { showBendCurveDialog = false },
+                )
+            }
+
+            if (showSoundFontDialog) {
+                SoundFontGuideDialog(
+                    loadedSoundFontName = soundFontLabel,
+                    savedSoundFontPath = savedSf2Path,
+                    onPickSoundFont = {
+                        showSoundFontDialog = false
+                        onRequestPickSoundFont?.invoke { path -> loadSoundFontPath(path) }
+                    },
+                    onResetSoundFont = {
+                        savedSf2Path = null
+                        soundFontLabel = null
+                        onSoundFontPathChanged?.invoke(null)
+                        statusMessage = "SoundFont resetado (padrão no próximo play)"
+                        showSoundFontDialog = false
+                    },
+                    onDismiss = { showSoundFontDialog = false },
                 )
             }
         }
@@ -1186,6 +1376,11 @@ private fun TopMenuBar(
     hasCopiedBeat: Boolean,
     hasCopiedBar: Boolean,
     hasSoundFontPicker: Boolean,
+    hasBackingTrackPicker: Boolean,
+    recentFiles: List<RecentFileEntry>,
+    backingTrackName: String?,
+    backingVolume: Float,
+    backingOffsetMs: Long,
     showPalette: Boolean,
     showInspector: Boolean,
     bottomDock: BottomDock,
@@ -1198,10 +1393,19 @@ private fun TopMenuBar(
     speedTrainerEnabled: Boolean,
     onNewTab: () -> Unit,
     onOpenFile: () -> Unit,
+    onOpenRecentFile: (RecentFileEntry) -> Unit,
+    onClearRecentFiles: () -> Unit,
     onSaveGp: () -> Unit,
     onExportMidi: () -> Unit,
     onExportMusicXml: () -> Unit,
-    onPickSoundFont: () -> Unit,
+    onExportPdf: () -> Unit,
+    onExportSvg: () -> Unit,
+    onExportWav: () -> Unit,
+    onOpenSoundFontGuide: () -> Unit,
+    onPickBackingTrack: () -> Unit,
+    onAdjustBackingVolume: (Float) -> Unit,
+    onAdjustBackingOffset: (Long) -> Unit,
+    onClearBackingTrack: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onCopyBeat: () -> Unit,
@@ -1226,6 +1430,7 @@ private fun TopMenuBar(
     onToggleVibrato: () -> Unit,
     onToggleHopo: () -> Unit,
     onBendPreset: (BendPreset) -> Unit,
+    onOpenBendEditor: () -> Unit,
     onHarmonic: (HarmonicType?) -> Unit,
     onToggleCountIn: () -> Unit,
     onToggleClick: () -> Unit,
@@ -1262,9 +1467,20 @@ private fun TopMenuBar(
         MenuChip("Arquivo", TopMenu.FILE, openMenu, onOpenMenu) {
             MenuItem("Nova tablatura") { onOpenMenu(null); onNewTab() }
             MenuItem("Abrir (.gp*, .musicxml, .mxl, .json)...") { onOpenMenu(null); onOpenFile() }
+            if (recentFiles.isNotEmpty()) {
+                HorizontalDivider()
+                recentFiles.take(8).forEach { entry ->
+                    MenuItem("Recente: ${entry.name}") { onOpenMenu(null); onOpenRecentFile(entry) }
+                }
+                MenuItem("Limpar recentes") { onOpenMenu(null); onClearRecentFiles() }
+            }
+            HorizontalDivider()
             MenuItem("Salvar .gp...", enabled = hasScore) { onOpenMenu(null); onSaveGp() }
             MenuItem("Exportar MIDI (.mid)...", enabled = hasScore) { onOpenMenu(null); onExportMidi() }
             MenuItem("Exportar MusicXML (.musicxml)...", enabled = hasScore) { onOpenMenu(null); onExportMusicXml() }
+            MenuItem("Exportar PDF (.pdf)...", enabled = hasScore) { onOpenMenu(null); onExportPdf() }
+            MenuItem("Exportar SVG (.svg)...", enabled = hasScore) { onOpenMenu(null); onExportSvg() }
+            MenuItem("Exportar Áudio WAV (.wav)...", enabled = hasScore) { onOpenMenu(null); onExportWav() }
         }
 
         MenuChip("Editar", TopMenu.EDIT, openMenu, onOpenMenu) {
@@ -1317,6 +1533,7 @@ private fun TopMenuBar(
             MenuItem("Bend 1/2 Tom", enabled = hasScore) { onOpenMenu(null); onBendPreset(BendPreset.HALF) }
             MenuItem("Bend 1 Tom", enabled = hasScore) { onOpenMenu(null); onBendPreset(BendPreset.FULL) }
             MenuItem("Bend & Release", enabled = hasScore) { onOpenMenu(null); onBendPreset(BendPreset.FULL_RELEASE) }
+            MenuItem("Editor de Curva de Bend...", enabled = hasScore) { onOpenMenu(null); onOpenBendEditor() }
             MenuItem("Remover Bend", enabled = hasScore) { onOpenMenu(null); onBendPreset(BendPreset.NONE) }
             HorizontalDivider()
             MenuItem("Harmônico Natural", enabled = hasScore) { onOpenMenu(null); onHarmonic(HarmonicType.NATURAL) }
@@ -1330,7 +1547,28 @@ private fun TopMenuBar(
             MenuItem(if (speedTrainerEnabled) "✓ Speed Trainer (60→100%)" else "Speed Trainer (60→100%)") { onOpenMenu(null); onToggleSpeedTrainer() }
             if (hasSoundFontPicker) {
                 HorizontalDivider()
-                MenuItem("Carregar SoundFont (.sf2)...") { onOpenMenu(null); onPickSoundFont() }
+                MenuItem("Configurar SoundFont (.sf2)...") { onOpenMenu(null); onOpenSoundFontGuide() }
+            }
+            if (hasBackingTrackPicker) {
+                HorizontalDivider()
+                MenuItem("Carregar Backing Track (WAV/MP3)...") { onOpenMenu(null); onPickBackingTrack() }
+                if (backingTrackName != null) {
+                    MenuItem("Backing +10% Vol (${(backingVolume * 100).roundToInt()}%)") {
+                        onOpenMenu(null); onAdjustBackingVolume(0.1f)
+                    }
+                    MenuItem("Backing -10% Vol (${(backingVolume * 100).roundToInt()}%)") {
+                        onOpenMenu(null); onAdjustBackingVolume(-0.1f)
+                    }
+                    MenuItem("Sync Backing +50ms (${backingOffsetMs}ms)") {
+                        onOpenMenu(null); onAdjustBackingOffset(50L)
+                    }
+                    MenuItem("Sync Backing -50ms (${backingOffsetMs}ms)") {
+                        onOpenMenu(null); onAdjustBackingOffset(-50L)
+                    }
+                    MenuItem("Remover Backing ($backingTrackName)") {
+                        onOpenMenu(null); onClearBackingTrack()
+                    }
+                }
             }
             HorizontalDivider()
             MenuItem("Global View / Mixer (F8)") { onOpenMenu(null); onToggleDock(BottomDock.GLOBAL) }

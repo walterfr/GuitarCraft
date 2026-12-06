@@ -14,16 +14,16 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
 
 - **Multi-format Score Interoperability (100% pure Kotlin in `:core`):**
   - **Import:** Guitar Pro `.gp3` (`v3.00`), `.gp4` (`v4.00`/`v4.06`), `.gp5` (`v5.00`/`v5.10`), `.gpx` (`BCFZ`/`BCFS`), `.gp` (ZIP/GPIF), MusicXML (`.musicxml` / `.xml` / compressed `.mxl`), and offline local tab JSON (`.json`).
-  - **Export:** Guitar Pro `.gp` (`Gp7Writer` + `GpifWriter`), MusicXML 4.0 `.musicxml` (`MusicXmlWriter`), and Standard MIDI File Format 1 `.mid` (`MidiWriter`).
+  - **Export:** Guitar Pro `.gp` (`Gp7Writer` + `GpifWriter`), MusicXML 4.0 `.musicxml` (`MusicXmlWriter`), Standard MIDI `.mid` (`MidiWriter`), Vector **PDF 1.4** (`ScorePdfWriter`), **SVG** (`ScoreSvgWriter`), and 44.1 kHz stereo **WAV** (`WavAudioRenderer`).
 - **Notation & Tablature Rendering:**
-  - Proportional layout engine (`ScoreLayoutEngine`) with system wrapping, beaming, tuplets, and staff pitch mapping.
-  - SMuFL **Bravura** notation glyphs (`Bravura.otf`), clefs, key/time signatures, stems, rests, bends, slides, hammer-ons/pull-offs, harmonics, vibrato, palm mute, repeats, chord diagrams, zoom, light-paper mode, and multi-track view.
-- **960 PPQ Playback & Mixer Engine:**
-  - **Desktop (JVM):** `javax.sound` Gervill synthesizer with custom `.sf2` SoundFont picker.
+  - Proportional layout engine (`ScoreLayoutEngine`) with system wrapping, beaming, tuplets, staff pitch mapping, and dedicated GM percussion notation (`PercussionMap` with cross/circle-cross/diamond/triangle drum heads + drum legend).
+  - SMuFL **Bravura** notation glyphs (`Bravura.otf`), clefs, key/time signatures, stems, rests, bends, slides, hammer-ons/pull-offs, harmonics, vibrato, palm mute, repeats, chord diagrams, zoom, persistent light-paper mode, and multi-track view.
+- **960 PPQ Playback, Backing Track & Mixer Engine:**
+  - **Desktop (JVM):** `javax.sound` Gervill synthesizer with custom `.sf2` SoundFont picker, SoundFont setup guide, and drag-and-drop (`.gp*`, `.musicxml`, `.mxl`, `.json`, `.sf2`, `.wav`).
   - **Android:** 44.1 kHz Karplus-Strong plucked-string & multi-drum synthesizer (`AudioTrack`).
-  - Transport LCD with play/pause/stop, click-to-seek, A–B loop highlighting, tempo scale, Speed Trainer, count-in, playback metronome, and per-track Mute/Solo/Volume mixer.
+  - Synchronized **Backing Track** playback (`BackingTrackPlayer` with volume & ms offset sync), recent files history, Transport LCD, A–B loop highlighting, Speed Trainer, count-in, playback metronome, and per-track Mute/Solo/Volume mixer.
 - **Tablature Editor & Music Theory:**
-  - Full cursor navigation (`ScoreCursor`), Undo/Redo (`CommandStack`), 2-digit keyboard fret entry (`FretInputBuffer`), track/bar/voice management, transpose, chord library dialog (38 shapes), interactive fretboard with 12 scale overlays, Inspector panel, and Global View matrix.
+  - Full cursor navigation (`ScoreCursor`), Undo/Redo (`CommandStack`), 2-digit keyboard fret entry (`FretInputBuffer`), **Graphical Bend Curve Editor** (`BendCurveEditorDialog`), track/bar/voice management, transpose, chord library dialog (38 shapes), interactive fretboard with 12 scale overlays, Inspector panel, and Global View matrix.
 - **Practice Tools:**
   - Chromatic YIN pitch tuner (`YinPitchDetector`, `< 2` cents accuracy on guitar/bass presets) + sample-accurate standalone metronome with Tap Tempo.
 
@@ -41,6 +41,8 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
 | MusicXML | `.musicxml`, `.xml`, `.mxl` | Yes | Yes | `<score-partwise>` 4.0 + `.mxl` container + pitch-to-tab fallback |
 | Local Tab JSON | `.json` | Yes | — | Multi-track, single-track, and root-array offline JSON parser |
 | Standard MIDI | `.mid` | — | Yes | SMF Format 1 multi-track export (`960` PPQ) |
+| Vector PDF / SVG | `.pdf`, `.svg` | — | Yes | Multi-page PDF 1.4 & stacked SVG sheet music + TAB (`A4`/`Letter`) |
+| Stereo WAV Audio | `.wav` | — | Yes | Offline Karplus-Strong + drums PCM render (`44.1 kHz`, 16-bit stereo) |
 
 ---
 
@@ -51,10 +53,11 @@ GuitarCRAFT/
 ├── core/                  # Pure Kotlin Multiplatform library (jvm + androidTarget)
 │   └── src/
 │       ├── commonMain/    # ScoreModel, MusicTheory, ScoreEditor, ScoreLayoutEngine,
-│       │                  # ScoreSequencer, MidiWriter, PitchDetector, ScoreLoader,
+│       │                  # ScoreSequencer, MidiWriter, WavAudioRenderer, PitchDetector,
+│       │                  # ScoreSvgWriter, ScorePdfWriter, PercussionMap, ScoreLoader,
 │       │                  # Gp3Gp4Reader, Gp5Reader, GpxReader, GpifReader/Writer,
 │       │                  # Gp7Reader/Writer, MusicXmlReader/Writer, JsonTabReader
-│       └── jvmTest/       # 14 unit & fixture test suites (64 tests)
+│       └── jvmTest/       # 17 unit & fixture test suites (73 tests)
 ├── composeApp/            # Compose Multiplatform UI + platform audio/file engines
 │   └── src/
 │       ├── commonMain/    # GP8-style workspace, TabView (Bravura SMuFL), Mixer,

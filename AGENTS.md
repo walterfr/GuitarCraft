@@ -67,12 +67,18 @@ GuitarCRAFT/
 │       │   ├── edit/
 │       │   │   ├── ScoreEditor.kt       # Cursor, CommandStack, tracks/bars/voices/bend presets/transpose
 │       │   │   └── FretInputBuffer.kt   # 2-digit keyboard fret entry buffer (650ms window)
-│       │   ├── layout/ScoreLayoutEngine.kt # Proportional spacing, beams, tuplets, staff pitch
+│       │   ├── layout/
+│       │   │   ├── ScoreLayoutEngine.kt # Proportional spacing, beams, tuplets, staff pitch
+│       │   │   └── PercussionMap.kt     # GM drum MIDI 35-81 -> staff step & noteheads
+│       │   ├── export/
+│       │   │   ├── ScoreSvgWriter.kt    # Pure-Kotlin vector SVG page exporter
+│       │   │   └── ScorePdfWriter.kt    # Pure-Kotlin multi-page PDF 1.4 exporter
 │       │   ├── audio/
 │       │   │   ├── ScoreSequencer.kt    # 960 PPQ sequencer + barTickRanges + repeat/tie/bend
 │       │   │   ├── PlaybackFeatures.kt  # SpeedTrainerConfig, ticksToMs, mm:ss time formatting
 │       │   │   ├── TrackMixState.kt     # Mute, Solo, Volume per-track state
-│       │   │   └── MidiWriter.kt        # SMF Format 1 (.mid) binary exporter
+│       │   │   ├── MidiWriter.kt        # SMF Format 1 (.mid) binary exporter
+│       │   │   └── WavAudioRenderer.kt  # Pure-Kotlin Karplus-Strong 44.1kHz stereo WAV exporter
 │       │   ├── tools/PitchDetector.kt   # YIN pitch detector + TuningReference presets
 │       │   └── io/
 │       │       ├── ScoreLoader.kt       # Unified magic/text detector (.gp*, .musicxml, .mxl, .json)
@@ -109,10 +115,14 @@ GuitarCRAFT/
 │           ├── io/musicxml/MusicXmlReaderWriterTest.kt # MusicXML/.mxl import + real fixture round-trip
 │           ├── io/GpxAndGp7ReaderTest.kt # Real .gpx fixtures + GP7 ZIP/<Staves> + ScoreLoader
 │           ├── io/CorpusStressTest.kt   # Batch stress test (68 .gp5, 2 .gpx, 200 .gp4, 200 .gp3)
-│           ├── layout/ScoreLayoutEngineTest.kt # Spacing, beams, tuplets, staff mapping, fixtures
+│           ├── layout/
+│           │   ├── ScoreLayoutEngineTest.kt # Spacing, beams, tuplets, staff mapping, fixtures
+│           │   └── PercussionMapTest.kt # GM drum mapping & legend tests
+│           ├── export/ScoreExportWriterTest.kt # SVG & multi-page PDF 1.4 xref tests
 │           ├── audio/
 │           │   ├── ScoreSequencerTest.kt # 960 PPQ math, repeats, ties, bends, fixture balance
-│           │   └── MidiWriterTest.kt    # SMF Format 1 parsed by MidiSystem + TrackMixState
+│           │   ├── MidiWriterTest.kt    # SMF Format 1 parsed by MidiSystem + TrackMixState
+│           │   └── WavAudioRendererTest.kt # RIFF/WAVE header, PCM energy, tempoScale, mute tests
 │           └── tools/PitchDetectorTest.kt # YIN guitar/bass detection (<2 cents) & presets
 └── composeApp/                          # KMP Compose UI (desktop + androidTarget)
     ├── build.gradle.kts
@@ -120,16 +130,21 @@ GuitarCRAFT/
         ├── commonMain/kotlin/com/guitarcraft/
         │   ├── app/
         │   │   ├── App.kt               # GP8 workspace: top menus, LCD transport, docks, shortcuts
+        │   │   ├── AppPreferences.kt    # expect recent files, saved SF2 path, light paper theme
         │   │   ├── MixerPanel.kt        # Per-track Mute/Solo/Volume mixer panel
         │   │   ├── SmuflFont.kt         # expect rememberSmuflFontFamily + SMuFL glyphs
-        │   │   └── TabView.kt           # Bravura SMuFL, zoom, light paper, multi-track Score, chords
+        │   │   └── TabView.kt           # Bravura SMuFL, percussion heads, zoom, light paper, chords
         │   ├── ui/
         │   │   ├── EditingPalettePanel.kt # Left F2 palette (voices, 0-24 frets, bends, harmonics)
         │   │   ├── InspectorPanel.kt    # Right F5/F6 inspector (Song + Track properties)
         │   │   ├── FretboardPanel.kt    # Bottom F9 interactive fretboard + scale overlay
         │   │   ├── ChordLibraryDialog.kt # Chord diagram picker modal
+        │   │   ├── BendCurveEditorDialog.kt # Graphical 0-3 tone bend curve editor modal
+        │   │   ├── SoundFontGuideDialog.kt # Open-source SF2 SoundFont guide & selector modal
         │   │   └── GlobalViewPanel.kt   # Bottom F8 Tracks x Bars matrix + mixer
-        │   ├── audio/ScoreAudioPlayer.kt # expect ScoreAudioPlayer (count-in, click, trainer, seek, SF2)
+        │   ├── audio/
+        │   │   ├── ScoreAudioPlayer.kt  # expect ScoreAudioPlayer (count-in, click, trainer, seek, SF2)
+        │   │   └── BackingTrackPlayer.kt # expect synchronized audio backing track player
         │   └── tools/
         │       ├── AudioToolsEngine.kt  # expect MetronomePlayer & MicPitchCapturer
         │       └── ToolsPanel.kt        # Chromatic YIN tuner + metronome + tap tempo UI

@@ -4,15 +4,25 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private var pendingOpenCallback: ((LoadedScoreFile) -> Unit)? = null
     private var pendingSaveBytes: ByteArray? = null
     private var pendingSaveCallback: ((String) -> Unit)? = null
     private var pendingMicCallback: ((Boolean) -> Unit)? = null
+    private var pendingAudioCallback: ((String) -> Unit)? = null
+
+    private var recentFiles by mutableStateOf<List<RecentFileEntry>>(emptyList())
+    private var dropSeq by mutableStateOf(0)
+    private var externalScore by mutableStateOf<LoadedScoreFile?>(null)
 
     private val openDocLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -22,7 +32,35 @@ class MainActivity : ComponentActivity() {
         if (uri != null && cb != null) {
             val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
             if (bytes != null) {
-                cb(LoadedScoreFile(uri.lastPathSegment ?: "score.gp", bytes))
+                val name = resolveDisplayName(uri, "score.gp")
+                runCatching {
+                    val recentDir = File(filesDir, "recent").apply { mkdirs() }
+                    val cached = File(recentDir, name.replace('/', '_'))
+                    cached.writeBytes(bytes)
+                    AppPreferences.addRecentFile(name, cached.absolutePath)
+                    recentFiles = AppPreferences.loadRecentFiles()
+                }
+                cb(LoadedScoreFile(name, bytes))
+            }
+        }
+    }
+
+    private val openAudioLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        val cb = pendingAudioCallback
+        pendingAudioCallback = null
+        if (uri != null && cb != null) {
+            val name = resolveDisplayName(uri, "backing.wav").replace('/', '_')
+            runCatching {
+                val dir = File(cacheDir, "backing").apply { mkdirs() }
+                val outFile = File(dir, name)
+                contentResolver.openInputStream(uri)?.use { input ->
+                    outFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                outFile.absolutePath
+            }.onSuccess { path ->
+                cb(path)
             }
         }
     }
@@ -38,7 +76,7 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
             }.onSuccess {
-                cb?.invoke(uri.lastPathSegment ?: "score.gp")
+                cb?.invoke(resolveDisplayName(uri, "score.gp"))
             }
         }
     }
@@ -51,8 +89,27 @@ class MainActivity : ComponentActivity() {
         cb?.invoke(granted)
     }
 
+    private fun resolveDisplayName(uri: Uri, fallback: String): String {
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val value = cursor.getString(idx)
+                        if (!value.isNullOrBlank()) return value
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/') ?: fallback
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppPreferences.init(applicationContext)
+        recentFiles = AppPreferences.loadRecentFiles()
+        val initialLightPaper = AppPreferences.getLightPaperTheme()
+
         val initial = runCatching {
             assets.open("sample.gp5").use { LoadedScoreFile("sample.gp5", it.readBytes()) }
         }.getOrNull()
@@ -79,6 +136,28 @@ class MainActivity : ComponentActivity() {
                         requestMicLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 },
+                onRequestPickBackingTrack = { onPicked ->
+                    pendingAudioCallback = onPicked
+                    openAudioLauncher.launch(arrayOf("audio/*"))
+                },
+                recentFiles = recentFiles,
+                onOpenRecentFile = { entry ->
+                    val f = File(entry.path)
+                    if (f.isFile && f.canRead()) {
+                        AppPreferences.addRecentFile(f.name, f.absolutePath)
+                        recentFiles = AppPreferences.loadRecentFiles()
+                        externalScore = LoadedScoreFile(f.name, f.readBytes())
+                        dropSeq++
+                    }
+                },
+                onClearRecentFiles = {
+                    AppPreferences.clearRecentFiles()
+                    recentFiles = emptyList()
+                },
+                initialLightPaper = initialLightPaper,
+                onLightPaperChanged = { AppPreferences.setLightPaperTheme(it) },
+                externalDropSeq = dropSeq,
+                externalFile = externalScore,
             )
         }
     }

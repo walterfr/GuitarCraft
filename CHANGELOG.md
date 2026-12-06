@@ -4,6 +4,23 @@ All notable changes to **GuitarCRAFT** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-06
+
+### Added
+- **Vector PDF & SVG Score Export (`:core`):**
+  - Pure-Kotlin `ScoreSvgWriter` and multi-page `ScorePdfWriter` (PDF 1.4 with verified xref, A4/Letter pagination, standard staff + TAB, chords, markers, and effects).
+- **Offline Stereo WAV Export & Synchronized Backing Track:**
+  - Pure-Kotlin `WavAudioRenderer` synthesizing 44.1 kHz 16-bit stereo RIFF/WAVE audio (Karplus-Strong plucked strings, pitch bends, drums, mixer gain, tempo scale).
+  - Cross-platform `BackingTrackPlayer` (Desktop `AudioSystem` Clip / Android `MediaPlayer`) synchronized with transport play/pause/stop/seek, plus volume & millisecond offset controls.
+- **Graphical Bend Curve Editor & Dedicated Percussion Notation:**
+  - `BendCurveEditorDialog` interactive canvas (`0–3` full tones, tap/drag control points, presets) backed by `ScoreEditor.setNoteBendPoints`.
+  - `PercussionMap` (GM drums 35–81) + distinct percussion noteheads (`CROSS`, `CIRCLE_CROSS`, `DIAMOND`, `TRIANGLE`) and drum kit legend strip in `TabView`.
+- **Recent Files, SoundFont Guide & Drag-and-Drop:**
+  - `AppPreferences` persistence for up to 10 recent files, saved `.sf2` SoundFont path (auto-loaded on startup), and Light Paper theme.
+  - `DesktopFileDrop` drag-and-drop support for score files, `.sf2` SoundFonts, and `.wav`/`.aiff` backing tracks, plus `SoundFontGuideDialog` for open-source SF2 setup.
+- **CI / Dependabot:**
+  - Updated GitHub Actions workflows (`actions/upload-artifact@v7`, `actions/download-artifact@v8`, `actions/setup-java@v6`, `softprops/action-gh-release@v3`, `gradle/actions@v6`) and grouped/pinned Dependabot updates.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added

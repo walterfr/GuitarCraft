@@ -597,6 +597,21 @@ class ScoreEditor(
         note.copy(effects = note.effects.copy(bendPoints = preset.points))
     }
 
+    fun setNoteBendPoints(points: List<BendPoint>) {
+        val normalized = points
+            .map {
+                BendPoint(
+                    position = it.position.coerceIn(0, 100),
+                    value = it.value.coerceIn(0, 300),
+                    vibrato = it.vibrato,
+                )
+            }
+            .sortedBy { it.position }
+        editCurrentNote("Edit bend curve") { note ->
+            note.copy(effects = note.effects.copy(bendPoints = normalized))
+        }
+    }
+
     fun setNoteSlide(slideType: SlideType?) = editCurrentNote(
         if (slideType == null) "Clear slide" else "Set slide ${slideType.name}",
     ) { note ->

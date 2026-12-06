@@ -4,16 +4,23 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -40,6 +47,9 @@ import com.guitarcraft.edit.ScoreCursor
 import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
+import com.guitarcraft.layout.NoteLayout
+import com.guitarcraft.layout.PercussionMap
+import com.guitarcraft.layout.PercussionNoteHead
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
 import com.guitarcraft.model.Duration
@@ -354,14 +364,22 @@ fun TabView(
         null
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.bg)
-            .verticalScroll(vScrollState)
-            .horizontalScroll(hScrollState)
-            .padding(12.dp),
+            .background(palette.bg),
     ) {
+        if (scoreLayout.isPercussion) {
+            PercussionLegendStrip(palette = palette)
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(vScrollState)
+                .horizontalScroll(hScrollState)
+                .padding(12.dp),
+        ) {
         val canvasModifier = Modifier
             .width(totalWidthDp)
             .height(totalHeightDp)
@@ -914,6 +932,57 @@ fun TabView(
                         )
                     }
                 }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun PercussionLegendStrip(palette: TabPalette) {
+    val items = remember { PercussionMap.legendSummary() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.line.copy(alpha = 0.14f))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Bateria:",
+            color = palette.mutedText,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.Monospace,
+        )
+        for (piece in items) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Canvas(modifier = Modifier.size(12.dp)) {
+                    val dp = 1.dp.toPx()
+                    drawPercussionNoteHead(
+                        noteHead = piece.noteHead,
+                        cx = size.width / 2f,
+                        cy = size.height / 2f,
+                        headRx = 3.8f * dp,
+                        headRy = 2.6f * dp,
+                        isHollow = false,
+                        color = palette.text,
+                        dp = dp,
+                        smuflCache = null,
+                        wholeHalfGlyph = SmuflGlyphs.NOTEHEAD_BLACK,
+                    )
+                }
+                Text(
+                    text = piece.shortLabel,
+                    color = palette.text,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
             }
         }
     }
@@ -1562,11 +1631,11 @@ private fun DrawScope.drawStandardNotationBar(
         if (beat.isEmpty || bl.notes.isEmpty()) continue
 
         val isHollow = beat.duration == Duration.WHOLE || beat.duration == Duration.HALF
-        val sortedNotes = bl.notes.sortedBy { it.stavePitch.staffStep }
+        val sortedNotes = bl.notes.sortedBy { noteStaffStep(it) }
 
         // Ledger lines from extreme note steps
-        val minStep = sortedNotes.first().stavePitch.staffStep.coerceIn(-20, 20)
-        val maxStep = sortedNotes.last().stavePitch.staffStep.coerceIn(-20, 20)
+        val minStep = noteStaffStep(sortedNotes.first()).coerceIn(-20, 20)
+        val maxStep = noteStaffStep(sortedNotes.last()).coerceIn(-20, 20)
         if (maxStep >= 6) {
             for (step in 6..maxStep step 2) {
                 val ly = notationMid - step * notationStep
@@ -1584,7 +1653,8 @@ private fun DrawScope.drawStandardNotationBar(
         var prevStep: Int? = null
         var prevOffset = false
         for (nl in sortedNotes) {
-            val step = nl.stavePitch.staffStep.coerceIn(-22, 22)
+            val piece = if (nl.isPercussion) PercussionMap.pieceForMidi(nl.midiPitch) else null
+            val step = (piece?.staffStep ?: nl.stavePitch.staffStep).coerceIn(-22, 22)
             val nudgeRight = prevStep != null && abs(step - prevStep) == 1 && !prevOffset
             prevStep = step
             prevOffset = nudgeRight
@@ -1621,11 +1691,24 @@ private fun DrawScope.drawStandardNotationBar(
                 }
             }
 
-            if (smuflCache != null) {
-                val headGlyph = when {
-                    nl.isPercussion && isCymbalMidi(nl.midiPitch) -> SmuflGlyphs.NOTEHEAD_X
-                    beat.duration == Duration.WHOLE -> SmuflGlyphs.NOTEHEAD_WHOLE
-                    beat.duration == Duration.HALF -> SmuflGlyphs.NOTEHEAD_HALF
+            val wholeHalfGlyph = if (beat.duration == Duration.WHOLE) SmuflGlyphs.NOTEHEAD_WHOLE else SmuflGlyphs.NOTEHEAD_HALF
+            if (piece != null) {
+                drawPercussionNoteHead(
+                    noteHead = piece.noteHead,
+                    cx = nx,
+                    cy = ny,
+                    headRx = headRx,
+                    headRy = headRy,
+                    isHollow = isHollow,
+                    color = headColor,
+                    dp = dp,
+                    smuflCache = smuflCache,
+                    wholeHalfGlyph = wholeHalfGlyph,
+                )
+            } else if (smuflCache != null) {
+                val headGlyph = when (beat.duration) {
+                    Duration.WHOLE -> SmuflGlyphs.NOTEHEAD_WHOLE
+                    Duration.HALF -> SmuflGlyphs.NOTEHEAD_HALF
                     else -> SmuflGlyphs.NOTEHEAD_BLACK
                 }
                 val headRes = smuflCache.measure(headGlyph)
@@ -1634,10 +1717,6 @@ private fun DrawScope.drawStandardNotationBar(
                     topLeft = Offset(nx - headRes.size.width / 2f, ny - headRes.firstBaseline),
                     color = headColor,
                 )
-            } else if (nl.isPercussion && isCymbalMidi(nl.midiPitch)) {
-                val r = 3.2f * dp
-                drawLine(headColor, Offset(nx - r, ny - r), Offset(nx + r, ny + r), 1.4f * dp)
-                drawLine(headColor, Offset(nx - r, ny + r), Offset(nx + r, ny - r), 1.4f * dp)
             } else {
                 rotate(degrees = -18f, pivot = Offset(nx, ny)) {
                     drawOval(
@@ -1657,7 +1736,7 @@ private fun DrawScope.drawStandardNotationBar(
 
         // Un-beamed stem & flag
         if (bl.beatIndex !in beamedBeatIndices && beat.duration != Duration.WHOLE) {
-            val avgStep = sortedNotes.map { it.stavePitch.staffStep }.average().toFloat()
+            val avgStep = sortedNotes.map { noteStaffStep(it) }.average().toFloat()
             val stemUp = avgStep < 0f
             val stemX = if (stemUp) cx + effectiveHeadRx - 0.6f * dp else cx - effectiveHeadRx + 0.6f * dp
             val yMin = notationMid - maxStep * notationStep
@@ -1705,14 +1784,14 @@ private fun DrawScope.drawNotationBeamGroup(
         .filter { it.notes.isNotEmpty() && !it.beat.isRest }
     if (beatsInGroup.size < 2) return
 
-    val avgStep = beatsInGroup.flatMap { it.notes }.map { it.stavePitch.staffStep }.average().toFloat()
+    val avgStep = beatsInGroup.flatMap { it.notes }.map { noteStaffStep(it) }.average().toFloat()
     val stemUp = avgStep < 0f
     val stemOffset = if (stemUp) headRx - 0.6f * dp else -headRx + 0.6f * dp
 
     val firstBeat = beatsInGroup.first()
     val lastBeat = beatsInGroup.last()
-    val firstAvg = firstBeat.notes.map { it.stavePitch.staffStep }.average().toFloat()
-    val lastAvg = lastBeat.notes.map { it.stavePitch.staffStep }.average().toFloat()
+    val firstAvg = firstBeat.notes.map { noteStaffStep(it) }.average().toFloat()
+    val lastAvg = lastBeat.notes.map { noteStaffStep(it) }.average().toFloat()
     val rawSlope = ((firstAvg - lastAvg) * notationStep * 0.35f).coerceIn(-6f * dp, 6f * dp)
 
     val x0 = barOriginX + firstBeat.xInBar * dp + 5f * dp + stemOffset
@@ -1727,8 +1806,8 @@ private fun DrawScope.drawNotationBeamGroup(
         val bx = barOriginX + bl.xInBar * dp + 5f * dp + stemOffset
         val t = (bx - x0) / dx
         val slopeAtB = rawSlope * t
-        val minNoteY = notationMid - bl.notes.maxOf { it.stavePitch.staffStep.coerceIn(-22, 22) } * notationStep
-        val maxNoteY = notationMid - bl.notes.minOf { it.stavePitch.staffStep.coerceIn(-22, 22) } * notationStep
+        val minNoteY = notationMid - bl.notes.maxOf { noteStaffStep(it).coerceIn(-22, 22) } * notationStep
+        val maxNoteY = notationMid - bl.notes.minOf { noteStaffStep(it).coerceIn(-22, 22) } * notationStep
         if (stemUp) {
             beamY0 = min(beamY0, minNoteY - minStemLen - slopeAtB)
         } else {
@@ -1743,9 +1822,9 @@ private fun DrawScope.drawNotationBeamGroup(
         val t = (bx - x0) / dx
         val by = beamY0 + (beamY1 - beamY0) * t
         val startY = if (stemUp) {
-            notationMid - bl.notes.minOf { it.stavePitch.staffStep.coerceIn(-22, 22) } * notationStep
+            notationMid - bl.notes.minOf { noteStaffStep(it).coerceIn(-22, 22) } * notationStep
         } else {
-            notationMid - bl.notes.maxOf { it.stavePitch.staffStep.coerceIn(-22, 22) } * notationStep
+            notationMid - bl.notes.maxOf { noteStaffStep(it).coerceIn(-22, 22) } * notationStep
         }
         drawLine(palette.stem, Offset(bx, startY), Offset(bx, by), 1.2f * dp)
     }
@@ -2503,5 +2582,94 @@ private fun formatBendValue(value: Int): String = when (value) {
     }
 }
 
-private fun isCymbalMidi(midi: Int): Boolean =
-    midi in setOf(42, 44, 46, 49, 51, 52, 53, 55, 57, 59)
+private fun noteStaffStep(nl: NoteLayout): Int =
+    if (nl.isPercussion) PercussionMap.pieceForMidi(nl.midiPitch).staffStep else nl.stavePitch.staffStep
+
+private fun DrawScope.drawPercussionNoteHead(
+    noteHead: PercussionNoteHead,
+    cx: Float,
+    cy: Float,
+    headRx: Float,
+    headRy: Float,
+    isHollow: Boolean,
+    color: Color,
+    dp: Float,
+    smuflCache: TextCache?,
+    wholeHalfGlyph: String,
+) {
+    when (noteHead) {
+        PercussionNoteHead.CROSS -> {
+            if (smuflCache != null) {
+                val res = smuflCache.measure(SmuflGlyphs.NOTEHEAD_X)
+                drawText(res, topLeft = Offset(cx - res.size.width / 2f, cy - res.firstBaseline), color = color)
+            } else {
+                val r = 3.2f * dp
+                drawLine(color, Offset(cx - r, cy - r), Offset(cx + r, cy + r), 1.4f * dp)
+                drawLine(color, Offset(cx - r, cy + r), Offset(cx + r, cy - r), 1.4f * dp)
+            }
+        }
+        PercussionNoteHead.CIRCLE_CROSS -> {
+            if (smuflCache != null) {
+                val res = smuflCache.measure(SmuflGlyphs.NOTEHEAD_X)
+                drawText(res, topLeft = Offset(cx - res.size.width / 2f, cy - res.firstBaseline), color = color)
+            } else {
+                val r = 2.8f * dp
+                drawLine(color, Offset(cx - r, cy - r), Offset(cx + r, cy + r), 1.3f * dp)
+                drawLine(color, Offset(cx - r, cy + r), Offset(cx + r, cy - r), 1.3f * dp)
+            }
+            drawCircle(
+                color = color,
+                radius = 4.6f * dp,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.2f * dp),
+            )
+        }
+        PercussionNoteHead.DIAMOND -> {
+            val dx = 4.2f * dp
+            val dy = 3.4f * dp
+            val path = Path().apply {
+                moveTo(cx, cy - dy)
+                lineTo(cx + dx, cy)
+                lineTo(cx, cy + dy)
+                lineTo(cx - dx, cy)
+                close()
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = if (isHollow) Stroke(width = 1.4f * dp) else Fill,
+            )
+        }
+        PercussionNoteHead.TRIANGLE -> {
+            val dx = 4.0f * dp
+            val dy = 3.3f * dp
+            val path = Path().apply {
+                moveTo(cx, cy - dy)
+                lineTo(cx + dx, cy + dy)
+                lineTo(cx - dx, cy + dy)
+                close()
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = if (isHollow) Stroke(width = 1.4f * dp) else Fill,
+            )
+        }
+        PercussionNoteHead.NORMAL -> {
+            if (smuflCache != null) {
+                val glyph = if (isHollow) wholeHalfGlyph else SmuflGlyphs.NOTEHEAD_BLACK
+                val res = smuflCache.measure(glyph)
+                drawText(res, topLeft = Offset(cx - res.size.width / 2f, cy - res.firstBaseline), color = color)
+            } else {
+                rotate(degrees = -18f, pivot = Offset(cx, cy)) {
+                    drawOval(
+                        color = color,
+                        topLeft = Offset(cx - headRx, cy - headRy),
+                        size = Size(headRx * 2f, headRy * 2f),
+                        style = if (isHollow) Stroke(width = 1.4f * dp) else Fill,
+                    )
+                }
+            }
+        }
+    }
+}
