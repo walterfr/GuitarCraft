@@ -4,9 +4,13 @@ import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.BendPoint
+import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.MasterBar
+import com.guitarcraft.model.MidiChannel
+import com.guitarcraft.model.Note
+import com.guitarcraft.model.PickStroke
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.TimeSignature
@@ -770,5 +774,199 @@ class ScoreEditorTest {
 
         assertTrue(editor.redo())
         assertEquals(expected, currentBeat(editor).notes.single().effects.bendPoints)
+    }
+
+    @Test
+    fun shiftNoteToAdjacentStringPreservesMidiPitchAndSupportsUndoRedo() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 1))
+        // String 1 (E4=64) fret 5 -> MIDI 69; String 2 (B3=59) -> fret 10 (59+10=69)
+        editor.setCursor(0, 0, 1)
+        editor.setFret(5)
+        val beforeShift = editor.score
+
+        assertTrue(editor.shiftNoteToAdjacentString(1))
+        assertEquals(2, editor.cursor.string)
+        val shiftedNote = currentBeat(editor).notes.single()
+        assertEquals(2, shiftedNote.string)
+        assertEquals(10, shiftedNote.fret)
+
+        // Cannot move out of valid string bounds (from string 1 up, or from string 6 down)
+        assertFalse(editor.shiftNoteToAdjacentString(10))
+        // Cannot move to string 1 if fret 5 already occupied on string 1:
+        editor.setCursor(0, 0, 1)
+        editor.setFret(5)
+        assertFalse(editor.shiftNoteToAdjacentString(1)) // string 2 already has fret 10
+
+        // Undo restores note to string 1 fret 5
+        assertTrue(editor.undo()) // undo setFret(5) on string 1
+        assertTrue(editor.undo()) // undo shift to string 2
+        assertEquals(beforeShift, editor.score)
+
+        assertTrue(editor.redo())
+        assertEquals(2 to 10, currentBeat(editor).notes.single().let { it.string to it.fret })
+    }
+
+    @Test
+    fun moveCurrentTrackSwapsTracksChannelsAndSupportsUndoRedo() {
+        val track0 = Track(
+            index = 0,
+            name = "Lead",
+            isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            channel = 1,
+            bars = listOf(Bar(masterBarIndex = 0, voices = listOf(Voice(beats = listOf(Beat(isRest = true)))))),
+        )
+        val track1 = Track(
+            index = 1,
+            name = "Bass",
+            isPercussion = false,
+            strings = listOf(43, 38, 33, 28),
+            channel = 2,
+            bars = listOf(Bar(masterBarIndex = 0, voices = listOf(Voice(beats = listOf(Beat(isRest = true)))))),
+        )
+        val ch0 = MidiChannel(instrument = 30, volume = 100, balance = 64, chorus = 0, reverb = 0, phaser = 0, tremolo = 0)
+        val ch1 = MidiChannel(instrument = 34, volume = 90, balance = 64, chorus = 0, reverb = 0, phaser = 0, tremolo = 0)
+        val original = Score(
+            masterBars = listOf(MasterBar(index = 0)),
+            tracks = listOf(track0, track1),
+            midiChannels = listOf(ch0, ch1),
+        )
+
+        val editor = ScoreEditor(original)
+        assertFalse(editor.moveCurrentTrack(-1))
+        assertTrue(editor.moveCurrentTrack(1))
+        assertEquals(1, editor.cursor.trackIndex)
+        assertEquals(listOf("Bass", "Lead"), editor.score.tracks.map { it.name })
+        assertEquals(listOf(0, 1), editor.score.tracks.map { it.index })
+        assertEquals(listOf(34, 30), editor.score.midiChannels.map { it.instrument })
+        assertFalse(editor.moveCurrentTrack(1))
+
+        assertTrue(editor.undo())
+        assertEquals(original, editor.score)
+        assertTrue(editor.redo())
+        assertEquals(listOf("Bass", "Lead"), editor.score.tracks.map { it.name })
+    }
+
+    @Test
+    fun beatAndNoteEffectTogglesAndTextRecordUndoHistory() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 1))
+        editor.setFret(7)
+        val baseScore = editor.score
+
+        editor.toggleBeatPickStroke(PickStroke.DOWN)
+        assertEquals(PickStroke.DOWN, currentBeat(editor).effects.pickStroke)
+        editor.toggleBeatPickStroke(PickStroke.DOWN)
+        assertEquals(PickStroke.NONE, currentBeat(editor).effects.pickStroke)
+
+        editor.toggleBeatBrush(BrushDirection.UP)
+        assertEquals(BrushDirection.UP, currentBeat(editor).effects.brushDirection)
+        editor.toggleBeatArpeggio()
+        assertTrue(currentBeat(editor).effects.arpeggio)
+        editor.toggleBeatTapping()
+        assertTrue(currentBeat(editor).effects.tapping)
+        editor.toggleBeatSlap()
+        assertTrue(currentBeat(editor).effects.slap)
+        editor.toggleBeatPop()
+        assertTrue(currentBeat(editor).effects.pop)
+        editor.toggleBeatFadeIn()
+        assertTrue(currentBeat(editor).effects.fadeIn)
+
+        editor.toggleNoteStaccato()
+        assertTrue(currentBeat(editor).notes.single().effects.staccato)
+        editor.toggleNoteAccent()
+        assertTrue(currentBeat(editor).notes.single().effects.accent)
+        editor.toggleNoteHeavyAccent()
+        assertTrue(currentBeat(editor).notes.single().effects.heavyAccent)
+        editor.toggleNoteTrill()
+        assertEquals(9, currentBeat(editor).notes.single().effects.trillFret)
+        editor.toggleNoteTrill()
+        assertNull(currentBeat(editor).notes.single().effects.trillFret)
+        editor.toggleNoteTremoloPicking()
+        assertEquals(Duration.SIXTEENTH, currentBeat(editor).notes.single().effects.tremoloPicking)
+
+        editor.setBeatText("Palm mute riff")
+        assertEquals("Palm mute riff", currentBeat(editor).text)
+        editor.setBeatText("   ")
+        assertNull(currentBeat(editor).text)
+
+        // Undo back to baseScore (16 edits above; unwind by exact count because toggle on/off hits an intermediate match)
+        var undos = 0
+        while (undos < 16 && editor.undo()) {
+            undos++
+        }
+        assertEquals(16, undos)
+        assertEquals(baseScore, editor.score)
+        assertTrue(editor.redo())
+        assertEquals(PickStroke.DOWN, currentBeat(editor).effects.pickStroke)
+    }
+
+    @Test
+    fun setMidiNoteOnCursorFrettedAndPercussionWithUndoRedo() {
+        val guitar = Track(
+            index = 0,
+            name = "Guitar",
+            isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            bars = listOf(Bar(masterBarIndex = 0, voices = listOf(Voice(beats = listOf(Beat(isRest = true)))))),
+        )
+        val drums = Track(
+            index = 1,
+            name = "Drums",
+            isPercussion = true,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            channel = 10,
+            bars = listOf(Bar(masterBarIndex = 0, voices = listOf(Voice(beats = listOf(Beat(isRest = true)))))),
+        )
+        val editor = ScoreEditor(
+            Score(
+                masterBars = listOf(MasterBar(index = 0)),
+                tracks = listOf(guitar, drums),
+            ),
+        )
+
+        // On string 2 (59), MIDI 62 fits on current string at fret 3
+        editor.setCursor(0, 0, 2)
+        editor.setMidiNoteOnCursor(62)
+        assertEquals(2, editor.cursor.string)
+        assertEquals(listOf(2 to 3), currentBeat(editor).notes.map { it.string to it.fret })
+
+        // MIDI 41 doesn't fit on string 2; picks string 6 (40) fret 1 (smallest fret)
+        editor.setMidiNoteOnCursor(41)
+        assertEquals(6, editor.cursor.string)
+        assertTrue(currentBeat(editor).notes.any { it.string == 6 && it.fret == 1 })
+
+        // Percussion track places MIDI directly as string 1, fret = 36 (bass drum)
+        editor.selectTrack(1)
+        editor.setMidiNoteOnCursor(36)
+        assertEquals(1, editor.cursor.string)
+        assertEquals(listOf(1 to 36), currentBeat(editor).notes.map { it.string to it.fret })
+
+        assertTrue(editor.undo())
+        assertTrue(currentBeat(editor).isRest)
+    }
+
+    @Test
+    fun completeOrReduceAndArrangeWrappersAreUndoable() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 1))
+        val initial = editor.score
+        // Blank score bar 0 has 1 quarter rest (960 ticks in 4/4)
+        editor.completeOrReduceBarsWithRests()
+        assertTrue(ScoreTools.checkBarDurations(editor.score).isEmpty())
+        assertEquals(3840L, editor.score.tracks[0].bars[0].voices[0].beats.sumOf { ScoreTools.beatTicks(it) })
+        assertTrue(editor.undo())
+        assertEquals(initial, editor.score)
+
+        // Add 5 quarter notes in bar 0, then arrange across bars
+        editor.setFret(0)
+        repeat(4) {
+            editor.insertBeatAfter()
+            editor.setFret(it + 1)
+        }
+        val beforeArrange = editor.score
+        editor.arrangeCurrentTrackBars()
+        assertEquals(2, editor.score.masterBars.size)
+        assertTrue(ScoreTools.checkBarDurations(editor.score).isEmpty())
+        assertTrue(editor.undo())
+        assertEquals(beforeArrange, editor.score)
     }
 }

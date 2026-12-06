@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +29,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -48,6 +50,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -72,6 +75,7 @@ import com.guitarcraft.edit.BendPreset
 import com.guitarcraft.edit.FretInputBuffer
 import com.guitarcraft.edit.ScoreCursor
 import com.guitarcraft.edit.ScoreEditor
+import com.guitarcraft.edit.ScoreTools
 import com.guitarcraft.export.ScorePdfWriter
 import com.guitarcraft.export.ScoreSvgWriter
 import com.guitarcraft.io.ScoreLoader
@@ -85,13 +89,20 @@ import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.tools.ToolsPanel
+import com.guitarcraft.ui.BarCheckDialog
 import com.guitarcraft.ui.BendCurveEditorDialog
 import com.guitarcraft.ui.ChordLibraryDialog
+import com.guitarcraft.ui.CommandAction
+import com.guitarcraft.ui.CommandPaletteDialog
+import com.guitarcraft.ui.DrumKitPanel
 import com.guitarcraft.ui.EditingPalettePanel
 import com.guitarcraft.ui.FretboardPanel
 import com.guitarcraft.ui.GlobalViewPanel
 import com.guitarcraft.ui.InspectorPanel
+import com.guitarcraft.ui.PianoKeyboardPanel
+import com.guitarcraft.ui.ScaleFinderDialog
 import com.guitarcraft.ui.SoundFontGuideDialog
+import com.guitarcraft.ui.StudioIcons
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -105,7 +116,7 @@ data class LoadedScoreFile(
 
 private val TEMPO_SCALES = listOf(0.5f, 0.75f, 1.0f, 1.25f)
 
-private enum class BottomDock { NONE, GLOBAL, FRETBOARD, TOOLS }
+private enum class BottomDock { NONE, GLOBAL, FRETBOARD, PIANO, DRUMS, TOOLS }
 
 private enum class TopMenu {
     FILE, EDIT, TRACK, BAR, NOTE, EFFECTS, SOUND, TOOLS, VIEW
@@ -147,6 +158,9 @@ fun GuitarCraftApp(
     var showChordDialog by remember { mutableStateOf(false) }
     var showBendCurveDialog by remember { mutableStateOf(false) }
     var showSoundFontDialog by remember { mutableStateOf(false) }
+    var showCommandPalette by remember { mutableStateOf(false) }
+    var showBarCheckDialog by remember { mutableStateOf(false) }
+    var showScaleFinderDialog by remember { mutableStateOf(false) }
     var openMenu by remember { mutableStateOf<TopMenu?>(null) }
 
     var zoomScale by remember { mutableStateOf(1.0f) }
@@ -462,30 +476,47 @@ fun GuitarCraftApp(
                 .focusable()
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.key) {
-                        Key.F2 -> {
+                    when {
+                        event.isCtrlPressed && event.key == Key.E -> {
+                            showCommandPalette = !showCommandPalette
+                            return@onPreviewKeyEvent true
+                        }
+                        event.key == Key.F2 -> {
                             showPalette = !showPalette
                             return@onPreviewKeyEvent true
                         }
-                        Key.F5, Key.F6 -> {
+                        event.key == Key.F4 -> {
+                            if (score != null) showBarCheckDialog = true
+                            return@onPreviewKeyEvent true
+                        }
+                        event.key == Key.F5 || event.key == Key.F6 -> {
                             showInspector = !showInspector
                             return@onPreviewKeyEvent true
                         }
-                        Key.F8 -> {
+                        event.key == Key.F8 -> {
                             bottomDock = if (bottomDock == BottomDock.GLOBAL) BottomDock.NONE else BottomDock.GLOBAL
                             return@onPreviewKeyEvent true
                         }
-                        Key.F9 -> {
+                        event.key == Key.F9 -> {
                             bottomDock = if (bottomDock == BottomDock.FRETBOARD) BottomDock.NONE else BottomDock.FRETBOARD
                             return@onPreviewKeyEvent true
                         }
-                        else -> Unit
                     }
 
                     if (score == null) return@onPreviewKeyEvent false
                     when {
                         event.key == Key.Spacebar -> {
                             togglePlayPause()
+                            true
+                        }
+                        event.isAltPressed && event.key == Key.DirectionUp -> {
+                            if (isPlaying) stopPlayback()
+                            if (editor.shiftNoteToAdjacentString(-1)) syncFromEditor(true)
+                            true
+                        }
+                        event.isAltPressed && event.key == Key.DirectionDown -> {
+                            if (isPlaying) stopPlayback()
+                            if (editor.shiftNoteToAdjacentString(1)) syncFromEditor(true)
                             true
                         }
                         event.isCtrlPressed && event.key == Key.Z && event.isShiftPressed -> {
@@ -661,6 +692,10 @@ fun GuitarCraftApp(
                         if (isPlaying) stopPlayback()
                         if (editor.deleteCurrentTrack()) syncFromEditor(true)
                     },
+                    onMoveTrack = { delta ->
+                        if (isPlaying) stopPlayback()
+                        if (editor.moveCurrentTrack(delta)) syncFromEditor(true)
+                    },
                     onInsertBar = {
                         if (isPlaying) stopPlayback()
                         editor.insertBarAt()
@@ -674,6 +709,14 @@ fun GuitarCraftApp(
                     onDeleteBar = {
                         if (isPlaying) stopPlayback()
                         if (editor.deleteBarAt()) syncFromEditor(true)
+                    },
+                    onShiftString = { delta ->
+                        if (isPlaying) stopPlayback()
+                        if (editor.shiftNoteToAdjacentString(delta)) {
+                            syncFromEditor(true)
+                        } else {
+                            statusMessage = "Nota não cabe na corda adjacente"
+                        }
                     },
                     onSetDuration = { d ->
                         if (isPlaying) stopPlayback()
@@ -714,6 +757,21 @@ fun GuitarCraftApp(
                         player.setPlaybackMetronomeEnabled(playbackMetronome)
                     },
                     onToggleSpeedTrainer = { toggleSpeedTrainer() },
+                    onOpenCommandPalette = { showCommandPalette = true },
+                    onOpenBarCheck = { showBarCheckDialog = true },
+                    onCompleteReduceRests = {
+                        if (isPlaying) stopPlayback()
+                        editor.completeOrReduceBarsWithRests()
+                        syncFromEditor(true)
+                        statusMessage = "Pausas ajustadas nos compassos"
+                    },
+                    onArrangeBars = {
+                        if (isPlaying) stopPlayback()
+                        editor.arrangeCurrentTrackBars()
+                        syncFromEditor(true)
+                        statusMessage = "Compassos reorganizados (Bar Arranger)"
+                    },
+                    onOpenScaleFinder = { showScaleFinderDialog = true },
                     onOpenChords = { showChordDialog = true },
                     onTransposeTrack = { st ->
                         if (isPlaying) stopPlayback()
@@ -833,6 +891,7 @@ fun GuitarCraftApp(
                         onToggleDock = { target ->
                             bottomDock = if (bottomDock == target) BottomDock.NONE else target
                         },
+                        onOpenCommandPalette = { showCommandPalette = true },
                     )
 
                     // Track selector strip
@@ -894,6 +953,7 @@ fun GuitarCraftApp(
                                                     selectedTrackIndex = editor.cursor.trackIndex
                                                 },
                                                 onOpenChordDialog = { showChordDialog = true },
+                                                onOpenBendEditor = { showBendCurveDialog = true },
                                                 onCopyBeat = { copiedBeat = editor.copyCurrentBeat(); statusMessage = "Beat copiado" },
                                                 onPasteBeat = {
                                                     copiedBeat?.let {
@@ -1050,6 +1110,11 @@ fun GuitarCraftApp(
                                                 editor.setFret(fret)
                                                 syncFromEditor(true)
                                             },
+                                            onMidiClick = { midi ->
+                                                if (isPlaying) stopPlayback()
+                                                editor.setMidiNoteOnCursor(midi)
+                                                syncFromEditor(true)
+                                            },
                                             onRequestMicPermission = onRequestMicPermission,
                                             onCloseDock = { bottomDock = BottomDock.NONE },
                                             modifier = Modifier.fillMaxWidth().heightIn(max = 265.dp),
@@ -1096,6 +1161,11 @@ fun GuitarCraftApp(
                                                     if (isPlaying) stopPlayback()
                                                     editor.setCursor(editorCursor.barIndex, editorCursor.beatIndex, str)
                                                     editor.setFret(fret)
+                                                    syncFromEditor(true)
+                                                },
+                                                onMidiClick = { midi ->
+                                                    if (isPlaying) stopPlayback()
+                                                    editor.setMidiNoteOnCursor(midi)
                                                     syncFromEditor(true)
                                                 },
                                                 onRequestMicPermission = onRequestMicPermission,
@@ -1185,6 +1255,7 @@ fun GuitarCraftApp(
                                                     selectedTrackIndex = editor.cursor.trackIndex
                                                 },
                                                 onOpenChordDialog = { showChordDialog = true },
+                                                onOpenBendEditor = { showBendCurveDialog = true },
                                                 onCopyBeat = { copiedBeat = editor.copyCurrentBeat(); statusMessage = "Beat copiado" },
                                                 onPasteBeat = {
                                                     copiedBeat?.let {
@@ -1299,6 +1370,156 @@ fun GuitarCraftApp(
                     onDismiss = { showSoundFontDialog = false },
                 )
             }
+
+            if (showCommandPalette) {
+                val hasScoreLoaded = score != null
+                val cmdActions = listOf(
+                    CommandAction("file.new", "Arquivo", "Nova tablatura") {
+                        applyScoreToEditor(ScoreEditor.createBlankScore(), "nova_tab.gp")
+                        showPalette = true
+                    },
+                    CommandAction("file.open", "Arquivo", "Abrir partitura...") { onRequestOpenFile(loadBytes) },
+                    CommandAction("file.save", "Arquivo", "Salvar .gp...", enabled = hasScoreLoaded) { saveGpFile() },
+                    CommandAction("export.mid", "Exportar", "Exportar MIDI (.mid)...", enabled = hasScoreLoaded) { exportMidiFile() },
+                    CommandAction("export.xml", "Exportar", "Exportar MusicXML (.musicxml)...", enabled = hasScoreLoaded) { exportMusicXmlFile() },
+                    CommandAction("export.pdf", "Exportar", "Exportar Partitura PDF (.pdf)...", enabled = hasScoreLoaded) { exportPdfFile() },
+                    CommandAction("export.svg", "Exportar", "Exportar Partitura SVG (.svg)...", enabled = hasScoreLoaded) { exportSvgFile() },
+                    CommandAction("export.wav", "Exportar", "Exportar Áudio WAV (.wav)...", enabled = hasScoreLoaded) { exportWavFile() },
+                    CommandAction("edit.undo", "Editar", "Desfazer", "Ctrl+Z", enabled = editor.canUndo) {
+                        if (editor.undo()) { if (isPlaying) stopPlayback(); syncFromEditor(true) }
+                    },
+                    CommandAction("edit.redo", "Editar", "Refazer", "Ctrl+Y", enabled = editor.canRedo) {
+                        if (editor.redo()) { if (isPlaying) stopPlayback(); syncFromEditor(true) }
+                    },
+                    CommandAction("play.toggle", "Som", if (isPlaying) "Pausar" else "Reproduzir", "Space", enabled = hasScoreLoaded) { togglePlayPause() },
+                    CommandAction("play.stop", "Som", "Parar reprodução", enabled = hasScoreLoaded) { stopPlayback() },
+                    CommandAction("tools.barcheck", "Ferramentas", "Verificar duração dos compassos", "F4", enabled = hasScoreLoaded) { showBarCheckDialog = true },
+                    CommandAction("tools.completerests", "Ferramentas", "Completar / Reduzir pausas nos compassos", enabled = hasScoreLoaded) {
+                        if (isPlaying) stopPlayback()
+                        editor.completeOrReduceBarsWithRests()
+                        syncFromEditor(true)
+                        statusMessage = "Pausas ajustadas nos compassos"
+                    },
+                    CommandAction("tools.arrangebars", "Ferramentas", "Reorganizar compassos (Bar Arranger)", enabled = hasScoreLoaded) {
+                        if (isPlaying) stopPlayback()
+                        editor.arrangeCurrentTrackBars()
+                        syncFromEditor(true)
+                        statusMessage = "Compassos reorganizados"
+                    },
+                    CommandAction("tools.scalefinder", "Ferramentas", "Localizador de Escalas (Scale Finder)", enabled = hasScoreLoaded) { showScaleFinderDialog = true },
+                    CommandAction("tools.chords", "Ferramentas", "Biblioteca de Acordes...", enabled = hasScoreLoaded) { showChordDialog = true },
+                    CommandAction("fx.bend", "Efeitos", "Editor de Curva de Bend...", enabled = hasScoreLoaded) { showBendCurveDialog = true },
+                    CommandAction("note.shiftup", "Nota", "Mover nota para corda acima (mesma altura)", "Alt+Up", enabled = hasScoreLoaded) {
+                        if (isPlaying) stopPlayback()
+                        if (editor.shiftNoteToAdjacentString(-1)) syncFromEditor(true)
+                    },
+                    CommandAction("note.shiftdown", "Nota", "Mover nota para corda abaixo (mesma altura)", "Alt+Down", enabled = hasScoreLoaded) {
+                        if (isPlaying) stopPlayback()
+                        if (editor.shiftNoteToAdjacentString(1)) syncFromEditor(true)
+                    },
+                    CommandAction("track.up", "Faixa", "Mover faixa para cima", enabled = hasScoreLoaded) {
+                        if (isPlaying) stopPlayback()
+                        if (editor.moveCurrentTrack(-1)) syncFromEditor(true)
+                    },
+                    CommandAction("track.down", "Faixa", "Mover faixa para baixo", enabled = hasScoreLoaded) {
+                        if (isPlaying) stopPlayback()
+                        if (editor.moveCurrentTrack(1)) syncFromEditor(true)
+                    },
+                    CommandAction("view.palette", "Exibir", "Alternar Paleta Lateral", "F2") { showPalette = !showPalette },
+                    CommandAction("view.inspector", "Exibir", "Alternar Inspetor", "F5") { showInspector = !showInspector },
+                    CommandAction("view.global", "Exibir", "Alternar Global View / Mixer", "F8") {
+                        bottomDock = if (bottomDock == BottomDock.GLOBAL) BottomDock.NONE else BottomDock.GLOBAL
+                    },
+                    CommandAction("view.fretboard", "Exibir", "Alternar Braço de Guitarra", "F9") {
+                        bottomDock = if (bottomDock == BottomDock.FRETBOARD) BottomDock.NONE else BottomDock.FRETBOARD
+                    },
+                    CommandAction("view.piano", "Exibir", "Alternar Teclado Piano") {
+                        bottomDock = if (bottomDock == BottomDock.PIANO) BottomDock.NONE else BottomDock.PIANO
+                    },
+                    CommandAction("view.drums", "Exibir", "Alternar Kit de Bateria GM") {
+                        bottomDock = if (bottomDock == BottomDock.DRUMS) BottomDock.NONE else BottomDock.DRUMS
+                    },
+                    CommandAction("view.tuner", "Exibir", "Alternar Afinador & Metrônomo") {
+                        bottomDock = if (bottomDock == BottomDock.TOOLS) BottomDock.NONE else BottomDock.TOOLS
+                    },
+                    CommandAction("view.paper", "Exibir", "Alternar Papel Claro / Escuro") {
+                        lightPaperTheme = !lightPaperTheme
+                        onLightPaperChanged?.invoke(lightPaperTheme)
+                    },
+                    CommandAction("sound.sf2", "Som", "Configurar SoundFont (.sf2)...", enabled = onRequestPickSoundFont != null) {
+                        showSoundFontDialog = true
+                    },
+                )
+                CommandPaletteDialog(
+                    actions = cmdActions,
+                    onQuickChord = { chordName ->
+                        if (score != null) {
+                            if (isPlaying) stopPlayback()
+                            editor.setChordName(chordName)
+                            syncFromEditor(true)
+                            statusMessage = "Acorde aplicado: $chordName"
+                        }
+                    },
+                    onJumpToBar = { barIdx ->
+                        val s = score
+                        if (s != null) {
+                            val clamped = barIdx.coerceIn(0, max(0, s.masterBars.lastIndex))
+                            editor.setCursor(clamped, 0, editorCursor.string)
+                            editorCursor = editor.cursor
+                            ensureSequenceLoaded(s)
+                            player.seekTo(clamped, 0)
+                            activeBarIndex = clamped
+                            activeBeatIndex = 0
+                            currentPlayTick = player.currentTick()
+                        }
+                    },
+                    onDismiss = { showCommandPalette = false },
+                )
+            }
+
+            if (showBarCheckDialog && score != null) {
+                val curScore = score!!
+                val issues = remember(curScore) { ScoreTools.checkBarDurations(curScore) }
+                BarCheckDialog(
+                    issues = issues,
+                    onJumpToBar = { tIdx, bIdx ->
+                        selectedTrackIndex = tIdx
+                        editor.selectTrack(tIdx)
+                        editor.setCursor(bIdx, 0, 1)
+                        editorCursor = editor.cursor
+                        ensureSequenceLoaded(curScore)
+                        player.seekTo(bIdx, 0)
+                        activeBarIndex = bIdx
+                        activeBeatIndex = 0
+                        currentPlayTick = player.currentTick()
+                        showBarCheckDialog = false
+                    },
+                    onCompleteReduceRests = {
+                        if (isPlaying) stopPlayback()
+                        editor.completeOrReduceBarsWithRests(allTracks = true)
+                        syncFromEditor(true)
+                        statusMessage = "Pausas ajustadas em todas as faixas"
+                    },
+                    onArrangeBars = {
+                        if (isPlaying) stopPlayback()
+                        editor.arrangeCurrentTrackBars()
+                        syncFromEditor(true)
+                        statusMessage = "Compassos da faixa reorganizados"
+                    },
+                    onDismiss = { showBarCheckDialog = false },
+                )
+            }
+
+            if (showScaleFinderDialog && score != null) {
+                val curScore = score!!
+                val matches = remember(curScore, selectedTrackIndex) {
+                    ScoreTools.findMatchingScales(curScore, selectedTrackIndex)
+                }
+                ScaleFinderDialog(
+                    matches = matches,
+                    onDismiss = { showScaleFinderDialog = false },
+                )
+            }
         }
     }
 }
@@ -1319,10 +1540,18 @@ private fun DockHost(
     onJumpToBar: (trackIndex: Int, barIndex: Int) -> Unit,
     onMixChange: (TrackMixState) -> Unit,
     onFretClick: (string: Int, fret: Int) -> Unit,
+    onMidiClick: (midi: Int) -> Unit,
     onRequestMicPermission: ((Boolean) -> Unit) -> Unit,
     onCloseDock: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val beatBar = activeBarIndex ?: cursor.barIndex
+    val beatIdx = activeBeatIndex ?: cursor.beatIndex
+    val activeNotes = activeTrack.bars.getOrNull(beatBar)
+        ?.voices?.getOrNull(cursor.voiceIndex)
+        ?.beats?.getOrNull(beatIdx)
+        ?.notes.orEmpty()
+
     when (bottomDock) {
         BottomDock.GLOBAL -> GlobalViewPanel(
             score = score,
@@ -1337,17 +1566,33 @@ private fun DockHost(
             onClose = onCloseDock,
             modifier = modifier,
         )
-        BottomDock.FRETBOARD -> {
-            val beatBar = activeBarIndex ?: cursor.barIndex
-            val beatIdx = activeBeatIndex ?: cursor.beatIndex
-            val activeNotes = activeTrack.bars.getOrNull(beatBar)
-                ?.voices?.getOrNull(cursor.voiceIndex)
-                ?.beats?.getOrNull(beatIdx)
-                ?.notes.orEmpty()
-            FretboardPanel(
-                track = activeTrack,
-                activeNotes = activeNotes,
-                onFretClick = onFretClick,
+        BottomDock.FRETBOARD -> FretboardPanel(
+            track = activeTrack,
+            activeNotes = activeNotes,
+            onFretClick = onFretClick,
+            onClose = onCloseDock,
+            modifier = modifier,
+        )
+        BottomDock.PIANO -> {
+            val activePitches = activeNotes.mapNotNull { n ->
+                activeTrack.strings.getOrNull(n.string - 1)?.let { it + activeTrack.capo + n.fret }
+            }.toSet()
+            PianoKeyboardPanel(
+                activeMidiPitches = activePitches,
+                onKeyClick = onMidiClick,
+                onClose = onCloseDock,
+                modifier = modifier,
+            )
+        }
+        BottomDock.DRUMS -> {
+            val activeDrums = if (activeTrack.isPercussion) {
+                activeNotes.map { it.fret }.toSet()
+            } else {
+                emptySet()
+            }
+            DrumKitPanel(
+                activeDrumMidis = activeDrums,
+                onPadClick = onMidiClick,
                 onClose = onCloseDock,
                 modifier = modifier,
             )
@@ -1415,9 +1660,11 @@ private fun TopMenuBar(
     onAddTrack: () -> Unit,
     onDuplicateTrack: () -> Unit,
     onDeleteTrack: () -> Unit,
+    onMoveTrack: (Int) -> Unit,
     onInsertBar: () -> Unit,
     onAppendBar: () -> Unit,
     onDeleteBar: () -> Unit,
+    onShiftString: (Int) -> Unit,
     onSetDuration: (Duration) -> Unit,
     onToggleRest: () -> Unit,
     onToggleDot: () -> Unit,
@@ -1435,6 +1682,11 @@ private fun TopMenuBar(
     onToggleCountIn: () -> Unit,
     onToggleClick: () -> Unit,
     onToggleSpeedTrainer: () -> Unit,
+    onOpenCommandPalette: () -> Unit,
+    onOpenBarCheck: () -> Unit,
+    onCompleteReduceRests: () -> Unit,
+    onArrangeBars: () -> Unit,
+    onOpenScaleFinder: () -> Unit,
     onOpenChords: () -> Unit,
     onTransposeTrack: (Int) -> Unit,
     onTransposeScore: (Int) -> Unit,
@@ -1498,6 +1750,9 @@ private fun TopMenuBar(
             MenuItem("Duplicar Faixa", enabled = hasScore) { onOpenMenu(null); onDuplicateTrack() }
             MenuItem("Remover Faixa", enabled = hasScore) { onOpenMenu(null); onDeleteTrack() }
             HorizontalDivider()
+            MenuItem("Mover Faixa Acima", enabled = hasScore) { onOpenMenu(null); onMoveTrack(-1) }
+            MenuItem("Mover Faixa Abaixo", enabled = hasScore) { onOpenMenu(null); onMoveTrack(1) }
+            HorizontalDivider()
             MenuItem("Propriedades da Faixa (Inspetor F5)") { onOpenMenu(null); if (!showInspector) onToggleInspector() }
         }
 
@@ -1519,6 +1774,9 @@ private fun TopMenuBar(
             MenuItem("Ponto", enabled = hasScore) { onOpenMenu(null); onToggleDot() }
             MenuItem("Tercina", enabled = hasScore) { onOpenMenu(null); onToggleTriplet() }
             MenuItem("Pausa", enabled = hasScore) { onOpenMenu(null); onToggleRest() }
+            HorizontalDivider()
+            MenuItem("Corda Acima (mesma altura · Alt+↑)", enabled = hasScore) { onOpenMenu(null); onShiftString(-1) }
+            MenuItem("Corda Abaixo (mesma altura · Alt+↓)", enabled = hasScore) { onOpenMenu(null); onShiftString(1) }
         }
 
         MenuChip("Efeitos", TopMenu.EFFECTS, openMenu, onOpenMenu) {
@@ -1575,8 +1833,17 @@ private fun TopMenuBar(
         }
 
         MenuChip("Ferramentas", TopMenu.TOOLS, openMenu, onOpenMenu) {
+            MenuItem("Paleta de Comandos (Ctrl+E)...") { onOpenMenu(null); onOpenCommandPalette() }
+            HorizontalDivider()
+            MenuItem("Verificar Duração dos Compassos (F4)...", enabled = hasScore) { onOpenMenu(null); onOpenBarCheck() }
+            MenuItem("Completar / Reduzir Pausas", enabled = hasScore) { onOpenMenu(null); onCompleteReduceRests() }
+            MenuItem("Reorganizar Compassos (Bar Arranger)", enabled = hasScore) { onOpenMenu(null); onArrangeBars() }
+            HorizontalDivider()
             MenuItem("Biblioteca de Acordes...", enabled = hasScore) { onOpenMenu(null); onOpenChords() }
+            MenuItem("Localizador de Escalas...", enabled = hasScore) { onOpenMenu(null); onOpenScaleFinder() }
             MenuItem("Braço & Escalas (F9)") { onOpenMenu(null); onToggleDock(BottomDock.FRETBOARD) }
+            MenuItem("Teclado Piano") { onOpenMenu(null); onToggleDock(BottomDock.PIANO) }
+            MenuItem("Kit de Bateria") { onOpenMenu(null); onToggleDock(BottomDock.DRUMS) }
             MenuItem("Afinador & Metrônomo") { onOpenMenu(null); onToggleDock(BottomDock.TOOLS) }
             HorizontalDivider()
             MenuItem("Transpor Faixa +1 Semitom", enabled = hasScore) { onOpenMenu(null); onTransposeTrack(1) }
@@ -1590,6 +1857,8 @@ private fun TopMenuBar(
             MenuItem(if (showInspector) "✓ Inspetor (F5)" else "Inspetor (F5)") { onOpenMenu(null); onToggleInspector() }
             MenuItem(if (bottomDock == BottomDock.GLOBAL) "✓ Global View (F8)" else "Global View (F8)") { onOpenMenu(null); onToggleDock(BottomDock.GLOBAL) }
             MenuItem(if (bottomDock == BottomDock.FRETBOARD) "✓ Braço de Guitarra (F9)" else "Braço de Guitarra (F9)") { onOpenMenu(null); onToggleDock(BottomDock.FRETBOARD) }
+            MenuItem(if (bottomDock == BottomDock.PIANO) "✓ Teclado Piano" else "Teclado Piano") { onOpenMenu(null); onToggleDock(BottomDock.PIANO) }
+            MenuItem(if (bottomDock == BottomDock.DRUMS) "✓ Kit de Bateria" else "Kit de Bateria") { onOpenMenu(null); onToggleDock(BottomDock.DRUMS) }
             HorizontalDivider()
             MenuItem(if (showStandardNotation) "✓ Notação Padrão" else "Notação Padrão") { onOpenMenu(null); onToggleNotation() }
             MenuItem(if (showAllTracks) "✓ Visão Multifaixa (Score)" else "Visão Multifaixa (Score)") { onOpenMenu(null); onToggleAllTracks() }
@@ -1679,6 +1948,7 @@ private fun TransportAndLcdBar(
     onTogglePalette: () -> Unit,
     onToggleInspector: () -> Unit,
     onToggleDock: (BottomDock) -> Unit,
+    onOpenCommandPalette: () -> Unit,
 ) {
     val curTime = formatPlaybackTime(ticksToMs(currentTick, score.tempo, PPQ, tempoScale))
     val totalTime = formatPlaybackTime(ticksToMs(totalTicks, score.tempo, PPQ, tempoScale))
@@ -1704,29 +1974,44 @@ private fun TransportAndLcdBar(
             ) {
                 Button(
                     onClick = onTogglePlay,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 ) {
+                    Icon(
+                        imageVector = if (isPlaying) StudioIcons.Pause else StudioIcons.Play,
+                        contentDescription = if (isPlaying) "Pausar" else "Play",
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(if (isPlaying) "Pausar" else "Play", fontSize = 12.sp)
                 }
                 OutlinedButton(
                     onClick = onStop,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 ) {
+                    Icon(
+                        imageVector = StudioIcons.Stop,
+                        contentDescription = "Stop",
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(3.dp))
                     Text("Stop", fontSize = 12.sp)
                 }
                 FilterChip(
                     selected = countInEnabled,
                     onClick = onToggleCountIn,
+                    leadingIcon = { Icon(StudioIcons.Timer, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("1234", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = playbackMetronome,
                     onClick = onToggleClick,
+                    leadingIcon = { Icon(StudioIcons.Metronome, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("Click", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = speedTrainerEnabled,
                     onClick = onToggleSpeedTrainer,
+                    leadingIcon = { Icon(StudioIcons.Gauge, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("Trainer", fontSize = 11.sp) },
                 )
                 FilterChip(
@@ -1737,19 +2022,20 @@ private fun TransportAndLcdBar(
                 FilterChip(
                     selected = loopStartBar != null,
                     onClick = onSetLoopA,
-                    label = { Text(loopStartBar?.let { "A:${it + 1}" } ?: "Loop A", fontSize = 11.sp) },
+                    leadingIcon = { Icon(StudioIcons.Repeat, contentDescription = null, modifier = Modifier.size(13.dp)) },
+                    label = { Text(loopStartBar?.let { "A:${it + 1}" } ?: "A", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = loopEndBar != null,
                     onClick = onSetLoopB,
-                    label = { Text(loopEndBar?.let { "B:${it + 1}" } ?: "Loop B", fontSize = 11.sp) },
+                    label = { Text(loopEndBar?.let { "B:${it + 1}" } ?: "B", fontSize = 11.sp) },
                 )
                 if (loopStartBar != null || loopEndBar != null) {
                     OutlinedButton(
                         onClick = onClearLoop,
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                     ) {
-                        Text("×Loop", fontSize = 11.sp)
+                        Icon(StudioIcons.Close, contentDescription = "Limpar Loop", modifier = Modifier.size(13.dp))
                     }
                 }
             }
@@ -1811,49 +2097,82 @@ private fun TransportAndLcdBar(
             ) {
                 OutlinedButton(
                     onClick = { onZoomDelta(-0.1f) },
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
-                ) { Text("−", fontSize = 12.sp) }
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                ) { Icon(StudioIcons.ZoomOut, contentDescription = "Zoom Out", modifier = Modifier.size(14.dp)) }
                 Text("${(zoomScale * 100).roundToInt()}%", color = Color(0xFFCBD5E1), fontSize = 11.sp)
                 OutlinedButton(
                     onClick = { onZoomDelta(0.1f) },
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
-                ) { Text("+", fontSize = 12.sp) }
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                ) { Icon(StudioIcons.ZoomIn, contentDescription = "Zoom In", modifier = Modifier.size(14.dp)) }
 
                 FilterChip(
                     selected = lightPaperTheme,
                     onClick = onTogglePaper,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (lightPaperTheme) StudioIcons.Sun else StudioIcons.Moon,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    },
                     label = { Text("Papel", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = showAllTracks,
                     onClick = onToggleAllTracks,
+                    leadingIcon = { Icon(StudioIcons.Layers, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("Score", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = showPalette,
                     onClick = onTogglePalette,
+                    leadingIcon = { Icon(StudioIcons.Sliders, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("Paleta", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = showInspector,
                     onClick = onToggleInspector,
+                    leadingIcon = { Icon(StudioIcons.PanelRight, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("Inspetor", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = bottomDock == BottomDock.GLOBAL,
                     onClick = { onToggleDock(BottomDock.GLOBAL) },
+                    leadingIcon = { Icon(StudioIcons.LayoutGrid, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("Global", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = bottomDock == BottomDock.FRETBOARD,
                     onClick = { onToggleDock(BottomDock.FRETBOARD) },
+                    leadingIcon = { Icon(StudioIcons.Fretboard, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("Braço", fontSize = 11.sp) },
+                )
+                FilterChip(
+                    selected = bottomDock == BottomDock.PIANO,
+                    onClick = { onToggleDock(BottomDock.PIANO) },
+                    leadingIcon = { Icon(StudioIcons.Piano, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                    label = { Text("Piano", fontSize = 11.sp) },
+                )
+                FilterChip(
+                    selected = bottomDock == BottomDock.DRUMS,
+                    onClick = { onToggleDock(BottomDock.DRUMS) },
+                    leadingIcon = { Icon(StudioIcons.Drum, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                    label = { Text("Bateria", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = bottomDock == BottomDock.TOOLS,
                     onClick = { onToggleDock(BottomDock.TOOLS) },
+                    leadingIcon = { Icon(StudioIcons.Tuner, contentDescription = null, modifier = Modifier.size(14.dp)) },
                     label = { Text("Afinador", fontSize = 11.sp) },
                 )
+                OutlinedButton(
+                    onClick = onOpenCommandPalette,
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                ) {
+                    Icon(StudioIcons.Search, contentDescription = "Comandos", modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("Cmd", fontSize = 11.sp)
+                }
             }
         }
 

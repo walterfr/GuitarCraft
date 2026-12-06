@@ -22,8 +22,9 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
   - **Desktop (JVM):** `javax.sound` Gervill synthesizer with custom `.sf2` SoundFont picker, SoundFont setup guide, and drag-and-drop (`.gp*`, `.musicxml`, `.mxl`, `.json`, `.sf2`, `.wav`).
   - **Android:** 44.1 kHz Karplus-Strong plucked-string & multi-drum synthesizer (`AudioTrack`).
   - Synchronized **Backing Track** playback (`BackingTrackPlayer` with volume & ms offset sync), recent files history, Transport LCD, A–B loop highlighting, Speed Trainer, count-in, playback metronome, and per-track Mute/Solo/Volume mixer.
-- **Tablature Editor & Music Theory:**
-  - Full cursor navigation (`ScoreCursor`), Undo/Redo (`CommandStack`), 2-digit keyboard fret entry (`FretInputBuffer`), **Graphical Bend Curve Editor** (`BendCurveEditorDialog`), track/bar/voice management, transpose, chord library dialog (38 shapes), interactive fretboard with 12 scale overlays, Inspector panel, and Global View matrix.
+- **Tablature Editor, Rhythm Tools & Interactive Studio Views:**
+  - Studio vector icons (`StudioIcons`) on transport/docks plus **Bravura SMuFL** glyph buttons in `EditingPalettePanel` (all 6 slide types, pickstrokes, brush, arpeggio, tapping, slap/pop, fade, staccato/accents, trill, tremolo picking, and beat text/lyrics).
+  - Full cursor navigation (`ScoreCursor`), Undo/Redo (`CommandStack`), 2-digit fret entry (`FretInputBuffer`), **Command Palette (`Ctrl+E`)**, **Check Bar Duration (`F4`)**, **Complete/Reduce Rests**, **Bar Arranger**, **Scale Finder**, string shift (`Alt+Up/Down`), track reordering, **Graphical Bend Curve Editor** (`BendCurveEditorDialog`), **Chord Library** (38 shapes), interactive **Fretboard** (12 scales), **Piano Keyboard (`C2–B5`)**, **GM Drum Kit pads**, Inspector, and Global View matrix.
 - **Practice Tools:**
   - Chromatic YIN pitch tuner (`YinPitchDetector`, `< 2` cents accuracy on guitar/bass presets) + sample-accurate standalone metronome with Tap Tempo.
 
@@ -52,16 +53,17 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
 GuitarCRAFT/
 ├── core/                  # Pure Kotlin Multiplatform library (jvm + androidTarget)
 │   └── src/
-│       ├── commonMain/    # ScoreModel, MusicTheory, ScoreEditor, ScoreLayoutEngine,
+│       ├── commonMain/    # ScoreModel, MusicTheory, ScoreEditor, ScoreTools, ScoreLayoutEngine,
 │       │                  # ScoreSequencer, MidiWriter, WavAudioRenderer, PitchDetector,
 │       │                  # ScoreSvgWriter, ScorePdfWriter, PercussionMap, ScoreLoader,
 │       │                  # Gp3Gp4Reader, Gp5Reader, GpxReader, GpifReader/Writer,
 │       │                  # Gp7Reader/Writer, MusicXmlReader/Writer, JsonTabReader
-│       └── jvmTest/       # 17 unit & fixture test suites (73 tests)
+│       └── jvmTest/       # 18 unit & fixture test suites (82 tests)
 ├── composeApp/            # Compose Multiplatform UI + platform audio/file engines
 │   └── src/
-│       ├── commonMain/    # GP8-style workspace, TabView (Bravura SMuFL), Mixer,
-│       │                  # Palette, Inspector, Fretboard, GlobalView, ToolsPanel
+│       ├── commonMain/    # GP8-style workspace, TabView (Bravura SMuFL), StudioIcons,
+│       │                  # CommandPalette, BarCheck, ScaleFinder, Piano, DrumKit,
+│       │                  # Mixer, Palette, Inspector, Fretboard, GlobalView, ToolsPanel
 │       ├── desktopMain/   # JVM Window, AWT dialogs, Gervill/.sf2, Windows ICO/MSI config
 │       └── androidMain/   # Android Activity, AudioTrack Karplus-Strong synth, mic tuner
 ├── fixtures/              # Checked-in .gp3, .gp4, .gp5, and .gpx test fixtures

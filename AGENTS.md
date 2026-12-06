@@ -65,7 +65,8 @@ GuitarCRAFT/
 │       │   ├── model/ScoreModel.kt      # Score data model (pure Kotlin)
 │       │   ├── theory/MusicTheory.kt    # 12 scales, 38 chord shapes, GM instruments, tuning presets
 │       │   ├── edit/
-│       │   │   ├── ScoreEditor.kt       # Cursor, CommandStack, tracks/bars/voices/bend presets/transpose
+│       │   │   ├── ScoreEditor.kt       # Cursor, CommandStack, tracks/bars/voices/effects/shift/transpose
+│       │   │   ├── ScoreTools.kt        # Check bar duration, complete/reduce rests, Bar Arranger, Scale Finder
 │       │   │   └── FretInputBuffer.kt   # 2-digit keyboard fret entry buffer (650ms window)
 │       │   ├── layout/
 │       │   │   ├── ScoreLayoutEngine.kt # Proportional spacing, beams, tuplets, staff pitch
@@ -106,7 +107,8 @@ GuitarCRAFT/
 │       └── jvmTest/kotlin/com/guitarcraft/
 │           ├── theory/MusicTheoryTest.kt # Scales, chord diagrams, GM/tuning presets
 │           ├── edit/
-│           │   ├── ScoreEditorTest.kt   # Cursor, tracks/bars/voices/effects, transpose, undo/redo
+│           │   ├── ScoreEditorTest.kt   # Cursor, tracks/bars/voices/effects, shift string, undo/redo
+│           │   ├── ScoreToolsTest.kt    # Bar duration check, rest fix, Bar Arranger, Scale Finder
 │           │   └── FretInputBufferTest.kt # 2-digit fret buffer & timeout tests
 │           ├── io/gp4/Gp3Gp4ReaderTest.kt # Asserts remainingBytes == 0 on 4 .gp3/.gp4 fixtures
 │           ├── io/gp5/Gp5ReaderTest.kt  # Asserts remainingBytes == 0 on 5 .gp5 fixtures
@@ -135,9 +137,15 @@ GuitarCRAFT/
         │   │   ├── SmuflFont.kt         # expect rememberSmuflFontFamily + SMuFL glyphs
         │   │   └── TabView.kt           # Bravura SMuFL, percussion heads, zoom, light paper, chords
         │   ├── ui/
-        │   │   ├── EditingPalettePanel.kt # Left F2 palette (voices, 0-24 frets, bends, harmonics)
+        │   │   ├── EditingPalettePanel.kt # Left F2 palette (SMuFL glyphs, 0-24 frets, slides/bends/techniques/lyrics)
         │   │   ├── InspectorPanel.kt    # Right F5/F6 inspector (Song + Track properties)
         │   │   ├── FretboardPanel.kt    # Bottom F9 interactive fretboard + scale overlay
+        │   │   ├── PianoKeyboardPanel.kt # Bottom dock interactive 4-octave C2-B5 piano keyboard
+        │   │   ├── DrumKitPanel.kt      # Bottom dock interactive GM drum pads
+        │   │   ├── CommandPaletteDialog.kt # Ctrl+E fuzzy Command Palette (>Chord, >bar N)
+        │   │   ├── BarCheckDialog.kt    # F4 bar duration check + rest fix + Bar Arranger modal
+        │   │   ├── ScaleFinderDialog.kt # Scale Finder reverse scale detection modal
+        │   │   ├── StudioIcons.kt       # Clean-room vector ImageVector icons for toolbars
         │   │   ├── ChordLibraryDialog.kt # Chord diagram picker modal
         │   │   ├── BendCurveEditorDialog.kt # Graphical 0-3 tone bend curve editor modal
         │   │   ├── SoundFontGuideDialog.kt # Open-source SF2 SoundFont guide & selector modal

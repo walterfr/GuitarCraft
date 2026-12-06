@@ -4,6 +4,19 @@ All notable changes to **GuitarCRAFT** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-06
+
+### Added
+- **Toolbar & Editing Palette Icons:**
+  - Custom clean-room vector `StudioIcons` across `TransportAndLcdBar` and bottom docks (`Play`, `Pause`, `Stop`, `Timer`, `Metronome`, `Gauge`, `Repeat`, `Zoom`, `Sun`/`Moon`, `Layers`, `Sliders`, `PanelRight`, `LayoutGrid`, `Fretboard`, `Piano`, `Drum`, `Tuner`, `Search`).
+  - SMuFL **Bravura** notation glyphs (`SmuflGlyphs`) rendered on `EditingPalettePanel` duration, rest, dot, triplet, dynamic, articulation, and pickstroke buttons.
+- **GP8 Workflow & Rhythm Integrity Tools (`:core` + `:composeApp`):**
+  - `CommandPaletteDialog` (`Ctrl+E`) with fuzzy command search, `>Chord` quick entry, and `>bar N` / `>#N` jump.
+  - `ScoreTools` (`ScoreTools.checkBarDurations`, `completeOrReduceBarsWithRests`, `arrangeBars`, `findMatchingScales`) + `BarCheckDialog` (`F4`) and `ScaleFinderDialog`.
+  - Deep editing extensions in `ScoreEditor` (`shiftNoteToAdjacentString` on `Alt+Up/Down`, `moveCurrentTrack`, `setMidiNoteOnCursor`) + all 6 slide types, pickstroke, brush, arpeggio, tapping, slap/pop, fade, staccato, accents, trill, tremolo picking, and beat text/lyrics controls in `EditingPalettePanel`.
+- **Interactive Instrument Docks:**
+  - `PianoKeyboardPanel` (4-octave `C2–B5` interactive keyboard) and `DrumKitPanel` (clickable GM drum pads backed by `PercussionMap`).
+
 ## [1.1.0] - 2026-12-06
 
 ### Added

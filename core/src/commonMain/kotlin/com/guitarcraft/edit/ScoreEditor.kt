@@ -3,12 +3,14 @@ package com.guitarcraft.edit
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.BendPoint
+import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.Marker
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.MidiChannel
 import com.guitarcraft.model.Note
+import com.guitarcraft.model.PickStroke
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.TimeSignature
@@ -186,6 +188,101 @@ class ScoreEditor(
             }
             beat.copy(notes = updatedNotes, isRest = false, isEmpty = false)
         }
+    }
+
+    fun setMidiNoteOnCursor(midi: Int) {
+        val c = clampCursor(score, cursor)
+        val track = score.tracks.getOrNull(c.trackIndex) ?: return
+        if (track.isPercussion) {
+            val clampedMidi = midi.coerceIn(0, 127)
+            val targetString = 1
+            editCurrentBeat("Set percussion MIDI $clampedMidi") { beat ->
+                val existingIndex = beat.notes.indexOfFirst { it.string == targetString }
+                val updatedNotes = if (existingIndex >= 0) {
+                    beat.notes.mapIndexed { idx, note ->
+                        if (idx == existingIndex) note.copy(fret = clampedMidi) else note
+                    }
+                } else {
+                    (beat.notes + Note(string = targetString, fret = clampedMidi)).sortedBy { it.string }
+                }
+                beat.copy(notes = updatedNotes, isRest = false, isEmpty = false)
+            }
+            cursor = clampCursor(score, c.copy(string = targetString))
+            return
+        }
+
+        if (track.strings.isEmpty()) return
+        val maxFret = max(0, track.fretCount)
+        val candidates = track.strings.indices.mapNotNull { sIdx ->
+            val fret = midi - track.capo - track.strings[sIdx]
+            if (fret in 0..maxFret) (sIdx + 1) to fret else null
+        }
+        if (candidates.isEmpty()) return
+
+        val chosen = candidates.minWith(
+            compareBy<Pair<Int, Int>>(
+                { if (it.first == c.string) 0 else 1 },
+                { it.second },
+                { abs(it.first - c.string) },
+                { it.first },
+            ),
+        )
+        val targetString = chosen.first
+        val targetFret = chosen.second
+        editCurrentBeat("Set MIDI note $midi") { beat ->
+            val existingIndex = beat.notes.indexOfFirst { it.string == targetString }
+            val updatedNotes = if (existingIndex >= 0) {
+                beat.notes.mapIndexed { idx, note ->
+                    if (idx == existingIndex) note.copy(fret = targetFret) else note
+                }
+            } else {
+                (beat.notes + Note(string = targetString, fret = targetFret)).sortedBy { it.string }
+            }
+            beat.copy(notes = updatedNotes, isRest = false, isEmpty = false)
+        }
+        cursor = clampCursor(score, c.copy(string = targetString))
+    }
+
+    fun shiftNoteToAdjacentString(deltaString: Int): Boolean {
+        if (deltaString == 0) return false
+        val c = clampCursor(score, cursor)
+        val track = score.tracks.getOrNull(c.trackIndex) ?: return false
+        if (track.isPercussion || track.strings.isEmpty()) return false
+        val targetString = c.string + deltaString
+        if (targetString !in 1..track.strings.size) return false
+
+        val beat = currentVoice(score, c)?.beats?.getOrNull(c.beatIndex) ?: return false
+        val note = beat.notes.firstOrNull { it.string == c.string } ?: return false
+        if (beat.notes.any { it.string == targetString }) return false
+
+        val oldMidi = track.strings[c.string - 1] + track.capo + note.fret
+        val newFret = oldMidi - track.strings[targetString - 1] - track.capo
+        if (newFret !in 0..max(0, track.fretCount)) return false
+
+        val nextScore = transformVoice(score, c) { voice ->
+            if (c.beatIndex !in voice.beats.indices) {
+                voice
+            } else {
+                voice.copy(
+                    beats = voice.beats.mapIndexed { idx, b ->
+                        if (idx != c.beatIndex) {
+                            b
+                        } else {
+                            val updatedNotes = b.notes
+                                .map { n ->
+                                    if (n.string == c.string) n.copy(string = targetString, fret = newFret) else n
+                                }
+                                .sortedBy { it.string }
+                            b.copy(notes = updatedNotes)
+                        }
+                    },
+                )
+            }
+        } ?: return false
+
+        applyCommand("Shift note to string $targetString", nextScore)
+        cursor = clampCursor(score, c.copy(string = targetString))
+        return true
     }
 
     fun deleteNote() {
@@ -424,6 +521,39 @@ class ScoreEditor(
         return true
     }
 
+    fun moveCurrentTrack(delta: Int): Boolean {
+        if (delta == 0) return false
+        val c = clampCursor(score, cursor)
+        val fromIdx = c.trackIndex
+        val toIdx = fromIdx + delta
+        if (fromIdx !in score.tracks.indices || toIdx !in score.tracks.indices) return false
+
+        val mutableTracks = score.tracks.toMutableList()
+        val movedTrack = mutableTracks[fromIdx]
+        mutableTracks[fromIdx] = mutableTracks[toIdx]
+        mutableTracks[toIdx] = movedTrack
+        val reindexedTracks = mutableTracks.mapIndexed { idx, track -> track.copy(index = idx) }
+
+        val updatedChannels = if (
+            score.midiChannels.size != 64 &&
+            fromIdx in score.midiChannels.indices &&
+            toIdx in score.midiChannels.indices
+        ) {
+            score.midiChannels.toMutableList().apply {
+                val ch = this[fromIdx]
+                this[fromIdx] = this[toIdx]
+                this[toIdx] = ch
+            }
+        } else {
+            score.midiChannels
+        }
+
+        val nextScore = score.copy(tracks = reindexedTracks, midiChannels = updatedChannels)
+        applyCommand("Move track ${movedTrack.name}", nextScore)
+        cursor = clampCursor(score, c.copy(trackIndex = toIdx))
+        return true
+    }
+
     fun updateCurrentTrack(
         name: String? = null,
         strings: List<Int>? = null,
@@ -635,6 +765,79 @@ class ScoreEditor(
 
     fun toggleHeavyAccent() = editCurrentNote("Toggle heavy accent") {
         it.copy(effects = it.effects.copy(heavyAccent = !it.effects.heavyAccent))
+    }
+
+    fun toggleNoteStaccato() = toggleStaccato()
+
+    fun toggleNoteAccent() = toggleAccent()
+
+    fun toggleNoteHeavyAccent() = toggleHeavyAccent()
+
+    fun toggleNoteTrill() {
+        val maxFret = max(0, currentTrack()?.fretCount ?: 24)
+        editCurrentNote("Toggle trill") { note ->
+            val nextTrill = if (note.effects.trillFret != null) {
+                null
+            } else {
+                (note.fret + 2).coerceAtMost(maxFret)
+            }
+            note.copy(effects = note.effects.copy(trillFret = nextTrill))
+        }
+    }
+
+    fun toggleNoteTremoloPicking() = editCurrentNote("Toggle tremolo picking") { note ->
+        val nextTremolo = if (note.effects.tremoloPicking != null) null else Duration.SIXTEENTH
+        note.copy(effects = note.effects.copy(tremoloPicking = nextTremolo))
+    }
+
+    fun toggleBeatPickStroke(stroke: PickStroke) = editCurrentBeat("Toggle pick stroke") { beat ->
+        val next = if (beat.effects.pickStroke == stroke) PickStroke.NONE else stroke
+        beat.copy(effects = beat.effects.copy(pickStroke = next))
+    }
+
+    fun toggleBeatBrush(direction: BrushDirection) = editCurrentBeat("Toggle brush") { beat ->
+        val next = if (beat.effects.brushDirection == direction) BrushDirection.NONE else direction
+        beat.copy(effects = beat.effects.copy(brushDirection = next))
+    }
+
+    fun toggleBeatArpeggio() = editCurrentBeat("Toggle arpeggio") { beat ->
+        beat.copy(effects = beat.effects.copy(arpeggio = !beat.effects.arpeggio))
+    }
+
+    fun toggleBeatTapping() = editCurrentBeat("Toggle tapping") { beat ->
+        beat.copy(effects = beat.effects.copy(tapping = !beat.effects.tapping))
+    }
+
+    fun toggleBeatSlap() = editCurrentBeat("Toggle slap") { beat ->
+        beat.copy(effects = beat.effects.copy(slap = !beat.effects.slap))
+    }
+
+    fun toggleBeatPop() = editCurrentBeat("Toggle pop") { beat ->
+        beat.copy(effects = beat.effects.copy(pop = !beat.effects.pop))
+    }
+
+    fun toggleBeatFadeIn() = editCurrentBeat("Toggle fade-in") { beat ->
+        beat.copy(effects = beat.effects.copy(fadeIn = !beat.effects.fadeIn))
+    }
+
+    fun completeOrReduceBarsWithRests(allTracks: Boolean = false) {
+        val c = clampCursor(score, cursor)
+        val nextScore = ScoreTools.completeOrReduceBarsWithRests(
+            score = score,
+            trackIndex = if (allTracks) null else c.trackIndex,
+        )
+        applyCommand(
+            if (allTracks) "Complete/reduce bars (all tracks)" else "Complete/reduce bars",
+            nextScore,
+        )
+        cursor = clampCursor(score, c)
+    }
+
+    fun arrangeCurrentTrackBars() {
+        val c = clampCursor(score, cursor)
+        val nextScore = ScoreTools.arrangeBars(score, c.trackIndex)
+        applyCommand("Arrange bars", nextScore)
+        cursor = clampCursor(score, c)
     }
 
     fun setTuplet(tuplet: Tuplet?) = editCurrentBeat(

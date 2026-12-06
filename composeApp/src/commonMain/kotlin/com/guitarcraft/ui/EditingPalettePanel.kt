@@ -1,6 +1,7 @@
 package com.guitarcraft.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,33 +10,56 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.guitarcraft.app.SmuflGlyphs
+import com.guitarcraft.app.rememberSmuflFontFamily
 import com.guitarcraft.edit.BendPreset
 import com.guitarcraft.edit.ScoreCursor
 import com.guitarcraft.edit.ScoreEditor
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.BendPoint
+import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.Note
+import com.guitarcraft.model.PickStroke
 import com.guitarcraft.model.SlideType
 
 private val PALETTE_BG = Color(0xFF1A1E25)
@@ -49,19 +73,34 @@ private val BORDER_BLUE = Color(0xFF60A5FA)
 private val BORDER_AMBER = Color(0xFFFBBF24)
 private val MUTED_TEXT = Color(0xFF9CA3AF)
 
+private data class DurationItem(
+    val duration: Duration,
+    val label: String,
+    val glyph: String,
+    val baselineEm: Float = 0.36f,
+)
+
+private data class DynamicItem(
+    val velocity: Int,
+    val label: String,
+    val glyph: String,
+)
+
 private val DURATION_ITEMS = listOf(
-    Duration.WHOLE to "1/1",
-    Duration.HALF to "1/2",
-    Duration.QUARTER to "1/4",
-    Duration.EIGHTH to "1/8",
-    Duration.SIXTEENTH to "1/16",
-    Duration.THIRTY_SECOND to "1/32",
-    Duration.SIXTY_FOURTH to "1/64",
+    DurationItem(Duration.WHOLE, "1/1", SmuflGlyphs.NOTE_WHOLE, baselineEm = 0.0f),
+    DurationItem(Duration.HALF, "1/2", SmuflGlyphs.NOTE_HALF),
+    DurationItem(Duration.QUARTER, "1/4", SmuflGlyphs.NOTE_QUARTER),
+    DurationItem(Duration.EIGHTH, "1/8", SmuflGlyphs.NOTE_8TH),
+    DurationItem(Duration.SIXTEENTH, "1/16", SmuflGlyphs.NOTE_16TH),
+    DurationItem(Duration.THIRTY_SECOND, "1/32", SmuflGlyphs.NOTE_32ND),
+    DurationItem(Duration.SIXTY_FOURTH, "1/64", SmuflGlyphs.NOTE_64TH),
 )
 
 private val SLIDE_ITEMS = listOf(
     SlideType.LEGATO to "Leg",
     SlideType.SHIFT to "Shift",
+    SlideType.IN_BELOW to "In↓",
+    SlideType.IN_ABOVE to "In↑",
     SlideType.OUT_DOWN to "Out↓",
     SlideType.OUT_UP to "Out↑",
 )
@@ -81,12 +120,12 @@ private val BEND_ITEMS = listOf(
 )
 
 private val DYNAMIC_ITEMS = listOf(
-    31 to "pp",
-    47 to "p",
-    63 to "mp",
-    79 to "mf",
-    95 to "f",
-    111 to "ff",
+    DynamicItem(31, "pp", SmuflGlyphs.DYNAMIC_PP),
+    DynamicItem(47, "p", SmuflGlyphs.DYNAMIC_P),
+    DynamicItem(63, "mp", SmuflGlyphs.DYNAMIC_MP),
+    DynamicItem(79, "mf", SmuflGlyphs.DYNAMIC_MF),
+    DynamicItem(95, "f", SmuflGlyphs.DYNAMIC_F),
+    DynamicItem(111, "ff", SmuflGlyphs.DYNAMIC_FF),
 )
 
 @Composable
@@ -106,9 +145,22 @@ fun EditingPalettePanel(
     onPasteBar: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenBendEditor: () -> Unit = {},
 ) {
+    val smuflFont = rememberSmuflFontFamily()
     val activeBend = inferBendPreset(currentNote?.effects?.bendPoints.orEmpty())
     val activeDynamicLabel = currentBeat?.dynamic?.let(::dynamicLabelFor)
+    var beatText by remember { mutableStateOf(currentBeat?.text.orEmpty()) }
+
+    LaunchedEffect(
+        cursor.trackIndex,
+        cursor.barIndex,
+        cursor.voiceIndex,
+        cursor.beatIndex,
+        currentBeat?.text,
+    ) {
+        beatText = currentBeat?.text.orEmpty()
+    }
 
     Surface(
         modifier = modifier,
@@ -218,13 +270,17 @@ fun EditingPalettePanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        DURATION_ITEMS.take(4).forEach { (dur, label) ->
+                        DURATION_ITEMS.take(4).forEach { item ->
                             PaletteBtn(
-                                label = label,
-                                selected = currentBeat?.duration == dur,
+                                label = item.label,
+                                selected = currentBeat?.duration == item.duration,
+                                glyph = item.glyph,
+                                smuflFont = smuflFont,
+                                glyphSize = 18.sp,
+                                glyphBaselineEm = item.baselineEm,
                                 modifier = Modifier.weight(1f),
                             ) {
-                                editor.setDuration(dur); onMutated()
+                                editor.setDuration(item.duration); onMutated()
                             }
                         }
                     }
@@ -232,18 +288,26 @@ fun EditingPalettePanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        DURATION_ITEMS.drop(4).forEach { (dur, label) ->
+                        DURATION_ITEMS.drop(4).forEach { item ->
                             PaletteBtn(
-                                label = label,
-                                selected = currentBeat?.duration == dur,
+                                label = item.label,
+                                selected = currentBeat?.duration == item.duration,
+                                glyph = item.glyph,
+                                smuflFont = smuflFont,
+                                glyphSize = 18.sp,
+                                glyphBaselineEm = item.baselineEm,
                                 modifier = Modifier.weight(1f),
                             ) {
-                                editor.setDuration(dur); onMutated()
+                                editor.setDuration(item.duration); onMutated()
                             }
                         }
                         PaletteBtn(
                             label = ".",
                             selected = currentBeat?.isDotted == true,
+                            glyph = SmuflGlyphs.AUGMENTATION_DOT,
+                            smuflFont = smuflFont,
+                            glyphSize = 22.sp,
+                            glyphBaselineEm = 0.0f,
                             modifier = Modifier.weight(1f),
                         ) {
                             editor.toggleDot(); onMutated()
@@ -254,8 +318,13 @@ fun EditingPalettePanel(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         PaletteBtn(
-                            label = "3 (Quiáltera)",
+                            label = if (smuflFont != null) "Quiáltera" else "3 (Quiáltera)",
                             selected = currentBeat?.tuplet != null,
+                            glyph = SmuflGlyphs.TUPLET_3,
+                            smuflFont = smuflFont,
+                            glyphSize = 15.sp,
+                            glyphBaselineEm = 0.0f,
+                            showLabelWithGlyph = true,
                             modifier = Modifier.weight(1f),
                         ) {
                             editor.toggleTriplet(); onMutated()
@@ -264,6 +333,11 @@ fun EditingPalettePanel(
                             label = "Pausa",
                             selected = currentBeat?.isRest == true,
                             amber = true,
+                            glyph = SmuflGlyphs.REST_QUARTER,
+                            smuflFont = smuflFont,
+                            glyphSize = 16.sp,
+                            glyphBaselineEm = 0.0f,
+                            showLabelWithGlyph = true,
                             modifier = Modifier.weight(1f),
                         ) {
                             editor.toggleRest(); onMutated()
@@ -307,7 +381,7 @@ fun EditingPalettePanel(
                     }
                 }
 
-                // Efeitos
+                // Efeitos & Articulações
                 PaletteSection("Efeitos & Articulações") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -333,37 +407,185 @@ fun EditingPalettePanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        PaletteBtn("~", selected = currentNote?.effects?.vibrato == true, modifier = Modifier.weight(1f)) {
+                        PaletteBtn("~ Vib", selected = currentNote?.effects?.vibrato == true, modifier = Modifier.weight(1f)) {
                             editor.toggleVibrato(); onMutated()
                         }
                         PaletteBtn("H/P", selected = currentNote?.effects?.hammerOnPullOff == true, modifier = Modifier.weight(1f)) {
                             editor.toggleHammerOnPullOff(); onMutated()
                         }
-                        PaletteBtn("Stac", selected = currentNote?.effects?.staccato == true, modifier = Modifier.weight(1f)) {
-                            editor.toggleStaccato(); onMutated()
-                        }
-                        PaletteBtn(">", selected = currentNote?.effects?.accent == true, modifier = Modifier.weight(1f)) {
-                            editor.toggleAccent(); onMutated()
-                        }
-                        PaletteBtn(">>", selected = currentNote?.effects?.heavyAccent == true, modifier = Modifier.weight(1f)) {
-                            editor.toggleHeavyAccent(); onMutated()
-                        }
                     }
 
-                    Text("Slides", color = MUTED_TEXT, fontSize = 10.sp)
+                    Text("Articulação", color = MUTED_TEXT, fontSize = 10.sp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        SLIDE_ITEMS.forEach { (slide, label) ->
-                            val isSelected = currentNote?.effects?.slideTypes?.contains(slide) == true
-                            PaletteBtn(
-                                label = label,
-                                selected = isSelected,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                editor.setNoteSlide(if (isSelected) null else slide)
-                                onMutated()
+                        PaletteBtn(
+                            label = "Stac",
+                            selected = currentNote?.effects?.staccato == true,
+                            glyph = SmuflGlyphs.STACCATO,
+                            smuflFont = smuflFont,
+                            glyphSize = 22.sp,
+                            glyphBaselineEm = 0.10f,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleNoteStaccato(); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Acc",
+                            selected = currentNote?.effects?.accent == true,
+                            glyph = SmuflGlyphs.ACCENT,
+                            smuflFont = smuflFont,
+                            glyphSize = 18.sp,
+                            glyphBaselineEm = 0.14f,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleNoteAccent(); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Marc",
+                            selected = currentNote?.effects?.heavyAccent == true,
+                            glyph = SmuflGlyphs.MARCATO,
+                            smuflFont = smuflFont,
+                            glyphSize = 18.sp,
+                            glyphBaselineEm = 0.18f,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleNoteHeavyAccent(); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Trill",
+                            selected = currentNote?.effects?.trillFret != null,
+                            glyph = SmuflGlyphs.TRILL,
+                            smuflFont = smuflFont,
+                            glyphSize = 17.sp,
+                            glyphBaselineEm = 0.16f,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleNoteTrill(); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Trem",
+                            selected = currentNote?.effects?.tremoloPicking != null,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleNoteTremoloPicking(); onMutated()
+                        }
+                    }
+
+                    Text("Palheta / Técnica", color = MUTED_TEXT, fontSize = 10.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        PaletteBtn(
+                            label = "Pick ↓",
+                            selected = currentBeat?.effects?.pickStroke == PickStroke.DOWN,
+                            glyph = SmuflGlyphs.PICK_DOWN,
+                            smuflFont = smuflFont,
+                            glyphSize = 16.sp,
+                            glyphBaselineEm = 0.18f,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(0.9f),
+                        ) {
+                            editor.toggleBeatPickStroke(PickStroke.DOWN); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Pick ↑",
+                            selected = currentBeat?.effects?.pickStroke == PickStroke.UP,
+                            glyph = SmuflGlyphs.PICK_UP,
+                            smuflFont = smuflFont,
+                            glyphSize = 16.sp,
+                            glyphBaselineEm = 0.18f,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(0.9f),
+                        ) {
+                            editor.toggleBeatPickStroke(PickStroke.UP); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Brush ↓",
+                            selected = currentBeat?.effects?.brushDirection == BrushDirection.DOWN,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1.1f),
+                        ) {
+                            editor.toggleBeatBrush(BrushDirection.DOWN); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Brush ↑",
+                            selected = currentBeat?.effects?.brushDirection == BrushDirection.UP,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1.1f),
+                        ) {
+                            editor.toggleBeatBrush(BrushDirection.UP); onMutated()
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        PaletteBtn(
+                            label = "Arp",
+                            selected = currentBeat?.effects?.arpeggio == true,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleBeatArpeggio(); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Tap",
+                            selected = currentBeat?.effects?.tapping == true,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleBeatTapping(); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Slap",
+                            selected = currentBeat?.effects?.slap == true,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleBeatSlap(); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Pop",
+                            selected = currentBeat?.effects?.pop == true,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleBeatPop(); onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Fade",
+                            selected = currentBeat?.effects?.fadeIn == true,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.toggleBeatFadeIn(); onMutated()
+                        }
+                    }
+
+                    Text("Slides", color = MUTED_TEXT, fontSize = 10.sp)
+                    SLIDE_ITEMS.chunked(3).forEach { slideRow ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            slideRow.forEach { (slide, label) ->
+                                val isSelected = currentNote?.effects?.slideTypes?.contains(slide) == true
+                                PaletteBtn(
+                                    label = label,
+                                    selected = isSelected,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    editor.setNoteSlide(if (isSelected) null else slide)
+                                    onMutated()
+                                }
                             }
                         }
                     }
@@ -391,7 +613,7 @@ fun EditingPalettePanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        BEND_ITEMS.forEach { (preset, label) ->
+                        BEND_ITEMS.take(3).forEach { (preset, label) ->
                             PaletteBtn(
                                 label = label,
                                 selected = currentNote != null && activeBend == preset &&
@@ -403,6 +625,29 @@ fun EditingPalettePanel(
                             }
                         }
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        BEND_ITEMS.drop(3).forEach { (preset, label) ->
+                            PaletteBtn(
+                                label = label,
+                                selected = currentNote != null && activeBend == preset,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                editor.setNoteBendPreset(preset)
+                                onMutated()
+                            }
+                        }
+                        PaletteBtn(
+                            label = "Curva...",
+                            selected = currentNote?.effects?.bendPoints?.isNotEmpty() == true,
+                            amber = true,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            onOpenBendEditor()
+                        }
+                    }
                 }
 
                 // Dinâmica
@@ -411,15 +656,86 @@ fun EditingPalettePanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        DYNAMIC_ITEMS.forEach { (velocity, label) ->
+                        DYNAMIC_ITEMS.forEach { item ->
                             PaletteBtn(
-                                label = label,
-                                selected = activeDynamicLabel == label,
+                                label = item.label,
+                                selected = activeDynamicLabel == item.label,
+                                glyph = item.glyph,
+                                smuflFont = smuflFont,
+                                glyphSize = 16.sp,
+                                glyphBaselineEm = 0.12f,
                                 modifier = Modifier.weight(1f),
                             ) {
-                                editor.setBeatDynamic(velocity)
+                                editor.setBeatDynamic(item.velocity)
                                 onMutated()
                             }
+                        }
+                    }
+                }
+
+                // Texto / Letra
+                PaletteSection("Texto / Letra") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFF15181F),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, BORDER_IDLE),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (beatText.isEmpty()) {
+                                Text(
+                                    text = "Texto ou letra do beat...",
+                                    color = Color(0xFF6B7280),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
+                                value = beatText,
+                                onValueChange = { beatText = it },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = Color(0xFFE5E7EB),
+                                    fontSize = 11.sp,
+                                ),
+                                cursorBrush = SolidColor(BORDER_BLUE),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        editor.setBeatText(beatText)
+                                        onMutated()
+                                    },
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        PaletteBtn(
+                            label = "Aplicar",
+                            enabled = currentBeat != null,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.setBeatText(beatText)
+                            onMutated()
+                        }
+                        PaletteBtn(
+                            label = "Limpar",
+                            enabled = currentBeat != null && (!currentBeat.text.isNullOrBlank() || beatText.isNotEmpty()),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            beatText = ""
+                            editor.setBeatText(null)
+                            onMutated()
                         }
                     }
                 }
@@ -508,6 +824,12 @@ private fun PaletteBtn(
     selected: Boolean = false,
     enabled: Boolean = true,
     amber: Boolean = false,
+    glyph: String? = null,
+    smuflFont: FontFamily? = null,
+    glyphSize: TextUnit = 17.sp,
+    glyphBaselineEm: Float = 0.16f,
+    showLabelWithGlyph: Boolean = false,
+    fontSize: TextUnit = 11.sp,
     onClick: () -> Unit,
 ) {
     val bg = when {
@@ -531,24 +853,101 @@ private fun PaletteBtn(
 
     Surface(
         modifier = modifier
-            .height(28.dp)
+            .height(30.dp)
             .clip(RoundedCornerShape(6.dp))
             .clickable(enabled = enabled, onClick = onClick),
         color = bg,
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, border),
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
-            Text(
-                text = label,
-                color = textColor,
-                fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+        ) {
+            if (glyph != null && smuflFont != null) {
+                if (showLabelWithGlyph) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        SmuflGlyphBox(
+                            glyph = glyph,
+                            fontFamily = smuflFont,
+                            color = textColor,
+                            fontSize = glyphSize,
+                            baselineEm = glyphBaselineEm,
+                            modifier = Modifier
+                                .width(15.dp)
+                                .fillMaxHeight(),
+                        )
+                        Text(
+                            text = label,
+                            color = textColor,
+                            fontSize = fontSize,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    SmuflGlyphBox(
+                        glyph = glyph,
+                        fontFamily = smuflFont,
+                        color = textColor,
+                        fontSize = glyphSize,
+                        baselineEm = glyphBaselineEm,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                Text(
+                    text = label,
+                    color = textColor,
+                    fontSize = fontSize,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun SmuflGlyphBox(
+    glyph: String,
+    fontFamily: FontFamily,
+    color: Color,
+    fontSize: TextUnit,
+    baselineEm: Float,
+    modifier: Modifier = Modifier,
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val style = remember(fontFamily, fontSize) {
+        TextStyle(
+            fontFamily = fontFamily,
+            fontSize = fontSize,
+        )
+    }
+    val measured = remember(textMeasurer, glyph, style) {
+        textMeasurer.measure(text = glyph, style = style, softWrap = false, maxLines = 1)
+    }
+    Canvas(modifier = modifier) {
+        val emPx = fontSize.toPx()
+        val cx = size.width / 2f
+        val refY = size.height / 2f + baselineEm * emPx
+        drawText(
+            textLayoutResult = measured,
+            color = color,
+            topLeft = Offset(
+                x = cx - measured.size.width / 2f,
+                y = refY - measured.firstBaseline,
+            ),
+        )
     }
 }
 

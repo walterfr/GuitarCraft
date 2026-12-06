@@ -36,4 +36,29 @@ object SmuflGlyphs {
     const val FLAG_32ND_DOWN = "\uE245"
     const val FLAG_64TH_UP = "\uE246"
     const val FLAG_64TH_DOWN = "\uE247"
+
+    const val NOTE_WHOLE = "\uE1D2"
+    const val NOTE_HALF = "\uE1D3"
+    const val NOTE_QUARTER = "\uE1D5"
+    const val NOTE_8TH = "\uE1D7"
+    const val NOTE_16TH = "\uE1D9"
+    const val NOTE_32ND = "\uE1DB"
+    const val NOTE_64TH = "\uE1DD"
+    const val AUGMENTATION_DOT = "\uE1E7"
+    const val TUPLET_3 = "\uE883"
+
+    const val STACCATO = "\uE4A2"
+    const val ACCENT = "\uE4A0"
+    const val MARCATO = "\uE4AC"
+
+    const val DYNAMIC_PP = "\uE52B"
+    const val DYNAMIC_P = "\uE520"
+    const val DYNAMIC_MP = "\uE52C"
+    const val DYNAMIC_MF = "\uE52D"
+    const val DYNAMIC_F = "\uE522"
+    const val DYNAMIC_FF = "\uE52F"
+
+    const val PICK_DOWN = "\uE610"
+    const val PICK_UP = "\uE612"
+    const val TRILL = "\uE566"
 }
