@@ -1,0 +1,194 @@
+package com.guitarcraft.model
+
+import kotlin.math.abs
+
+/** Normalized rational number for durations and tuplets. */
+data class Rational(val numerator: Int, val denominator: Int) {
+    init {
+        require(denominator != 0) { "Denominator must not be zero" }
+    }
+
+    fun normalized(): Rational {
+        val sign = if (denominator < 0) -1 else 1
+        val n = numerator * sign
+        val d = abs(denominator)
+        val g = gcd(abs(n), d)
+        return Rational(n / g, d / g)
+    }
+
+    companion object {
+        private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+    }
+}
+
+data class Score(
+    val title: String = "",
+    val subtitle: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val words: String = "",
+    val music: String = "",
+    val copyright: String = "",
+    val tabAuthor: String = "",
+    val instructions: String = "",
+    val notices: List<String> = emptyList(),
+    val tempo: Int = 120,
+    val tempoName: String = "",
+    val masterBars: List<MasterBar> = emptyList(),
+    val tracks: List<Track> = emptyList(),
+    val midiChannels: List<MidiChannel> = emptyList(),
+)
+
+data class MasterBar(
+    val index: Int,
+    val timeSignature: TimeSignature = TimeSignature(4, 4),
+    val keySignature: Int = 0,
+    val isRepeatStart: Boolean = false,
+    val repeatCount: Int = 0,
+    val alternateEndingMask: Int = 0,
+    val isDoubleBar: Boolean = false,
+    val marker: Marker? = null,
+    val tripletFeel: TripletFeel = TripletFeel.NONE,
+)
+
+data class TimeSignature(val numerator: Int, val denominator: Int)
+
+data class Marker(val title: String, val colorRgb: Int)
+
+enum class TripletFeel {
+    NONE,
+    EIGHTH,
+    SIXTEENTH,
+}
+
+data class MidiChannel(
+    val instrument: Int,
+    val volume: Int,
+    val balance: Int,
+    val chorus: Int,
+    val reverb: Int,
+    val phaser: Int,
+    val tremolo: Int,
+)
+
+/**
+ * [strings] holds MIDI pitches ordered from highest string (string 1) to lowest string.
+ */
+data class Track(
+    val index: Int,
+    val name: String,
+    val isPercussion: Boolean,
+    val strings: List<Int>,
+    val capo: Int = 0,
+    val fretCount: Int = 24,
+    val port: Int = 1,
+    val channel: Int = 1,
+    val effectChannel: Int = 2,
+    val colorRgb: Int = 0,
+    val bars: List<Bar> = emptyList(),
+)
+
+data class Bar(
+    val masterBarIndex: Int,
+    val voices: List<Voice> = emptyList(),
+)
+
+data class Voice(
+    val beats: List<Beat> = emptyList(),
+)
+
+data class Beat(
+    val duration: Duration = Duration.QUARTER,
+    val isDotted: Boolean = false,
+    val tuplet: Tuplet? = null,
+    val isRest: Boolean = false,
+    val isEmpty: Boolean = false,
+    val text: String? = null,
+    val chordName: String? = null,
+    val dynamic: Int = 95,
+    val notes: List<Note> = emptyList(),
+    val effects: BeatEffects = BeatEffects(),
+)
+
+enum class Duration(val gpValue: Int, val denominator: Int) {
+    WHOLE(-2, 1),
+    HALF(-1, 2),
+    QUARTER(0, 4),
+    EIGHTH(1, 8),
+    SIXTEENTH(2, 16),
+    THIRTY_SECOND(3, 32),
+    SIXTY_FOURTH(4, 64),
+    ;
+
+    companion object {
+        fun fromGpValue(v: Int): Duration =
+            entries.firstOrNull { it.gpValue == v } ?: QUARTER
+    }
+}
+
+data class Tuplet(val enters: Int, val times: Int)
+
+enum class BrushDirection { NONE, UP, DOWN }
+
+enum class PickStroke { NONE, UP, DOWN }
+
+data class BeatEffects(
+    val vibrato: Boolean = false,
+    val fadeIn: Boolean = false,
+    val slap: Boolean = false,
+    val pop: Boolean = false,
+    val tapping: Boolean = false,
+    val brushDirection: BrushDirection = BrushDirection.NONE,
+    val arpeggio: Boolean = false,
+    val tremoloBar: List<BendPoint> = emptyList(),
+    val hasRasgueado: Boolean = false,
+    val pickStroke: PickStroke = PickStroke.NONE,
+)
+
+data class Note(
+    val string: Int,
+    val fret: Int,
+    val isTied: Boolean = false,
+    val isDead: Boolean = false,
+    val isGhost: Boolean = false,
+    val dynamic: Int = 95,
+    val effects: NoteEffects = NoteEffects(),
+)
+
+data class NoteEffects(
+    val bendPoints: List<BendPoint> = emptyList(),
+    val slideTypes: Set<SlideType> = emptySet(),
+    val harmonic: HarmonicType? = null,
+    val vibrato: Boolean = false,
+    val palmMute: Boolean = false,
+    val letRing: Boolean = false,
+    val hammerOnPullOff: Boolean = false,
+    val staccato: Boolean = false,
+    val accent: Boolean = false,
+    val heavyAccent: Boolean = false,
+    val trillFret: Int? = null,
+    val tremoloPicking: Duration? = null,
+)
+
+data class BendPoint(
+    val position: Int,
+    val value: Int,
+    val vibrato: Boolean = false,
+)
+
+enum class HarmonicType {
+    NATURAL,
+    ARTIFICIAL,
+    TAPPED,
+    PINCH,
+    SEMI,
+}
+
+enum class SlideType {
+    SHIFT,
+    LEGATO,
+    OUT_DOWN,
+    OUT_UP,
+    IN_BELOW,
+    IN_ABOVE,
+}

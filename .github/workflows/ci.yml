@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core-and-android:
+    name: Core Tests, Desktop JAR & Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run tests and build Desktop JAR & Android APK
+        run: ./gradlew :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload JUnit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-test-results
+          path: core/build/test-results/jvmTest/
+          if-no-files-found: warn
+
+      - name: Upload Android Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: guitarcraft-android-debug-apk
+          path: composeApp/build/outputs/apk/debug/composeApp-debug.apk
+
+      - name: Upload Desktop JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: guitarcraft-desktop-jar
+          path: composeApp/build/libs/*.jar
+
+  windows-package:
+    name: Windows Distributable & MSI
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Windows distributable and MSI installer
+        shell: powershell
+        run: .\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi --no-daemon --stacktrace
+
+      - name: Upload Windows MSI
+        uses: actions/upload-artifact@v4
+        with:
+          name: guitarcraft-windows-msi
+          path: composeApp/build/compose/binaries/main/msi/*.msi

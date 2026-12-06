@@ -1,0 +1,119 @@
+# GuitarCRAFT
+
+[![CI](https://github.com/walterfr/GuitarCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/walterfr/GuitarCraft/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/walterfr/GuitarCraft)](https://github.com/walterfr/GuitarCraft/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin-2.1.10-7F52FF.svg)](https://kotlinlang.org/docs/multiplatform.html)
+[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.7.3-4285F4.svg)](https://www.jetbrains.com/compose-multiplatform/)
+
+Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and standard score editor, player, and practice studio targeting **Windows Desktop (JVM)** and **Android**.
+
+---
+
+## Key Features
+
+- **Multi-format Score Interoperability (100% pure Kotlin in `:core`):**
+  - **Import:** Guitar Pro `.gp3` (`v3.00`), `.gp4` (`v4.00`/`v4.06`), `.gp5` (`v5.00`/`v5.10`), `.gpx` (`BCFZ`/`BCFS`), `.gp` (ZIP/GPIF), MusicXML (`.musicxml` / `.xml` / compressed `.mxl`), and offline local tab JSON (`.json`).
+  - **Export:** Guitar Pro `.gp` (`Gp7Writer` + `GpifWriter`), MusicXML 4.0 `.musicxml` (`MusicXmlWriter`), and Standard MIDI File Format 1 `.mid` (`MidiWriter`).
+- **Notation & Tablature Rendering:**
+  - Proportional layout engine (`ScoreLayoutEngine`) with system wrapping, beaming, tuplets, and staff pitch mapping.
+  - SMuFL **Bravura** notation glyphs (`Bravura.otf`), clefs, key/time signatures, stems, rests, bends, slides, hammer-ons/pull-offs, harmonics, vibrato, palm mute, repeats, chord diagrams, zoom, light-paper mode, and multi-track view.
+- **960 PPQ Playback & Mixer Engine:**
+  - **Desktop (JVM):** `javax.sound` Gervill synthesizer with custom `.sf2` SoundFont picker.
+  - **Android:** 44.1 kHz Karplus-Strong plucked-string & multi-drum synthesizer (`AudioTrack`).
+  - Transport LCD with play/pause/stop, click-to-seek, A–B loop highlighting, tempo scale, Speed Trainer, count-in, playback metronome, and per-track Mute/Solo/Volume mixer.
+- **Tablature Editor & Music Theory:**
+  - Full cursor navigation (`ScoreCursor`), Undo/Redo (`CommandStack`), 2-digit keyboard fret entry (`FretInputBuffer`), track/bar/voice management, transpose, chord library dialog (38 shapes), interactive fretboard with 12 scale overlays, Inspector panel, and Global View matrix.
+- **Practice Tools:**
+  - Chromatic YIN pitch tuner (`YinPitchDetector`, `< 2` cents accuracy on guitar/bass presets) + sample-accurate standalone metronome with Tap Tempo.
+
+---
+
+## Supported Formats
+
+| Format | Extension(s) | Import | Export | Notes |
+|---|---|---|---|---|
+| Guitar Pro 3 | `.gp3` | Yes | — | Binary v3.00 parser (`remainingBytes == 0` verified) |
+| Guitar Pro 4 | `.gp4` | Yes | — | Binary v4.00/v4.06 parser (`remainingBytes == 0` verified) |
+| Guitar Pro 5 | `.gp5` | Yes | — | Binary v5.00 & v5.10 parser (`remainingBytes == 0` verified) |
+| Guitar Pro 6 | `.gpx` | Yes | — | Clean-room `BCFZ` decompressor + `BCFS` virtual FS + GPIF |
+| Guitar Pro 7/8 | `.gp` | Yes | Yes | ZIP container + `<Staves>`/`<Properties>` GPIF XML |
+| MusicXML | `.musicxml`, `.xml`, `.mxl` | Yes | Yes | `<score-partwise>` 4.0 + `.mxl` container + pitch-to-tab fallback |
+| Local Tab JSON | `.json` | Yes | — | Multi-track, single-track, and root-array offline JSON parser |
+| Standard MIDI | `.mid` | — | Yes | SMF Format 1 multi-track export (`960` PPQ) |
+
+---
+
+## Architecture
+
+```text
+GuitarCRAFT/
+├── core/                  # Pure Kotlin Multiplatform library (jvm + androidTarget)
+│   └── src/
+│       ├── commonMain/    # ScoreModel, MusicTheory, ScoreEditor, ScoreLayoutEngine,
+│       │                  # ScoreSequencer, MidiWriter, PitchDetector, ScoreLoader,
+│       │                  # Gp3Gp4Reader, Gp5Reader, GpxReader, GpifReader/Writer,
+│       │                  # Gp7Reader/Writer, MusicXmlReader/Writer, JsonTabReader
+│       └── jvmTest/       # 14 unit & fixture test suites (64 tests)
+├── composeApp/            # Compose Multiplatform UI + platform audio/file engines
+│   └── src/
+│       ├── commonMain/    # GP8-style workspace, TabView (Bravura SMuFL), Mixer,
+│       │                  # Palette, Inspector, Fretboard, GlobalView, ToolsPanel
+│       ├── desktopMain/   # JVM Window, AWT dialogs, Gervill/.sf2, Windows ICO/MSI config
+│       └── androidMain/   # Android Activity, AudioTrack Karplus-Strong synth, mic tuner
+├── fixtures/              # Checked-in .gp3, .gp4, .gp5, and .gpx test fixtures
+└── .github/workflows/     # CI (Linux + Windows MSI) & tagged Release automation
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **JDK 17** (e.g. Eclipse Temurin or Microsoft OpenJDK 17)
+- **Android SDK** (`compileSdk = 35`, `minSdk = 24`, `targetSdk = 35`) — set `ANDROID_HOME` or create a gitignored `local.properties` file:
+  ```properties
+  sdk.dir=C:\\Users\\<user>\\AppData\\Local\\Android\\Sdk
+  ```
+
+### Build, Test & Run
+
+**Windows (PowerShell):**
+
+```powershell
+# Run core unit & fixture tests
+.\gradlew.bat :core:jvmTest
+
+# Run the Windows Desktop app
+.\gradlew.bat :composeApp:run
+
+# Build Android Debug APK & Desktop JAR
+.\gradlew.bat :composeApp:desktopJar :composeApp:assembleDebug
+
+# Package Windows portable app & MSI installer (with .gp* file associations)
+.\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi
+```
+
+**Linux / macOS:**
+
+```bash
+./gradlew :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug
+```
+
+Optional external corpus stress test (`CorpusStressTest`): set `GUITARCRAFT_CORPUS_DIR` to a local folder of `.gp3`/`.gp4`/`.gp5`/`.gpx` files before running `:core:jvmTest`.
+
+---
+
+## Clean-Room Policy & Notices
+
+GuitarCRAFT is developed strictly from open specifications and clean-room reverse engineering principles:
+
+- No proprietary binaries, soundbanks (`.gpbank`), fonts, icons, or branding are extracted or bundled.
+- No third-party copyleft source code is copied.
+- See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled open-source font attribution (**Bravura** SMuFL font under SIL Open Font License 1.1) and [AGENTS.md](AGENTS.md) for engineering conventions.
+
+## Contributing & License
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+Released under the [MIT License](LICENSE).

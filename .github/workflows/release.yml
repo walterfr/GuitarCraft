@@ -1,0 +1,131 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag to release (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-and-tests:
+    name: Build Android APK & Desktop JAR
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW_TAG="${{ inputs.tag }}"
+          else
+            RAW_TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${RAW_TAG#v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run tests & build artifacts
+        run: ./gradlew :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug -PappVersion=${{ steps.meta.outputs.version }} --no-daemon --stacktrace
+
+      - name: Stage release artifacts
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          cp composeApp/build/outputs/apk/debug/composeApp-debug.apk "release-assets/GuitarCRAFT-v${{ steps.meta.outputs.version }}-android-debug.apk"
+          DESKTOP_JAR=$(ls composeApp/build/libs/*.jar | head -n 1)
+          cp "$DESKTOP_JAR" "release-assets/GuitarCRAFT-v${{ steps.meta.outputs.version }}-desktop.jar"
+
+      - name: Upload Linux build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release-assets
+          path: release-assets/*
+
+  build-windows:
+    name: Build Windows Installer & Portable ZIP
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        shell: powershell
+        run: |
+          $raw = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $raw.TrimStart('v')
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Windows distributable & MSI
+        shell: powershell
+        run: .\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi -PappVersion=${{ steps.meta.outputs.version }} --no-daemon --stacktrace
+
+      - name: Package Windows assets
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $ver = "${{ steps.meta.outputs.version }}"
+          $msi = Get-ChildItem "composeApp\build\compose\binaries\main\msi\*.msi" | Select-Object -First 1
+          Copy-Item $msi.FullName "release-assets\GuitarCRAFT-v$ver-windows-x64.msi"
+          Compress-Archive -Path "composeApp\build\compose\binaries\main\app\GuitarCRAFT\*" -DestinationPath "release-assets\GuitarCRAFT-v$ver-windows-x64-portable.zip" -Force
+
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: release-assets/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-android-and-tests, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build-android-and-tests.outputs.release_tag }}
+          name: GuitarCRAFT ${{ needs.build-android-and-tests.outputs.release_tag }}
+          generate_release_notes: true
+          files: artifacts/*

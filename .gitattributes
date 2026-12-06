@@ -1,0 +1,19 @@
+* text=auto
+
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+
+*.gp3 binary
+*.gp4 binary
+*.gp5 binary
+*.gpx binary
+*.gp binary
+*.mxl binary
+*.mid binary
+*.otf binary
+*.ttf binary
+*.ico binary
+*.jar binary
+*.png binary
+*.sf2 binary

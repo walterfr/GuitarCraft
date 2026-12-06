@@ -1,0 +1,251 @@
+# AGENTS.md — GuitarCRAFT
+
+Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature/score editor and player targeting **Android** and **Windows Desktop (JVM)**, interoperable with Guitar Pro files (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`), MusicXML (`.musicxml`, `.xml`, `.mxl`), and local tab JSON (`.json`).
+
+---
+
+## 1. Clean-Room & Safety Rules
+
+- **NEVER unpack, bypass, or analyze `GuitarPro.exe`** (protected with VMProtect) or copy/translate decompiled code.
+- **NEVER extract or bundle proprietary assets** (`.gpbank` soundbanks, icons, fonts, or Arobas branding).
+- **Use open specifications & open assets only:**
+  - File formats: public GP3–GP5 binary spec, GPX (`BCFZ`/`BCFS`), and GPIF XML (`.gp`) specs (use PyGuitarPro / alphaTab specs as reference — **reimplement** in clean Kotlin, do not copy LGPL/MPL code).
+  - Music notation glyphs: **SMuFL** standard (e.g., **Bravura**, SIL OFL).
+  - Audio synthesis: free **SF2** SoundFonts (e.g., FluidR3_GM, MIT).
+
+---
+
+## 2. Environment & Build Commands
+
+- **Host OS:** Windows 11 (`PowerShell 5.1` — use `;` instead of `&&`/`||` for chaining) / Linux CI (`ubuntu-latest`).
+- **JDK:** OpenJDK 17 (Temurin / Microsoft JDK 17)
+- **Android SDK:** `%LOCALAPPDATA%\Android\Sdk` (or `$ANDROID_HOME`, `compileSdk = 35`, `minSdk = 24`, `targetSdk = 35`, configured in gitignored `local.properties`)
+- **Toolchain:** Gradle `8.11.1` (`.\gradlew.bat` / `./gradlew`), Kotlin `2.1.10`, Compose Multiplatform `1.7.3`, AGP `8.7.3`.
+
+### Essential Commands (run from repository root)
+
+```powershell
+# Run core unit tests (parses all 5 .gp5 fixtures to exact EOF)
+.\gradlew.bat :core:jvmTest
+
+# Run Windows Desktop app
+.\gradlew.bat :composeApp:run
+
+# Package Windows distributable (.exe) & MSI installer (with .gp* file associations)
+.\gradlew.bat :composeApp:desktopJar
+.\gradlew.bat :composeApp:createDistributable
+.\gradlew.bat :composeApp:packageMsi
+
+# Build Android Debug APK
+.\gradlew.bat :composeApp:assembleDebug
+
+# Full verification gate (must pass before finishing any change)
+.\gradlew.bat :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug
+```
+
+---
+
+## 3. Repository Structure
+
+```text
+GuitarCRAFT/
+├── AGENTS.md
+├── settings.gradle.kts                  # Modules: :core, :composeApp
+├── build.gradle.kts
+├── gradle.properties
+├── local.properties                     # sdk.dir (Windows escaped path)
+├── gradle/
+│   ├── libs.versions.toml               # Kotlin 2.1.10, AGP 8.7.3, Compose MP 1.7.3
+│   └── wrapper/
+├── fixtures/                            # Checked-in .gp3, .gp4, .gp5 (v5.00/v5.10) & .gpx test files
+├── core/                                # KMP library (jvm + androidTarget)
+│   ├── build.gradle.kts
+│   └── src/
+│       ├── commonMain/kotlin/com/guitarcraft/
+│       │   ├── model/ScoreModel.kt      # Score data model (pure Kotlin)
+│       │   ├── theory/MusicTheory.kt    # 12 scales, 38 chord shapes, GM instruments, tuning presets
+│       │   ├── edit/
+│       │   │   ├── ScoreEditor.kt       # Cursor, CommandStack, tracks/bars/voices/bend presets/transpose
+│       │   │   └── FretInputBuffer.kt   # 2-digit keyboard fret entry buffer (650ms window)
+│       │   ├── layout/ScoreLayoutEngine.kt # Proportional spacing, beams, tuplets, staff pitch
+│       │   ├── audio/
+│       │   │   ├── ScoreSequencer.kt    # 960 PPQ sequencer + barTickRanges + repeat/tie/bend
+│       │   │   ├── PlaybackFeatures.kt  # SpeedTrainerConfig, ticksToMs, mm:ss time formatting
+│       │   │   ├── TrackMixState.kt     # Mute, Solo, Volume per-track state
+│       │   │   └── MidiWriter.kt        # SMF Format 1 (.mid) binary exporter
+│       │   ├── tools/PitchDetector.kt   # YIN pitch detector + TuningReference presets
+│       │   └── io/
+│       │       ├── ScoreLoader.kt       # Unified magic/text detector (.gp*, .musicxml, .mxl, .json)
+│       │       ├── xml/SimpleXmlParser.kt # Pure-Kotlin XML DOM parser
+│       │       ├── json/
+│       │       │   ├── SimpleJsonParser.kt # Pure-Kotlin RFC 8259 JSON parser
+│       │       │   └── JsonTabReader.kt # Offline local tab JSON importer (multi/single-track)
+│       │       ├── musicxml/
+│       │       │   ├── MusicXmlReader.kt # MusicXML (.musicxml/.xml) & .mxl archive importer
+│       │       │   └── MusicXmlWriter.kt # MusicXML 4.0 (.musicxml) exporter
+│       │       ├── gp4/Gp3Gp4Reader.kt  # GP3.00 & GP4.00/4.06 binary parser
+│       │       ├── gp5/
+│       │       │   ├── BinaryReader.kt  # Little-endian reader + pure-Kotlin Win-1252 decoder
+│       │       │   └── Gp5Reader.kt     # GP5.00 & GP5.10 binary parser
+│       │       ├── gpif/
+│       │       │   ├── GpifReader.kt    # Shared GPIF XML parser (GP6 + GP7/GP8 <Staves>)
+│       │       │   └── GpifWriter.kt    # GP7/GP8 GPIF XML serializer
+│       │       ├── gpx/GpxReader.kt     # BCFZ decompressor + BCFS virtual FS -> score.gpif
+│       │       └── gp7/
+│       │           ├── Gp7Reader.kt     # .gp ZIP container -> Content/score.gpif
+│       │           ├── Gp7Writer.kt     # .gp ZIP container writer
+│       │           └── ZipEntryReader.kt # expect readZipEntry / writeZipEntries
+│       ├── jvmMain/kotlin/com/guitarcraft/io/gp7/ZipEntryReader.jvm.kt
+│       ├── androidMain/kotlin/com/guitarcraft/io/gp7/ZipEntryReader.android.kt
+│       └── jvmTest/kotlin/com/guitarcraft/
+│           ├── theory/MusicTheoryTest.kt # Scales, chord diagrams, GM/tuning presets
+│           ├── edit/
+│           │   ├── ScoreEditorTest.kt   # Cursor, tracks/bars/voices/effects, transpose, undo/redo
+│           │   └── FretInputBufferTest.kt # 2-digit fret buffer & timeout tests
+│           ├── io/gp4/Gp3Gp4ReaderTest.kt # Asserts remainingBytes == 0 on 4 .gp3/.gp4 fixtures
+│           ├── io/gp5/Gp5ReaderTest.kt  # Asserts remainingBytes == 0 on 5 .gp5 fixtures
+│           ├── io/gp7/Gp7WriterTest.kt  # Round-trip synthetic + real GP4/GP5/GPX -> .gp ZIP
+│           ├── io/json/JsonTabReaderTest.kt # RFC 8259 JSON parser + local tab JSON tests
+│           ├── io/musicxml/MusicXmlReaderWriterTest.kt # MusicXML/.mxl import + real fixture round-trip
+│           ├── io/GpxAndGp7ReaderTest.kt # Real .gpx fixtures + GP7 ZIP/<Staves> + ScoreLoader
+│           ├── io/CorpusStressTest.kt   # Batch stress test (68 .gp5, 2 .gpx, 200 .gp4, 200 .gp3)
+│           ├── layout/ScoreLayoutEngineTest.kt # Spacing, beams, tuplets, staff mapping, fixtures
+│           ├── audio/
+│           │   ├── ScoreSequencerTest.kt # 960 PPQ math, repeats, ties, bends, fixture balance
+│           │   └── MidiWriterTest.kt    # SMF Format 1 parsed by MidiSystem + TrackMixState
+│           └── tools/PitchDetectorTest.kt # YIN guitar/bass detection (<2 cents) & presets
+└── composeApp/                          # KMP Compose UI (desktop + androidTarget)
+    ├── build.gradle.kts
+    └── src/
+        ├── commonMain/kotlin/com/guitarcraft/
+        │   ├── app/
+        │   │   ├── App.kt               # GP8 workspace: top menus, LCD transport, docks, shortcuts
+        │   │   ├── MixerPanel.kt        # Per-track Mute/Solo/Volume mixer panel
+        │   │   ├── SmuflFont.kt         # expect rememberSmuflFontFamily + SMuFL glyphs
+        │   │   └── TabView.kt           # Bravura SMuFL, zoom, light paper, multi-track Score, chords
+        │   ├── ui/
+        │   │   ├── EditingPalettePanel.kt # Left F2 palette (voices, 0-24 frets, bends, harmonics)
+        │   │   ├── InspectorPanel.kt    # Right F5/F6 inspector (Song + Track properties)
+        │   │   ├── FretboardPanel.kt    # Bottom F9 interactive fretboard + scale overlay
+        │   │   ├── ChordLibraryDialog.kt # Chord diagram picker modal
+        │   │   └── GlobalViewPanel.kt   # Bottom F8 Tracks x Bars matrix + mixer
+        │   ├── audio/ScoreAudioPlayer.kt # expect ScoreAudioPlayer (count-in, click, trainer, seek, SF2)
+        │   └── tools/
+        │       ├── AudioToolsEngine.kt  # expect MetronomePlayer & MicPitchCapturer
+        │       └── ToolsPanel.kt        # Chromatic YIN tuner + metronome + tap tempo UI
+        ├── desktopMain/
+        │   ├── resources/
+        │   │   ├── icons/GuitarCRAFT.ico # Original multi-res app icon for Windows EXE/MSI
+        │   │   ├── sample.gp5           # Bundled fallback sample for GuitarCRAFT.exe
+        │   │   └── fonts/Bravura.otf    # SIL OFL SMuFL notation font
+        │   └── kotlin/com/guitarcraft/
+        │       ├── app/
+        │       │   ├── Main.kt          # Desktop Window, CLI arg open, AWT Open/Save (.gp/.mid) + SF2 picker
+        │       │   └── SmuflFont.desktop.kt
+        │       ├── audio/ScoreAudioPlayer.desktop.kt # javax.sound Gervill / SF2 + loop/mix/seek
+        │       └── tools/AudioToolsEngine.desktop.kt # SourceDataLine click + TargetDataLine mic
+        └── androidMain/
+            ├── AndroidManifest.xml      # Declares RECORD_AUDIO permission
+            ├── assets/
+            │   ├── sample.gp5           # Bundled fallback sample
+            │   └── fonts/Bravura.otf    # SIL OFL SMuFL notation font
+            └── kotlin/com/guitarcraft/
+                ├── app/
+                │   ├── MainActivity.kt  # Activity + Open/CreateDocument + Mic permission
+                │   └── SmuflFont.android.kt
+                ├── audio/ScoreAudioPlayer.android.kt # AudioTrack 44.1kHz Karplus-Strong synth + loop/mix/seek
+                └── tools/AudioToolsEngine.android.kt # AudioTrack click + AudioRecord mic
+```
+
+---
+
+## 4. Architecture & Data Model
+
+### Module & Dependency Boundaries
+- `:core` (`commonMain`) **MUST remain pure Kotlin** with zero JVM-only or Android-only dependencies (e.g., `BinaryReader` implements Windows-1252 decoding directly in `commonMain`).
+- `:composeApp` depends on `:core` and handles platform file pickers (`Main.kt` / `MainActivity.kt`) and UI rendering (`TabView.kt` via Compose `Canvas` + `TextMeasurer`).
+
+### Score Hierarchy (`ScoreModel.kt`)
+Maps 1:1 to GPIF XML (`.gpx`/`.gp`) and GP3–GP5:
+
+```text
+Score
+ ├── masterBars: List<MasterBar>   (timeSignature, keySignature, repeatStart/count, alternateEndingMask, marker, tripletFeel)
+ ├── midiChannels: List<MidiChannel>
+ └── tracks: List<Track>           (strings: MIDI pitches high->low, capo, fretCount, isPercussion, channel)
+      └── bars: List<Bar>          (masterBarIndex)
+           └── voices: List<Voice> (2 voices in GP5; up to 4 in GPIF)
+                └── beats: List<Beat>   (duration, isDotted, tuplet, isRest, isEmpty, chordName, text, BeatEffects)
+                     └── notes: List<Note> (string 1-based, fret, isTied, isDead, isGhost, dynamic, NoteEffects)
+```
+
+- `Rational(numerator, denominator)` normalizes via GCD (intended for tuplet/tick math; target 960 PPQ internally for future sequencer).
+- `Duration.fromGpValue(v)`: `-2=WHOLE`, `-1=HALF`, `0=QUARTER`, `1=EIGHTH`, `2=SIXTEENTH`, `3=THIRTY_SECOND`, `4=SIXTY_FOURTH`.
+
+---
+
+## 5. Format Quirks & Invariants Already Solved
+
+### GP5 (`Gp5Reader.kt`)
+1. **v5.00 vs v5.10 binary differences:**
+   - **RSE Master Effect** after lyrics exists **only in v5.10+**.
+   - **`hideTempo` bool** after tempo int exists **only in v5.10+**.
+   - **Track leading padding byte:** before **every** track in v5.00, only before **track 0** in v5.10+.
+   - **Track RSE block:** `effectNumber` is `int` (4B) in v5.10+, `short` (2B) + 1 skip byte in v5.00; 4-byte EQ + 2 effect strings exist **only in v5.10+**.
+   - **Post-tracks padding:** `2` bytes in v5.00, `1` byte in v5.10+.
+   - **`MixTableChange`:** `hideTempo` (if `tempo >= 0`) and trailing 2 RSE strings exist **only in v5.10+**.
+2. **Optional trailing `lineBreak` byte at EOF:** Some writers (e.g., TuxGuitar) omit the final `lineBreak` byte on the very last `(measure, track)` pair. `Gp5Reader` reads `lineBreak` unconditionally for all earlier pairs and guards only the final pair with `r.remaining > 0`, preserving strict misalignment detection.
+3. **Parser invariant:** `Gp5ReaderTest` asserts `remainingBytes == 0` (exact EOF consumption) for every fixture. Keep this invariant for all new binary readers.
+
+### GP3 / GP4 (`Gp3Gp4Reader.kt`)
+1. **Header & version layout:** 8 `intByteSizeString`s in score info (no `words` field separate from `music`), `tripletFeel` bool, lyrics + `octave` byte in **v4 only**, no leading track/measure padding bytes, 1 voice per measure-track, no `lineBreak` or `beatFlags2`.
+2. **Chord diagrams:** `newFormat != 0` uses GP3 1-byte `added`, `byteSizeString(20)`, 3 int tonalities, 6 frets; GP4 omits the extra 1-byte blank before `firstFret` present in GP5.
+3. **4-byte zero EOF trailer:** Real `.gp3`/`.gp4` files end with a 4-byte `0x00000000` trailer after measures x tracks (`Gp3Gp4Reader` consumes and asserts `== 0` when `r.remaining == 4`).
+
+### GPX / GPIF (`GpxReader.kt`, `GpifReader.kt`)
+1. **BCFS directory traversal:** Strip the 4-byte `"BCFZ"`/`"BCFS"` header (`BCFS` magic at bytes `0..3` of decompressed buffer) and traverse from root directory sector `1` (`entryType == 1` -> child sector IDs -> `entryType == 2` files). Never scan all sectors linearly for `entryType == 2` (directory data sectors can start with integer `2`, producing false files).
+2. **GPIF string ordering:** `Tuning/Pitches` and 0-based `Note` `String` property are **low-to-high** in GPIF; `ScoreModel` stores `Track.strings` **high-to-low** and `Note.string` **1-based high-to-low** (`stringCount - gpifString`).
+3. **GP6 vs GP7/GP8 `<Track>` schema:** `GpifReader` reads properties from both `<Track>/Properties` (GP6) and `<Track>/Staves/Staff/Properties` (GP7/8), plus `GeneralMidi` and `MidiConnection`.
+
+---
+
+## 6. Fixtures & External Test Corpus
+
+### Checked-in Fixtures (`fixtures/`)
+
+| File | Format / GP Version | Tracks | Bars | Notes | Invariant |
+|---|---|---:|---:|---:|---|
+| `acdc_jailbreak.gp3` | GP3 3.00 | 5 | 101 | 3327 | `remainingBytes == 0` |
+| `aerosmith_dream_on.gp3` | GP3 3.00 | 2 | 91 | 1073 | `remainingBytes == 0` |
+| `gp4_44100.gp4` | GP4 4.00 | 1 | 160 | 1205 | `remainingBytes == 0` |
+| `abba_gimme.gp4` | GP4 4.00 | 4 | 55 | 1966 | `remainingBytes == 0` |
+| `In_My_Life_Harpsichord_Solo.gp5` | GP5 5.10 | 1 | 9 | 94 | `remainingBytes == 0` |
+| `Around_the_world.gp5` | GP5 5.10 | 1 | 10 | 70 | `remainingBytes == 0` |
+| `zero_agora_eu_sei.gp5` | GP5 5.00 | 14 | 133 | 5504 | `remainingBytes == 0` |
+| `lobao_me_chama.gp5` | GP5 5.00 | 10 | 99 | 3771 | `remainingBytes == 0` |
+| `barao_vermelho_bete_balanco.gp5` | GP5 5.10 | 5 | 122 | 4426 | `remainingBytes == 0` |
+| `agora_so_falta_voce.gpx` | GPX (BCFZ/BCFS) | 1 | 26 | >0 | Exact 5 BCFS files, GPIF parsed |
+| `californication.gpx` | GPX (BCFZ/BCFS) | 7 | 132 | >0 | Exact 5 BCFS files, Drums + Bass + bends/slides/ties |
+
+### Optional External Corpus Stress Test (outside repo)
+Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCRAFT_CORPUS_DIR = "path\to\corpus"`) before running `:core:jvmTest` (`CorpusStressTest` skips cleanly when unset):
+- Benchmark reference corpus (470 sampled files, `read + layout + sequence`): `.gp5` `68/68` (100%), `.gpx` `2/2` (100%), `.gp4` `199/200` (99.5%, 1 zeroed corrupt file), `.gp3` `195/200` (97.5%, 3 truncated + 1 gzipped + 1 empty 0-byte file), `nonZeroEof=0` across all 464 valid files.
+
+---
+
+## 7. Roadmap & Current State
+
+- [x] **Milestone 1:** KMP + Compose MP scaffold (`:core`, `:composeApp`), `ScoreModel`, `Gp5Reader` (v5.00/v5.10), 5 real `.gp5` tests at `remaining=0`, basic `Canvas` `TabView` on Android + Desktop.
+- [x] **Milestone 2:** `.gpx` reader (`BCFZ` decompressor -> `BCFS` virtual FS -> `score.gpif` XML parser) + `.gp` ZIP container reader (`Content/score.gpif`) + legacy `.gp3`/`.gp4` reader (`Gp3Gp4Reader`, 4 real fixtures at `remaining=0`) + unified `ScoreLoader` wired into `:composeApp`.
+- [x] **Milestone 3:** Layout engine (`ScoreLayoutEngine`: proportional spacing, system wrapping, beams, tuplets, staff pitch) + SMuFL **Bravura.otf** (SIL OFL) notation & TAB rendering (`TabView` with clefs, key/time signatures, stems, beams, rests, bends, slides, ties/HOPO, vibrato, P.M., repeats, playback/editor cursors, click-to-seek/edit, auto-scroll, A–B loop highlight).
+- [x] **Milestone 4:** Playback engine (`ScoreSequencer` at 960 PPQ + repeats/ties/bends + `TrackMixState`) + `ScoreAudioPlayer` (Desktop: `javax.sound` Gervill + `.sf2` picker; Android: 44.1 kHz Karplus-Strong plucked-string & multi-drum synth) + Play/Pause/Stop/Seek/A–B Loop/Mixer/Tempo-scale UI in `App.kt` + SMF Format 1 `.mid` export (`MidiWriter`).
+- [x] **Milestone 5:** Tab editor (`ScoreEditor`, `ScoreCursor`, `CommandStack` undo/redo, `FretInputBuffer` 2-digit keyboard shortcuts, fret/duration/effect toolbar, amber cursor in `TabView`) + `.gp` writer (`GpifWriter` + `Gp7Writer`) verified by round-trip tests in `Gp7WriterTest`.
+- [x] **Milestone 6:** Audio tools — YIN chromatic tuner (`YinPitchDetector`, `TuningReference`, `MicPitchCapturer`) and sample-accurate metronome (`MetronomePlayer` + Tap Tempo in `ToolsPanel`).
+
+---
+
+## 8. Working Conventions
+
+- **Minimal & surgical:** Keep code concise; no speculative abstractions or unused dependencies.
+- **Test-first for parsers:** Every new format reader must assert exact byte/XML consumption and structural invariants against real fixtures.
+- **Verify before handoff:** Always run `.\gradlew.bat :core:jvmTest :composeApp:desktopJar :composeApp:assembleDebug` after code edits.
