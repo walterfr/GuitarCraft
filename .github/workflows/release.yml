@@ -94,7 +94,9 @@ jobs:
 
       - name: Build Windows distributable & MSI
         shell: powershell
-        run: .\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi -PappVersion=${{ steps.meta.outputs.version }} --no-daemon --stacktrace
+        env:
+          ORG_GRADLE_PROJECT_appVersion: ${{ steps.meta.outputs.version }}
+        run: .\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi --no-daemon --stacktrace
 
       - name: Package Windows assets
         shell: powershell
