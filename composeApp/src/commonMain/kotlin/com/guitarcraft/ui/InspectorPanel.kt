@@ -3,7 +3,9 @@ package com.guitarcraft.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +25,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.guitarcraft.app.AppPreferences
+import com.guitarcraft.app.CustomTuning
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -481,6 +485,12 @@ private fun TrackInspectorTab(
     }
 
     val currentProgram = resolveTrackProgram(score, track)
+    var customTunings by remember { mutableStateOf(AppPreferences.loadCustomTunings()) }
+    var customName by remember { mutableStateOf("") }
+    val saveCustom = { list: List<CustomTuning> ->
+        AppPreferences.saveCustomTunings(list)
+        customTunings = list
+    }
 
     InspectorSection("Gerenciar Faixa") {
         Row(
@@ -602,6 +612,64 @@ private fun TrackInspectorTab(
                 ) {
                     onUpdateTrack(null, strings, null, null, null)
                 }
+            }
+            customTunings.forEach { ct ->
+                SelectableListRow(
+                    label = ct.name,
+                    detail = ct.strings.asReversed().joinToString(" ") { midiToNoteLabel(it) },
+                    selected = track.strings == ct.strings,
+                ) {
+                    onUpdateTrack(null, ct.strings, null, null, null)
+                }
+            }
+        }
+        Text("Editar cordas (1 = mais aguda)", color = INSP_AMBER, fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ChipBtn("− corda", false, enabled = track.strings.size > 1) {
+                onUpdateTrack(null, track.strings.dropLast(1), null, null, null)
+            }
+            ChipBtn("+ corda", false, enabled = track.strings.size < 10) {
+                onUpdateTrack(null, track.strings + (track.strings.last() - 5).coerceAtLeast(0), null, null, null)
+            }
+            Text("${track.strings.size} cordas", color = Color(0xFFE5E7EB), fontSize = 11.sp)
+        }
+        track.strings.forEachIndexed { i, pitch ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("${i + 1}", color = Color(0xFF9CA3AF), fontSize = 11.sp, modifier = Modifier.width(18.dp))
+                StepBtn("−") { onUpdateTrack(null, track.strings.toMutableList().also { it[i] = (pitch - 1).coerceAtLeast(0) }, null, null, null) }
+                Text(midiToNoteLabel(pitch), color = Color(0xFFE5E7EB), fontSize = 12.sp, modifier = Modifier.width(40.dp), textAlign = TextAlign.Center)
+                StepBtn("+") { onUpdateTrack(null, track.strings.toMutableList().also { it[i] = (pitch + 1).coerceAtMost(127) }, null, null, null) }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            OutlinedTextField(
+                value = customName,
+                onValueChange = { customName = it },
+                singleLine = true,
+                placeholder = { Text("Nome", fontSize = 11.sp) },
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = Color(0xFFE5E7EB)),
+                modifier = Modifier.weight(1f),
+            )
+            ChipBtn("Salvar como personalizada", false, enabled = customName.isNotBlank()) {
+                saveCustom((customTunings.filter { it.name != customName.trim() } + CustomTuning(customName.trim(), track.strings)))
+                customName = ""
+            }
+        }
+        if (customTunings.isNotEmpty()) {
+            Text("Excluir personalizada:", color = Color(0xFF9CA3AF), fontSize = 11.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                customTunings.forEach { ct -> ChipBtn("× ${ct.name}", false, danger = true) { saveCustom(customTunings - ct) } }
             }
         }
     }

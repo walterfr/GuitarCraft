@@ -7,6 +7,7 @@ private const val PREFS_NAME = "guitarcraft_prefs"
 private const val KEY_RECENT_FILES = "recent_files"
 private const val KEY_SOUNDFONT_PATH = "soundfont_path"
 private const val KEY_LIGHT_PAPER = "light_paper_theme"
+private const val KEY_CUSTOM_TUNINGS = "custom_tunings"
 
 actual object AppPreferences {
     @Volatile
@@ -68,6 +69,16 @@ actual object AppPreferences {
         val sp = prefs ?: return
         try {
             sp.edit().putBoolean(KEY_LIGHT_PAPER, enabled).apply()
+        } catch (_: Throwable) {}
+    }
+
+    actual fun loadCustomTunings(): List<CustomTuning> =
+        runCatching { decodeCustomTunings(prefs?.getString(KEY_CUSTOM_TUNINGS, null)) }.getOrDefault(emptyList())
+
+    actual fun saveCustomTunings(tunings: List<CustomTuning>) {
+        val sp = prefs ?: return
+        try {
+            sp.edit().putString(KEY_CUSTOM_TUNINGS, encodeCustomTunings(tunings)).apply()
         } catch (_: Throwable) {}
     }
 }

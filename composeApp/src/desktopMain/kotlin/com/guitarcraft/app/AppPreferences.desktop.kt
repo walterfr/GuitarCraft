@@ -8,6 +8,7 @@ import java.util.Properties
 private const val KEY_RECENT_FILES = "recent_files"
 private const val KEY_SOUNDFONT_PATH = "soundfont_path"
 private const val KEY_LIGHT_PAPER = "light_paper_theme"
+private const val KEY_CUSTOM_TUNINGS = "custom_tunings"
 
 actual object AppPreferences {
     private val prefsFile: File
@@ -60,6 +61,17 @@ actual object AppPreferences {
     actual fun setLightPaperTheme(enabled: Boolean) {
         val props = readProperties()
         props.setProperty(KEY_LIGHT_PAPER, enabled.toString())
+        writeProperties(props)
+    }
+
+    @Synchronized
+    actual fun loadCustomTunings(): List<CustomTuning> =
+        decodeCustomTunings(readProperties().getProperty(KEY_CUSTOM_TUNINGS))
+
+    @Synchronized
+    actual fun saveCustomTunings(tunings: List<CustomTuning>) {
+        val props = readProperties()
+        props.setProperty(KEY_CUSTOM_TUNINGS, encodeCustomTunings(tunings))
         writeProperties(props)
     }
 

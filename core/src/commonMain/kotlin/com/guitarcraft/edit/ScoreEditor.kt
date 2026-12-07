@@ -616,9 +616,11 @@ class ScoreEditor(
     ) {
         val c = clampCursor(score, cursor)
         val track = score.tracks.getOrNull(c.trackIndex) ?: return
+        val newStrings = strings?.takeIf { it.isNotEmpty() } ?: track.strings
         val updatedTrack = track.copy(
             name = name?.takeIf { it.isNotBlank() } ?: track.name,
-            strings = strings?.takeIf { it.isNotEmpty() } ?: track.strings,
+            strings = newStrings,
+            bars = if (newStrings.size < track.strings.size) dropNotesAboveString(track.bars, newStrings.size) else track.bars,
             capo = capo?.coerceAtLeast(0) ?: track.capo,
             fretCount = fretCount?.coerceAtLeast(1) ?: track.fretCount,
             isPercussion = isPercussion ?: track.isPercussion,
@@ -635,6 +637,18 @@ class ScoreEditor(
         val nextScore = score.copy(tracks = updatedTracks, midiChannels = updatedChannels)
         applyCommand("Update track ${updatedTrack.name}", nextScore)
         cursor = clampCursor(score, c)
+    }
+
+    /** Removes notes on strings above [max]; beats left without notes become rests. */
+    private fun dropNotesAboveString(bars: List<Bar>, max: Int): List<Bar> = bars.map { bar ->
+        bar.copy(voices = bar.voices.map { v ->
+            v.copy(beats = v.beats.map { b ->
+                val kept = b.notes.filter { it.string <= max }
+                if (kept.size == b.notes.size) b
+                else if (kept.isEmpty()) b.copy(notes = kept, isRest = true, isEmpty = false)
+                else b.copy(notes = kept)
+            })
+        })
     }
 
     fun insertBarAt(barIndex: Int = cursor.barIndex) {

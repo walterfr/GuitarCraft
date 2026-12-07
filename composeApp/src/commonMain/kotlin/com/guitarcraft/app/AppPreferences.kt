@@ -10,7 +10,22 @@ expect object AppPreferences {
     fun setSavedSoundFontPath(path: String?)
     fun getLightPaperTheme(): Boolean
     fun setLightPaperTheme(enabled: Boolean)
+    fun loadCustomTunings(): List<CustomTuning>
+    fun saveCustomTunings(tunings: List<CustomTuning>)
 }
+
+data class CustomTuning(val name: String, val strings: List<Int>)
+
+internal fun encodeCustomTunings(list: List<CustomTuning>): String =
+    list.joinToString("\n") { "${escapePrefField(it.name)}|${it.strings.joinToString(",")}" }
+
+internal fun decodeCustomTunings(raw: String?): List<CustomTuning> =
+    raw.orEmpty().lineSequence().mapNotNull { line ->
+        val sep = line.lastIndexOf('|')
+        if (sep <= 0) return@mapNotNull null
+        val pitches = line.substring(sep + 1).split(',').mapNotNull { it.toIntOrNull()?.takeIf { p -> p in 0..127 } }
+        if (pitches.isEmpty()) null else CustomTuning(unescapePrefField(line.substring(0, sep)), pitches)
+    }.toList()
 
 internal const val MAX_RECENT_FILES = 10
 

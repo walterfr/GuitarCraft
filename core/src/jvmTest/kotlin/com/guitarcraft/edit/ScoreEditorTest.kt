@@ -1408,4 +1408,27 @@ class ScoreEditorTest {
         assertEquals(BeatPosition(0, 0), editor.selection?.start)
         assertTrue(editor.selection!!.contains(0, 0))
     }
+
+    @Test
+    fun shrinkingStringsDropsNotesInOneUndoStepAndKeepsOrder() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(title = "T", tempo = 120, barCount = 1))
+        editor.setCursor(0, 0, 6)
+        editor.setFret(3)
+        editor.insertBeatAfter()
+        editor.setCursor(0, 1, 5)
+        editor.setFret(4)
+        editor.setCursor(0, 1, 1)
+        editor.setFret(2)
+        val before = editor.score
+        editor.updateCurrentTrack(strings = listOf(64, 59, 55, 50)) // 6 -> 4
+        val beats = editor.score.tracks[0].bars[0].voices[0].beats
+        assertEquals(listOf(64, 59, 55, 50), editor.score.tracks[0].strings)
+        assertTrue(beats[0].isRest && beats[0].notes.isEmpty())
+        assertEquals(listOf(1), beats[1].notes.map { it.string })
+        assertTrue(editor.undo())
+        assertEquals(before, editor.score)
+        // re-entrant order is stored as given
+        editor.updateCurrentTrack(strings = listOf(67, 64, 60, 69))
+        assertEquals(listOf(67, 64, 60, 69), editor.score.tracks[0].strings)
+    }
 }
