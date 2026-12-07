@@ -66,9 +66,12 @@ import com.guitarcraft.layout.PercussionMap
 import com.guitarcraft.layout.PercussionNoteHead
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.GraceNote
 import com.guitarcraft.model.MasterBar
+import com.guitarcraft.model.showsTimeSignatureAfter
+import com.guitarcraft.model.showsTimeSignatureAfter
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
@@ -1289,7 +1292,7 @@ private fun buildMultiTrackSystems(
         val masterBar = score.masterBars.getOrNull(barIdx)
             ?: trackBarMaps.firstNotNullOfOrNull { it[barIdx]?.bar?.masterBar }
             ?: MasterBar(index = barIdx)
-        val hasTimeChange = prevMasterBar == null || prevMasterBar.timeSignature != masterBar.timeSignature
+        val hasTimeChange = masterBar.showsTimeSignatureAfter(prevMasterBar)
         val hasKeyChange = prevMasterBar == null || prevMasterBar.keySignature != masterBar.keySignature
         val keyAcc = abs(masterBar.keySignature).coerceAtMost(7)
 
@@ -1789,7 +1792,7 @@ private fun DrawScope.drawBarHeader(
         }
     }
 
-    val tsChanged = prevMasterBar == null || prevMasterBar.timeSignature != bar.masterBar.timeSignature
+    val tsChanged = bar.masterBar.showsTimeSignatureAfter(prevMasterBar)
     val keyChanged = prevMasterBar != null && prevMasterBar.keySignature != bar.masterBar.keySignature
     val keyAccCount = abs(bar.masterBar.keySignature).coerceAtMost(7)
 
@@ -1872,11 +1875,24 @@ private fun DrawScope.drawBarlines(
             val repRes = smallCache.measure("x${masterBar.repeatCount}")
             drawText(repRes, topLeft = Offset(barEndX - repRes.size.width, staffTop - 14f * dp), color = palette.accent)
         }
-    } else if (masterBar.isDoubleBar) {
-        drawLine(palette.barLine, Offset(barEndX - 3.5f * dp, staffTop), Offset(barEndX - 3.5f * dp, tabBottom), 1.1f * dp)
-        drawLine(palette.barLine, Offset(barEndX, staffTop), Offset(barEndX, tabBottom), 1.4f * dp)
-    } else {
-        drawLine(palette.barLine, Offset(barEndX, staffTop), Offset(barEndX, tabBottom), 1f * dp)
+    } else when (masterBar.endBarline) {
+        BarlineStyle.DOUBLE -> {
+            drawLine(palette.barLine, Offset(barEndX - 3.5f * dp, staffTop), Offset(barEndX - 3.5f * dp, tabBottom), 1.1f * dp)
+            drawLine(palette.barLine, Offset(barEndX, staffTop), Offset(barEndX, tabBottom), 1.4f * dp)
+        }
+        BarlineStyle.FINAL -> {
+            drawLine(palette.barLine, Offset(barEndX - 5f * dp, staffTop), Offset(barEndX - 5f * dp, tabBottom), 1.1f * dp)
+            drawLine(palette.text, Offset(barEndX, staffTop), Offset(barEndX, tabBottom), 2.8f * dp)
+        }
+        BarlineStyle.DASHED -> {
+            var dashY = staffTop
+            while (dashY < tabBottom) {
+                drawLine(palette.barLine, Offset(barEndX, dashY), Offset(barEndX, minOf(dashY + 3f * dp, tabBottom)), 1f * dp)
+                dashY += 6f * dp
+            }
+        }
+        BarlineStyle.INVISIBLE -> Unit
+        BarlineStyle.NORMAL -> drawLine(palette.barLine, Offset(barEndX, staffTop), Offset(barEndX, tabBottom), 1f * dp)
     }
 }
 
@@ -3273,7 +3289,7 @@ private fun DrawScope.drawMultirestBar(
     palette: TabPalette,
     noteCache: TextCache,
 ) {
-    val tsChanged = prevMasterBar == null || prevMasterBar.timeSignature != bar.masterBar.timeSignature
+    val tsChanged = bar.masterBar.showsTimeSignatureAfter(prevMasterBar)
     val keyChanged = prevMasterBar != null && prevMasterBar.keySignature != bar.masterBar.keySignature
     val keyAcc = abs(bar.masterBar.keySignature).coerceAtMost(7)
 

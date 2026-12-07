@@ -4,6 +4,7 @@ import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
+import com.guitarcraft.model.showsTimeSignatureAfter
 import com.guitarcraft.model.ForcedAccidental
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
@@ -160,7 +161,7 @@ class ScoreLayoutEngine(
         useBassClef: Boolean,
     ): RawBar {
         val beats = bar.voices.firstOrNull()?.beats.orEmpty()
-        val hasTimeChange = prevMasterBar == null || prevMasterBar.timeSignature != masterBar.timeSignature
+        val hasTimeChange = masterBar.showsTimeSignatureAfter(prevMasterBar)
         val hasKeyChange = prevMasterBar == null || prevMasterBar.keySignature != masterBar.keySignature
         val keyAccidentals = kotlin.math.abs(masterBar.keySignature).coerceAtMost(7)
 

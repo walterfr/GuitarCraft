@@ -69,6 +69,7 @@ object ScoreTools {
             for (bi in track.bars.indices) {
                 val bar = track.bars[bi]
                 val masterBar = resolveMasterBar(score, bar, bi) ?: continue
+                if (masterBar.hasFlexibleLength) continue
                 val expected = expectedBarTicks(masterBar.timeSignature)
 
                 if (bar.voices.isEmpty()) {
@@ -116,7 +117,7 @@ object ScoreTools {
             } else {
                 val updatedBars = track.bars.mapIndexed { bi, bar ->
                     val masterBar = resolveMasterBar(score, bar, bi)
-                    if (masterBar == null) {
+                    if (masterBar == null || masterBar.hasFlexibleLength) {
                         bar
                     } else {
                         val expected = expectedBarTicks(masterBar.timeSignature)

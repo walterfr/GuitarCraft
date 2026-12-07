@@ -68,7 +68,9 @@ object MultirestGrouper {
         if (mb.isRepeatStart ||
             mb.repeatCount != 0 ||
             mb.alternateEndingMask != 0 ||
-            mb.isDoubleBar ||
+            mb.endBarline != com.guitarcraft.model.BarlineStyle.NORMAL ||
+            mb.isFreeTime ||
+            mb.isAnacrusis ||
             mb.marker != null ||
             mb.directions.isNotEmpty()
         ) {

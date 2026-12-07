@@ -63,7 +63,12 @@ class GpifReader {
             val altMask = parseIntList(mbEl.childText("AlternateEndings"))
                 .fold(0) { acc, n -> if (n in 1..30) acc or (1 shl (n - 1)) else acc }
 
-            val isDoubleBar = mbEl.child("DoubleBar") != null
+            val gcBarline = mbEl.childText("GcBarline")?.trim()?.uppercase()
+                ?.let { n -> BarlineStyle.entries.firstOrNull { it.name == n } }
+            val isDoubleBar = mbEl.child("DoubleBar") != null || gcBarline == BarlineStyle.DOUBLE
+            val isFreeTime = mbEl.child("FreeTime") != null
+            val isAnacrusis = mbIdx == 0 &&
+                (mbEl.child("Anacrusis") != null || masterTrackEl?.child("Anacrusis") != null)
 
             val sectionEl = mbEl.child("Section")
             val marker = if (sectionEl != null) {
@@ -91,6 +96,9 @@ class GpifReader {
                     repeatCount = repeatCount,
                     alternateEndingMask = altMask,
                     isDoubleBar = isDoubleBar,
+                    isFreeTime = isFreeTime,
+                    isAnacrusis = isAnacrusis,
+                    barline = gcBarline ?: BarlineStyle.NORMAL,
                     marker = marker,
                     tripletFeel = tripletFeel,
                     directions = directions,

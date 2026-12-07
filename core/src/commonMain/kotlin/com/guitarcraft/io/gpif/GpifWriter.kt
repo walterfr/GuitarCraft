@@ -114,6 +114,7 @@ class GpifWriter {
     private fun writeMasterTrack(sb: StringBuilder, score: Score) {
         sb.append("  <MasterTrack>\n")
         sb.append("    <Tracks>").append(score.tracks.indices.joinToString(" ")).append("</Tracks>\n")
+        if (score.masterBars.firstOrNull()?.isAnacrusis == true) sb.append("    <Anacrusis />\n")
         sb.append("    <Automations>\n")
         sb.append("      <Automation>\n")
         sb.append("        <Type>Tempo</Type>\n")
@@ -254,8 +255,13 @@ class GpifWriter {
                     .append("</AlternateEndings>\n")
             }
         }
-        if (mb.isDoubleBar) {
+        if (mb.isFreeTime) sb.append("      <FreeTime />\n")
+        val style = mb.endBarline
+        if (style == BarlineStyle.DOUBLE) {
             sb.append("      <DoubleBar />\n")
+        } else if (style != BarlineStyle.NORMAL) {
+            // GuitarCRAFT extension; GP ignores unknown MasterBar children
+            sb.append("      <GcBarline>").append(style.name).append("</GcBarline>\n")
         }
         if (mb.marker != null && mb.marker.title.isNotEmpty()) {
             sb.append("      <Section><Text>").append(escapeXml(mb.marker.title))

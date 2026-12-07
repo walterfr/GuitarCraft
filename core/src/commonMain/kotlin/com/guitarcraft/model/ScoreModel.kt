@@ -68,7 +68,26 @@ data class MasterBar(
     val marker: Marker? = null,
     val tripletFeel: TripletFeel = TripletFeel.NONE,
     val directions: Set<BarDirection> = emptySet(),
-)
+    /** Free time (senza misura): no time signature shown, bar length = sum of beats. */
+    val isFreeTime: Boolean = false,
+    /** Pickup (anacrusis) bar; only meaningful on bar 0. Bar length = sum of beats. Bars stay 1-based. */
+    val isAnacrusis: Boolean = false,
+    /** End barline style. NORMAL falls back to [isDoubleBar]; repeats override at render time. */
+    val barline: BarlineStyle = BarlineStyle.NORMAL,
+) {
+    /** Bar is allowed to differ from the time signature length. */
+    val hasFlexibleLength: Boolean get() = isFreeTime || isAnacrusis
+
+    /** Effective end barline, merging legacy [isDoubleBar]. */
+    val endBarline: BarlineStyle
+        get() = if (barline == BarlineStyle.NORMAL && isDoubleBar) BarlineStyle.DOUBLE else barline
+}
+
+enum class BarlineStyle { NORMAL, DOUBLE, FINAL, DASHED, INVISIBLE }
+
+/** True when a time signature glyph should be drawn at the start of this bar. Free-time bars never show one. */
+fun MasterBar.showsTimeSignatureAfter(prev: MasterBar?): Boolean =
+    !isFreeTime && (prev == null || prev.isFreeTime || prev.timeSignature != timeSignature)
 
 data class TimeSignature(val numerator: Int, val denominator: Int)
 

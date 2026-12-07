@@ -83,6 +83,9 @@ class MusicXmlReader {
         val marker: Marker?,
         val initialTempo: Int?,
         val directions: Set<BarDirection> = emptySet(),
+        val isFreeTime: Boolean = false,
+        val isAnacrusis: Boolean = false,
+        val barline: BarlineStyle = BarlineStyle.NORMAL,
     )
 
     private data class ParsedPart(
@@ -94,6 +97,7 @@ class MusicXmlReader {
     private data class PartState(
         var divisions: Int = 1,
         var timeSignature: TimeSignature = TimeSignature(4, 4),
+        var isFreeTime: Boolean = false,
         var keySignature: Int = 0,
         var strings: List<Int> = emptyList(),
         var hasExplicitTuning: Boolean = false,
@@ -159,6 +163,9 @@ class MusicXmlReader {
             var repeatCount = 0
             var altMask = 0
             var isDoubleBar = false
+            var isFreeTime = false
+            var isAnacrusis = false
+            var barline = BarlineStyle.NORMAL
             var marker: Marker? = null
             var foundTimeOrKey = false
             val directions = linkedSetOf<BarDirection>()
@@ -174,6 +181,9 @@ class MusicXmlReader {
                 if (meta.repeatCount > repeatCount) repeatCount = meta.repeatCount
                 altMask = altMask or meta.alternateEndingMask
                 if (meta.isDoubleBar) isDoubleBar = true
+                if (meta.isFreeTime) isFreeTime = true
+                if (meta.isAnacrusis) isAnacrusis = true
+                if (barline == BarlineStyle.NORMAL) barline = meta.barline
                 directions.addAll(meta.directions)
                 if (marker == null && meta.marker != null) marker = meta.marker
                 if (detectedTempo == null && meta.initialTempo != null) {
@@ -190,6 +200,9 @@ class MusicXmlReader {
                     repeatCount = repeatCount,
                     alternateEndingMask = altMask,
                     isDoubleBar = isDoubleBar,
+                    isFreeTime = isFreeTime,
+                    isAnacrusis = isAnacrusis,
+                    barline = barline,
                     marker = marker,
                     directions = directions,
                 ),
@@ -327,6 +340,7 @@ class MusicXmlReader {
         var isRepeatStart = false
         var repeatCount = 0
         var isDoubleBar = false
+        var barline = BarlineStyle.NORMAL
         var endingMask = state.activeEndingMask
         var endingStoppedInMeasure = false
         var marker: Marker? = null
@@ -377,8 +391,13 @@ class MusicXmlReader {
                         }
                     }
                     val barStyle = child.childText("bar-style")?.trim()?.lowercase()
-                    if (barStyle == "light-light" && location != "left") {
-                        isDoubleBar = true
+                    if (location != "left") {
+                        when (barStyle) {
+                            "light-light" -> isDoubleBar = true
+                            "light-heavy" -> if (repeatEl == null) barline = BarlineStyle.FINAL
+                            "dashed" -> barline = BarlineStyle.DASHED
+                            "none" -> barline = BarlineStyle.INVISIBLE
+                        }
                     }
                     val endingEl = child.child("ending")
                     if (endingEl != null) {
@@ -549,6 +568,9 @@ class MusicXmlReader {
             marker = marker,
             initialTempo = firstTempo,
             directions = barDirections,
+            isFreeTime = state.isFreeTime,
+            isAnacrusis = mbIdx == 0 && measureEl.attr("implicit")?.lowercase() == "yes",
+            barline = barline,
         )
         return bar to meta
     }
@@ -562,6 +584,7 @@ class MusicXmlReader {
         }
         val timeEl = attrEl.child("time")
         if (timeEl != null) {
+            state.isFreeTime = timeEl.child("senza-misura") != null
             val beats = timeEl.childText("beats")?.trim()?.toIntOrNull()
             val beatType = timeEl.childText("beat-type")?.trim()?.toIntOrNull()
             if (beats != null && beats > 0 && beatType != null && beatType > 0) {

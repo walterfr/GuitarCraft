@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitarcraft.edit.ScoreCursor
+import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.TimeSignature
@@ -86,6 +87,8 @@ fun InspectorPanel(
     onTransposeScore: (Int) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Optional (freeTime, anacrusis, barline) setter; null hides the controls. */
+    onBarNotation: ((Boolean?, Boolean?, BarlineStyle?) -> Unit)? = null,
 ) {
     var selectedTab by remember { mutableStateOf(0) } // 0 = Música, 1 = Faixa
 
@@ -153,6 +156,7 @@ fun InspectorPanel(
                         onUpdateSong = onUpdateSong,
                         onUpdateMasterBar = onUpdateMasterBar,
                         onTransposeScore = onTransposeScore,
+                        onBarNotation = onBarNotation,
                     )
                 } else {
                     TrackInspectorTab(
@@ -179,6 +183,7 @@ private fun SongInspectorTab(
     onUpdateSong: (title: String, artist: String, album: String, tempo: Int) -> Unit,
     onUpdateMasterBar: (TimeSignature?, Int?, Boolean?, Int?, String?, Boolean) -> Unit,
     onTransposeScore: (Int) -> Unit,
+    onBarNotation: ((Boolean?, Boolean?, BarlineStyle?) -> Unit)? = null,
 ) {
     val masterBar = score.masterBars.getOrNull(cursor.barIndex) ?: MasterBar(index = cursor.barIndex)
 
@@ -384,6 +389,44 @@ private fun SongInspectorTab(
                         val next = (masterBar.repeatCount + 1).coerceAtMost(16)
                         onUpdateMasterBar(null, null, null, next, null, false)
                     }
+                }
+            }
+        }
+        if (onBarNotation != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ChipBtn(
+                    label = "Tempo Livre",
+                    selected = masterBar.isFreeTime,
+                    modifier = Modifier.weight(1f),
+                ) { onBarNotation(!masterBar.isFreeTime, null, null) }
+                if (cursor.barIndex == 0) {
+                    ChipBtn(
+                        label = "Anacruse",
+                        selected = masterBar.isAnacrusis,
+                        modifier = Modifier.weight(1f),
+                    ) { onBarNotation(null, !masterBar.isAnacrusis, null) }
+                }
+            }
+            Text("Barra Final", color = INSP_MUTED, fontSize = 11.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf(
+                    BarlineStyle.NORMAL to "Simples",
+                    BarlineStyle.DOUBLE to "Dupla",
+                    BarlineStyle.FINAL to "Final",
+                    BarlineStyle.DASHED to "Trac.",
+                    BarlineStyle.INVISIBLE to "Oculta",
+                ).forEach { (style, label) ->
+                    ChipBtn(
+                        label = label,
+                        selected = masterBar.endBarline == style,
+                        modifier = Modifier.weight(1f),
+                    ) { onBarNotation(null, null, style) }
                 }
             }
         }

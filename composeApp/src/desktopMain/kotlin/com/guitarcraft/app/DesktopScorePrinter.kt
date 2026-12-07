@@ -7,8 +7,10 @@ import com.guitarcraft.layout.PercussionMap
 import com.guitarcraft.layout.PercussionNoteHead
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
+import com.guitarcraft.model.showsTimeSignatureAfter
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
@@ -633,7 +635,7 @@ object DesktopScorePrinter {
             }
         }
 
-        val tsChanged = prevMasterBar == null || prevMasterBar.timeSignature != bar.masterBar.timeSignature
+        val tsChanged = bar.masterBar.showsTimeSignatureAfter(prevMasterBar)
         val keyChanged = prevMasterBar != null && prevMasterBar.keySignature != bar.masterBar.keySignature
         val keyAccCount = abs(bar.masterBar.keySignature).coerceAtMost(7)
 
@@ -708,11 +710,24 @@ object DesktopScorePrinter {
             if (masterBar.repeatCount > 1) {
                 drawTextRight(g2, barEndX - 2f, staffTop - 5f, "x${masterBar.repeatCount}", FONT_SMALL_BOLD, COLOR_ACCENT)
             }
-        } else if (masterBar.isDoubleBar) {
-            drawLine(g2, barEndX - 2.8f, staffTop, barEndX - 2.8f, tabBottom, COLOR_BARLINE, 0.9f)
-            drawLine(g2, barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 1.2f)
-        } else {
-            drawLine(g2, barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 0.85f)
+        } else when (masterBar.endBarline) {
+            BarlineStyle.DOUBLE -> {
+                drawLine(g2, barEndX - 2.8f, staffTop, barEndX - 2.8f, tabBottom, COLOR_BARLINE, 0.9f)
+                drawLine(g2, barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 1.2f)
+            }
+            BarlineStyle.FINAL -> {
+                drawLine(g2, barEndX - 4.5f, staffTop, barEndX - 4.5f, tabBottom, COLOR_BARLINE, 0.9f)
+                drawLine(g2, barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 2.6f)
+            }
+            BarlineStyle.DASHED -> {
+                var dashY = staffTop
+                while (dashY < tabBottom) {
+                    drawLine(g2, barEndX, dashY, barEndX, minOf(dashY + 3f, tabBottom), COLOR_BARLINE, 0.85f)
+                    dashY += 6f
+                }
+            }
+            BarlineStyle.INVISIBLE -> Unit
+            BarlineStyle.NORMAL -> drawLine(g2, barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 0.85f)
         }
     }
 

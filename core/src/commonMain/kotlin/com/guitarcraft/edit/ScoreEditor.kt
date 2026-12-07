@@ -2,6 +2,7 @@ package com.guitarcraft.edit
 
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.BarDirection
+import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.BeatAutomation
 import com.guitarcraft.model.BendPoint
@@ -704,6 +705,9 @@ class ScoreEditor(
         markerTitle: String? = null,
         clearMarker: Boolean = false,
         tripletFeel: TripletFeel? = null,
+        isFreeTime: Boolean? = null,
+        isAnacrusis: Boolean? = null,
+        barline: BarlineStyle? = null,
     ) {
         if (score.masterBars.isEmpty()) return
         val targetIdx = barIndex.coerceIn(0, score.masterBars.lastIndex)
@@ -724,12 +728,29 @@ class ScoreEditor(
             alternateEndingMask = alternateEndingMask ?: mb.alternateEndingMask,
             marker = nextMarker,
             tripletFeel = tripletFeel ?: mb.tripletFeel,
+            isFreeTime = isFreeTime ?: mb.isFreeTime,
+            // pickup only makes sense on the first bar
+            isAnacrusis = if (targetIdx == 0) isAnacrusis ?: mb.isAnacrusis else false,
+            barline = barline ?: mb.barline,
+            isDoubleBar = if (barline != null) barline == BarlineStyle.DOUBLE else mb.isDoubleBar,
         )
         val updatedMasterBars = score.masterBars.mapIndexed { idx, item ->
             if (idx == targetIdx) updatedMb else item
         }
         applyCommand("Update bar ${targetIdx + 1}", score.copy(masterBars = updatedMasterBars))
     }
+
+    fun toggleFreeTime() {
+        val mb = score.masterBars.getOrNull(cursor.barIndex) ?: return
+        updateMasterBar(isFreeTime = !mb.isFreeTime)
+    }
+
+    fun toggleAnacrusis() {
+        val mb = score.masterBars.firstOrNull() ?: return
+        updateMasterBar(barIndex = 0, isAnacrusis = !mb.isAnacrusis)
+    }
+
+    fun setBarline(style: BarlineStyle) = updateMasterBar(barline = style)
 
     fun toggleMasterBarDirection(direction: BarDirection) {
         if (score.masterBars.isEmpty()) return

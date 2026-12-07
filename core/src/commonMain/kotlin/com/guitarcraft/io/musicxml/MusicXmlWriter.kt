@@ -105,23 +105,28 @@ class MusicXmlWriter {
         val measureCount = maxOf(score.masterBars.size, track.bars.size)
         var prevKey: Int? = null
         var prevTime: TimeSignature? = null
+        var prevFree = false
 
         for (mbIdx in 0 until measureCount) {
             val mb = score.masterBars.getOrNull(mbIdx) ?: MasterBar(index = mbIdx)
             val bar = track.bars.getOrNull(mbIdx)?.takeIf { it.masterBarIndex == mbIdx }
                 ?: track.bars.firstOrNull { it.masterBarIndex == mbIdx }
 
-            sb.append("    <measure number=\"").append(mbIdx + 1).append("\">\n")
+            sb.append("    <measure number=\"").append(mbIdx + 1).append("\"")
+            if (mbIdx == 0 && mb.isAnacrusis) sb.append(" implicit=\"yes\"")
+            sb.append(">\n")
 
             if (mb.isRepeatStart || mb.alternateEndingMask != 0) {
                 writeLeftBarline(sb, mb)
             }
 
-            val needAttr = mbIdx == 0 || mb.keySignature != prevKey || mb.timeSignature != prevTime
+            val needAttr = mbIdx == 0 || mb.keySignature != prevKey || mb.timeSignature != prevTime ||
+                mb.isFreeTime != prevFree
             if (needAttr) {
                 writeMeasureAttributes(sb, mbIdx == 0, mb, track)
                 prevKey = mb.keySignature
                 prevTime = mb.timeSignature
+                prevFree = mb.isFreeTime
             }
 
             if (trackIdx == 0 && mbIdx == 0) {
@@ -234,7 +239,7 @@ class MusicXmlWriter {
                 }
             }
 
-            if (mb.repeatCount > 0 || mb.isDoubleBar || mb.alternateEndingMask != 0) {
+            if (mb.repeatCount > 0 || mb.endBarline != BarlineStyle.NORMAL || mb.alternateEndingMask != 0) {
                 writeRightBarline(sb, mb)
             }
 
@@ -256,8 +261,12 @@ class MusicXmlWriter {
         }
         sb.append("        <key><fifths>").append(mb.keySignature).append("</fifths></key>\n")
         sb.append("        <time>\n")
-        sb.append("          <beats>").append(mb.timeSignature.numerator).append("</beats>\n")
-        sb.append("          <beat-type>").append(mb.timeSignature.denominator).append("</beat-type>\n")
+        if (mb.isFreeTime) {
+            sb.append("          <senza-misura />\n")
+        } else {
+            sb.append("          <beats>").append(mb.timeSignature.numerator).append("</beats>\n")
+            sb.append("          <beat-type>").append(mb.timeSignature.denominator).append("</beat-type>\n")
+        }
         sb.append("        </time>\n")
         if (isFirstMeasure) {
             if (track.isPercussion) {
@@ -310,7 +319,10 @@ class MusicXmlWriter {
         sb.append("      <barline location=\"right\">\n")
         when {
             mb.repeatCount > 0 -> sb.append("        <bar-style>light-heavy</bar-style>\n")
-            mb.isDoubleBar -> sb.append("        <bar-style>light-light</bar-style>\n")
+            mb.endBarline == BarlineStyle.DOUBLE -> sb.append("        <bar-style>light-light</bar-style>\n")
+            mb.endBarline == BarlineStyle.FINAL -> sb.append("        <bar-style>light-heavy</bar-style>\n")
+            mb.endBarline == BarlineStyle.DASHED -> sb.append("        <bar-style>dashed</bar-style>\n")
+            mb.endBarline == BarlineStyle.INVISIBLE -> sb.append("        <bar-style>none</bar-style>\n")
         }
         if (mb.alternateEndingMask != 0) {
             val altNums = endingNumbers(mb.alternateEndingMask)

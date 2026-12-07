@@ -182,6 +182,7 @@ class ScoreSequencer {
             val masterBar = score.masterBars[mbIndex]
             val nominalBarTicks = computeNominalBarTicks(masterBar)
             var maxNonRestVoiceTicks = 0L
+            var maxVoiceTotalTicks = 0L
 
             for (tIdx in score.tracks.indices) {
                 val track = score.tracks[tIdx]
@@ -249,6 +250,7 @@ class ScoreSequencer {
                         voiceTick += beatTicks
                     }
 
+                    if (voiceTick - currentTick > maxVoiceTotalTicks) maxVoiceTotalTicks = voiceTick - currentTick
                     if (voiceNonRestEndOffset > maxNonRestVoiceTicks) {
                         maxNonRestVoiceTicks = voiceNonRestEndOffset
                     }
@@ -262,7 +264,11 @@ class ScoreSequencer {
                 events = events,
             )
 
-            val barTicks = maxOf(nominalBarTicks, maxNonRestVoiceTicks)
+            val barTicks = if (masterBar.hasFlexibleLength && maxVoiceTotalTicks > 0L) {
+                maxVoiceTotalTicks
+            } else {
+                maxOf(nominalBarTicks, maxNonRestVoiceTicks)
+            }
             currentTick += barTicks
             barTickRanges.add(
                 BarTickRange(

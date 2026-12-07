@@ -5,8 +5,10 @@ import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
+import com.guitarcraft.model.showsTimeSignatureAfter
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
@@ -997,7 +999,7 @@ internal object ScoreVectorRenderer {
             }
         }
 
-        val tsChanged = prevMasterBar == null || prevMasterBar.timeSignature != bar.masterBar.timeSignature
+        val tsChanged = bar.masterBar.showsTimeSignatureAfter(prevMasterBar)
         val keyChanged = prevMasterBar != null && prevMasterBar.keySignature != bar.masterBar.keySignature
         val keyAccCount = abs(bar.masterBar.keySignature).coerceAtMost(7)
 
@@ -1080,11 +1082,24 @@ internal object ScoreVectorRenderer {
                     anchor = TextAnchor.RIGHT,
                 )
             }
-        } else if (masterBar.isDoubleBar) {
-            canvas.drawLine(barEndX - 2.8f, staffTop, barEndX - 2.8f, tabBottom, COLOR_BARLINE, 0.9f)
-            canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 1.2f)
-        } else {
-            canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 0.85f)
+        } else when (masterBar.endBarline) {
+            BarlineStyle.DOUBLE -> {
+                canvas.drawLine(barEndX - 2.8f, staffTop, barEndX - 2.8f, tabBottom, COLOR_BARLINE, 0.9f)
+                canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 1.2f)
+            }
+            BarlineStyle.FINAL -> {
+                canvas.drawLine(barEndX - 4.5f, staffTop, barEndX - 4.5f, tabBottom, COLOR_BARLINE, 0.9f)
+                canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 2.6f)
+            }
+            BarlineStyle.DASHED -> {
+                var dashY = staffTop
+                while (dashY < tabBottom) {
+                    canvas.drawLine(barEndX, dashY, barEndX, minOf(dashY + 3f, tabBottom), COLOR_BARLINE, 0.85f)
+                    dashY += 6f
+                }
+            }
+            BarlineStyle.INVISIBLE -> Unit
+            BarlineStyle.NORMAL -> canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 0.85f)
         }
     }
 

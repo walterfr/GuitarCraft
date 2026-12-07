@@ -141,7 +141,8 @@ class ScoreAsciiWriter {
                 prevRepEnd && nextRepStart -> ":||:"
                 prevRepEnd -> ":||"
                 nextRepStart -> "||:"
-                mb.isDoubleBar -> "||"
+                mb.endBarline == com.guitarcraft.model.BarlineStyle.DOUBLE ||
+                    mb.endBarline == com.guitarcraft.model.BarlineStyle.FINAL -> "||"
                 else -> "|"
             }
 
@@ -337,7 +338,9 @@ class ScoreAsciiWriter {
         val mb = rb.masterBar
         val parts = ArrayList<String>()
         parts.add("${rb.barIndex + 1}")
-        if (rb.barIndex == 0 || (rb.prevMasterBar != null && rb.prevMasterBar.timeSignature != mb.timeSignature)) {
+        if (mb.isFreeTime) {
+            parts.add("free time")
+        } else if (rb.barIndex == 0 || (rb.prevMasterBar != null && rb.prevMasterBar.timeSignature != mb.timeSignature)) {
             parts.add("${mb.timeSignature.numerator}/${mb.timeSignature.denominator}")
         }
         mb.marker?.title?.trim()?.takeIf { it.isNotEmpty() }?.let {
