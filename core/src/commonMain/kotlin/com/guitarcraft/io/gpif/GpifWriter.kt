@@ -123,8 +123,63 @@ class GpifWriter {
         sb.append("        <Visible>true</Visible>\n")
         sb.append("        <Value>").append(score.tempo).append(" 2</Value>\n")
         sb.append("      </Automation>\n")
+
+        val autoMap = LinkedHashMap<Pair<Int, Int>, BeatAutomation>()
+        for (mbIdx in score.masterBars.indices) {
+            for (track in score.tracks) {
+                val bar = track.bars.getOrNull(mbIdx)?.takeIf { it.masterBarIndex == mbIdx }
+                    ?: track.bars.firstOrNull { it.masterBarIndex == mbIdx }
+                    ?: continue
+                for (voice in bar.voices.take(4)) {
+                    for ((beatIdx, beat) in voice.beats.withIndex()) {
+                        val auto = beat.automation ?: continue
+                        val key = mbIdx to beatIdx
+                        val existing = autoMap[key]
+                        autoMap[key] = if (existing == null) {
+                            auto
+                        } else {
+                            BeatAutomation(
+                                tempoBpm = existing.tempoBpm ?: auto.tempoBpm,
+                                volume = existing.volume ?: auto.volume,
+                                balance = existing.balance ?: auto.balance,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        for ((key, auto) in autoMap) {
+            val (barIdx, beatIdx) = key
+            if (auto.tempoBpm != null && !(barIdx == 0 && beatIdx == 0 && auto.tempoBpm == score.tempo)) {
+                appendAutomation(sb, "Tempo", barIdx, beatIdx, "${auto.tempoBpm} 2")
+            }
+            if (auto.volume != null) {
+                appendAutomation(sb, "Volume", barIdx, beatIdx, auto.volume.toString())
+            }
+            if (auto.balance != null) {
+                appendAutomation(sb, "Pan", barIdx, beatIdx, auto.balance.toString())
+            }
+        }
+
         sb.append("    </Automations>\n")
         sb.append("  </MasterTrack>\n")
+    }
+
+    private fun appendAutomation(
+        sb: StringBuilder,
+        type: String,
+        barIdx: Int,
+        beatIdx: Int,
+        value: String,
+    ) {
+        sb.append("      <Automation>\n")
+        sb.append("        <Type>").append(type).append("</Type>\n")
+        sb.append("        <Linear>false</Linear>\n")
+        sb.append("        <Bar>").append(barIdx).append("</Bar>\n")
+        sb.append("        <Position>").append(beatIdx).append("</Position>\n")
+        sb.append("        <Visible>true</Visible>\n")
+        sb.append("        <Value>").append(value).append("</Value>\n")
+        sb.append("      </Automation>\n")
     }
 
     private fun writeTracks(sb: StringBuilder, score: Score): List<Map<String, Int>> {
@@ -211,6 +266,23 @@ class GpifWriter {
             TripletFeel.SIXTEENTH -> sb.append("      <TripletFeel>Triplet16th</TripletFeel>\n")
             TripletFeel.NONE -> Unit
         }
+        if (mb.directions.isNotEmpty()) {
+            sb.append("      <Directions>\n")
+            for (dir in mb.directions) {
+                when (dir) {
+                    BarDirection.SEGNO -> sb.append("        <Target>Segno</Target>\n")
+                    BarDirection.CODA -> sb.append("        <Target>Coda</Target>\n")
+                    BarDirection.FINE -> sb.append("        <Target>Fine</Target>\n")
+                    BarDirection.TO_CODA -> sb.append("        <Jump>DaCoda</Jump>\n")
+                    BarDirection.DC -> sb.append("        <Jump>DaCapo</Jump>\n")
+                    BarDirection.DC_AL_FINE -> sb.append("        <Jump>DaCapoAlFine</Jump>\n")
+                    BarDirection.DS -> sb.append("        <Jump>DalSegno</Jump>\n")
+                    BarDirection.DS_AL_CODA -> sb.append("        <Jump>DalSegnoAlCoda</Jump>\n")
+                    BarDirection.DS_AL_FINE -> sb.append("        <Jump>DalSegnoAlFine</Jump>\n")
+                }
+            }
+            sb.append("      </Directions>\n")
+        }
         sb.append("      <Bars>").append(barIds.joinToString(" ")).append("</Bars>\n")
         sb.append("    </MasterBar>\n")
     }
@@ -236,14 +308,36 @@ class GpifWriter {
         if (beat.effects.fadeIn) {
             sb.append("      <Fadding>FadeIn</Fadding>\n")
         }
+        if (beat.effects.vibrato) {
+            sb.append("      <Vibrato>Slight</Vibrato>\n")
+        }
+        val tremoloBarPts = beat.effects.tremoloBar
+        if (tremoloBarPts.isNotEmpty()) {
+            val origin = tremoloBarPts.first()
+            val dest = tremoloBarPts.last()
+            val mid1 = if (tremoloBarPts.size >= 3) tremoloBarPts[1] else BendPoint((origin.position + dest.position) / 2, dest.value)
+            val mid2 = if (tremoloBarPts.size >= 4) tremoloBarPts[2] else mid1
+            sb.append("      <Whammy originValue=\"").append(origin.value).append(".0\"")
+                .append(" middleValue=\"").append(mid1.value).append(".0\"")
+                .append(" destinationValue=\"").append(dest.value).append(".0\"")
+                .append(" originOffset=\"").append(origin.position).append(".0\"")
+                .append(" middleOffset1=\"").append(mid1.position).append(".0\"")
+                .append(" middleOffset2=\"").append(mid2.position).append(".0\"")
+                .append(" destinationOffset=\"").append(dest.position).append(".0\"")
+                .append(" />\n")
+        }
 
         val fx = beat.effects
+        val auto = beat.automation
         val hasProps = fx.brushDirection != BrushDirection.NONE ||
             fx.arpeggio ||
             fx.pickStroke != PickStroke.NONE ||
             fx.hasRasgueado ||
             fx.slap ||
-            fx.pop
+            fx.pop ||
+            fx.tapping ||
+            fx.tremoloBar.isNotEmpty() ||
+            auto != null
         if (hasProps) {
             sb.append("      <Properties>\n")
             when (fx.brushDirection) {
@@ -267,6 +361,23 @@ class GpifWriter {
             }
             if (fx.pop) {
                 sb.append("        <Property name=\"Popped\" />\n")
+            }
+            if (fx.tapping) {
+                sb.append("        <Property name=\"Tapped\"><Enable /></Property>\n")
+            }
+            if (fx.tremoloBar.isNotEmpty()) {
+                val encoded = fx.tremoloBar.joinToString(";") {
+                    "${it.position},${it.value},${if (it.vibrato) 1 else 0}"
+                }
+                sb.append("        <Property name=\"WhammyBarPoints\"><Points>")
+                    .append(encoded).append("</Points></Property>\n")
+            }
+            if (auto != null) {
+                sb.append("        <Property name=\"BeatAutomation\">")
+                if (auto.tempoBpm != null) sb.append("<Tempo>").append(auto.tempoBpm).append("</Tempo>")
+                if (auto.volume != null) sb.append("<Volume>").append(auto.volume).append("</Volume>")
+                if (auto.balance != null) sb.append("<Balance>").append(auto.balance).append("</Balance>")
+                sb.append("</Property>\n")
             }
             sb.append("      </Properties>\n")
         }
@@ -337,6 +448,20 @@ class GpifWriter {
         if (fx.trillFret != null) {
             sb.append("        <Property name=\"Trill\"><Fret>").append(fx.trillFret).append("</Fret></Property>\n")
         }
+        if (fx.tremoloPicking != null) {
+            sb.append("        <Property name=\"TremoloPicking\"><NoteValue>")
+                .append(mapDuration(fx.tremoloPicking)).append("</NoteValue></Property>\n")
+        }
+        val grace = fx.graceNote
+        if (grace != null) {
+            sb.append("        <Property name=\"GraceNote\">")
+                .append("<Fret>").append(grace.fret).append("</Fret>")
+                .append("<Duration>").append(mapDuration(grace.duration)).append("</Duration>")
+                .append("<OnBeat>").append(grace.onBeat).append("</OnBeat>")
+                .append("<Slide>").append(grace.isSlide).append("</Slide>")
+                .append("<Hopo>").append(grace.isHopo).append("</Hopo>")
+                .append("</Property>\n")
+        }
         sb.append("      </Properties>\n")
 
         if (note.isTied) {
@@ -357,6 +482,12 @@ class GpifWriter {
         }
         if (fx.vibrato) {
             sb.append("      <Vibrato>Slight</Vibrato>\n")
+        }
+        if (fx.leftFinger != null) {
+            sb.append("      <LeftFingering>").append(fx.leftFinger.symbol).append("</LeftFingering>\n")
+        }
+        if (fx.rightFinger != null) {
+            sb.append("      <RightFingering>").append(fx.rightFinger.name).append("</RightFingering>\n")
         }
         sb.append("    </Note>\n")
     }

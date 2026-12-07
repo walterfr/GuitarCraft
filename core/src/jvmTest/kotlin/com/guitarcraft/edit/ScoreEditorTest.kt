@@ -8,11 +8,14 @@ import com.guitarcraft.model.BeatAutomation
 import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
+import com.guitarcraft.model.GraceNote
 import com.guitarcraft.model.HarmonicType
+import com.guitarcraft.model.LeftHandFinger
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.MidiChannel
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.PickStroke
+import com.guitarcraft.model.RightHandFinger
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.TimeSignature
@@ -1215,5 +1218,139 @@ class ScoreEditorTest {
         assertEquals(base, editor.score)
         assertTrue(editor.redo())
         assertEquals(auto, currentBeat(editor).automation)
+    }
+
+    @Test
+    fun setTupletAcrossSelectionAndSingleBeatWithUndoRedo() {
+        val original = ScoreEditor.createBlankScore(barCount = 2)
+        val editor = ScoreEditor(original)
+
+        editor.setCursor(0, 0, 1)
+        editor.setFret(3)
+        editor.insertBeatAfter()
+        editor.setFret(5)
+        editor.setCursor(1, 0, 1)
+        editor.setFret(7)
+        val beforeTuplet = editor.score
+
+        // Select (0, 0), (0, 1), and (1, 0) -> apply Tuplet(5, 4) as a single undoable command
+        editor.setCursor(0, 0, 1)
+        editor.extendSelectionRight()
+        editor.extendSelectionRight()
+        editor.setTuplet(Tuplet(5, 4))
+
+        assertEquals(Tuplet(5, 4), editor.score.tracks[0].bars[0].voices[0].beats[0].tuplet)
+        assertEquals(Tuplet(5, 4), editor.score.tracks[0].bars[0].voices[0].beats[1].tuplet)
+        assertEquals(Tuplet(5, 4), editor.score.tracks[0].bars[1].voices[0].beats[0].tuplet)
+
+        // Single undo reverts all 3 beats
+        assertTrue(editor.undo())
+        assertEquals(beforeTuplet, editor.score)
+        assertTrue(editor.redo())
+        assertEquals(Tuplet(5, 4), editor.score.tracks[0].bars[1].voices[0].beats[0].tuplet)
+
+        // Clear tuplet on selection
+        editor.setTuplet(null)
+        assertNull(editor.score.tracks[0].bars[0].voices[0].beats[0].tuplet)
+        assertNull(editor.score.tracks[0].bars[0].voices[0].beats[1].tuplet)
+        assertNull(editor.score.tracks[0].bars[1].voices[0].beats[0].tuplet)
+
+        // Single-beat Tuplet(7, 4) when selection is cleared
+        editor.clearSelection()
+        editor.setCursor(0, 1, 1)
+        editor.setTuplet(Tuplet(7, 4))
+        assertNull(editor.score.tracks[0].bars[0].voices[0].beats[0].tuplet)
+        assertEquals(Tuplet(7, 4), editor.score.tracks[0].bars[0].voices[0].beats[1].tuplet)
+    }
+
+    @Test
+    fun setNoteGraceLeftAndRightFingeringSupportUndoRedoAndEmptyStringNoOp() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 1))
+
+        // No note on string 1 -> safe no-op without pushing undo history
+        val grace = GraceNote(fret = 10, duration = Duration.THIRTY_SECOND, onBeat = true, isSlide = true)
+        editor.setNoteGrace(grace)
+        editor.setNoteLeftFinger(LeftHandFinger.INDEX)
+        editor.setNoteRightFinger(RightHandFinger.P)
+        assertFalse(editor.canUndo)
+
+        editor.setFret(12)
+        val withNote = editor.score
+
+        editor.setNoteGrace(grace)
+        assertEquals(grace, currentBeat(editor).notes.single().effects.graceNote)
+
+        editor.setNoteLeftFinger(LeftHandFinger.RING)
+        assertEquals(LeftHandFinger.RING, currentBeat(editor).notes.single().effects.leftFinger)
+
+        editor.setNoteRightFinger(RightHandFinger.M)
+        assertEquals(RightHandFinger.M, currentBeat(editor).notes.single().effects.rightFinger)
+
+        editor.setNoteGrace(null)
+        editor.setNoteLeftFinger(null)
+        editor.setNoteRightFinger(null)
+        assertNull(currentBeat(editor).notes.single().effects.graceNote)
+        assertNull(currentBeat(editor).notes.single().effects.leftFinger)
+        assertNull(currentBeat(editor).notes.single().effects.rightFinger)
+
+        assertTrue(editor.undo())
+        assertEquals(RightHandFinger.M, currentBeat(editor).notes.single().effects.rightFinger)
+        assertTrue(editor.undo())
+        assertEquals(LeftHandFinger.RING, currentBeat(editor).notes.single().effects.leftFinger)
+        assertTrue(editor.undo())
+        assertEquals(grace, currentBeat(editor).notes.single().effects.graceNote)
+
+        assertTrue(editor.undo())
+        assertTrue(editor.undo())
+        assertTrue(editor.undo())
+        assertEquals(withNote, editor.score)
+
+        assertTrue(editor.redo())
+        assertEquals(grace, currentBeat(editor).notes.single().effects.graceNote)
+    }
+
+    @Test
+    fun listSectionsAndJumpToNextPrevSectionNavigateAndClearSelection() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 5))
+        assertTrue(editor.listSections().isEmpty())
+        assertFalse(editor.jumpToNextSection())
+        assertFalse(editor.jumpToPrevSection())
+
+        editor.updateMasterBar(barIndex = 0, markerTitle = "Intro")
+        editor.updateMasterBar(barIndex = 2, markerTitle = "Verse")
+        editor.updateMasterBar(barIndex = 4, markerTitle = "Solo")
+        // Add a second beat in bar 2 to verify jump resets beatIndex to 0
+        editor.setCursor(2, 0, 1)
+        editor.insertBeatAfter()
+        assertEquals(1, editor.cursor.beatIndex)
+
+        val sections = editor.listSections()
+        assertEquals(listOf(0 to "Intro", 2 to "Verse", 4 to "Solo"), sections.map { it.first to it.second.title })
+
+        // Jump forward from bar 0 -> bar 2 beat 0, clearing active selection
+        editor.setCursor(0, 0, 1)
+        editor.setCursor(2, 0, 1)
+        editor.extendSelectionRight()
+        assertNotNull(editor.selection)
+        assertTrue(editor.jumpToNextSection())
+        assertNull(editor.selection)
+        assertEquals(4, editor.cursor.barIndex)
+        assertEquals(0, editor.cursor.beatIndex)
+
+        // No section after bar 4
+        assertFalse(editor.jumpToNextSection())
+
+        // Jump backward from bar 4 -> bar 2 beat 0, then -> bar 0 beat 0
+        editor.setCursor(4, 0, 1)
+        assertTrue(editor.jumpToPrevSection())
+        assertEquals(2, editor.cursor.barIndex)
+        assertEquals(0, editor.cursor.beatIndex)
+
+        assertTrue(editor.jumpToPrevSection())
+        assertEquals(0, editor.cursor.barIndex)
+        assertEquals(0, editor.cursor.beatIndex)
+
+        // No section before bar 0
+        assertFalse(editor.jumpToPrevSection())
     }
 }

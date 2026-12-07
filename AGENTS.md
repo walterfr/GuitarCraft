@@ -75,6 +75,7 @@ GuitarCRAFT/
 │       │   │   ├── ScoreLayoutEngine.kt # Proportional spacing, beams, tuplets, staff pitch
 │       │   │   └── PercussionMap.kt     # GM drum MIDI 35-81 -> staff step & noteheads
 │       │   ├── export/
+│       │   │   ├── ScoreAsciiWriter.kt  # Pure-Kotlin plain-text ASCII TAB exporter
 │       │   │   ├── ScoreSvgWriter.kt    # Pure-Kotlin vector SVG page exporter
 │       │   │   └── ScorePdfWriter.kt    # Pure-Kotlin multi-page PDF 1.4 exporter
 │       │   ├── audio/
@@ -151,8 +152,15 @@ GuitarCRAFT/
         │   │   ├── StudioIcons.kt       # Clean-room vector ImageVector icons for toolbars
         │   │   ├── ChordLibraryDialog.kt # Chord diagram picker modal
         │   │   ├── BendCurveEditorDialog.kt # Graphical 0-3 tone bend curve editor modal
+        │   │   ├── WhammyBarEditorDialog.kt # Graphical -6..+3 tone whammy curve editor modal
+        │   │   ├── BeatAutomationDialog.kt # Per-beat tempo/volume/pan automation modal
+        │   │   ├── GraceNoteDialog.kt   # Grace note / appoggiatura editor modal
+        │   │   ├── SectionNavigatorDialog.kt # Section marker jump & editor modal
         │   │   ├── SoundFontGuideDialog.kt # Open-source SF2 SoundFont guide & selector modal
+        │   │   ├── BackingWaveformBar.kt # Backing track waveform scrubber
         │   │   └── GlobalViewPanel.kt   # Bottom F8 Tracks x Bars matrix + mixer
+        │   ├── export/
+        │   │   └── ScorePngExporter.kt  # expect PNG exporter (Java2D / Bitmap)
         │   ├── audio/
         │   │   ├── ScoreAudioPlayer.kt  # expect ScoreAudioPlayer (count-in, click, trainer, seek, SF2)
         │   │   └── BackingTrackPlayer.kt # expect synchronized audio backing track player
@@ -167,18 +175,15 @@ GuitarCRAFT/
         │   └── kotlin/com/guitarcraft/
         │       ├── app/
         │       │   ├── Main.kt          # Desktop Window, CLI arg open, AWT Open/Save (.gp/.mid) + SF2 picker
+        │       │   ├── DesktopScorePrinter.kt # Java2D PrinterJob native OS score printing
         │       │   └── SmuflFont.desktop.kt
+        │       ├── export/ScorePngExporter.desktop.kt
         │       ├── audio/ScoreAudioPlayer.desktop.kt # javax.sound Gervill / SF2 + loop/mix/seek
         │       └── tools/AudioToolsEngine.desktop.kt # SourceDataLine click + TargetDataLine mic
         └── androidMain/
-            ├── AndroidManifest.xml      # Declares RECORD_AUDIO permission
-            ├── assets/
-            │   ├── sample.gp5           # Bundled fallback sample
-            │   └── fonts/Bravura.otf    # SIL OFL SMuFL notation font
             └── kotlin/com/guitarcraft/
-                ├── app/
-                │   ├── MainActivity.kt  # Activity + Open/CreateDocument + Mic permission
-                │   └── SmuflFont.android.kt
+                ├── app/SmuflFont.android.kt
+                ├── export/ScorePngExporter.android.kt
                 ├── audio/ScoreAudioPlayer.android.kt # AudioTrack 44.1kHz Karplus-Strong synth + loop/mix/seek
                 └── tools/AudioToolsEngine.android.kt # AudioTrack click + AudioRecord mic
 ```

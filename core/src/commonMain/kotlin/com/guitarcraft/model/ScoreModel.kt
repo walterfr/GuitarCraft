@@ -175,6 +175,30 @@ data class Note(
     val effects: NoteEffects = NoteEffects(),
 )
 
+data class GraceNote(
+    val fret: Int,
+    val duration: Duration = Duration.SIXTEENTH,
+    val onBeat: Boolean = false,
+    val isSlide: Boolean = false,
+    val isHopo: Boolean = false,
+)
+
+enum class LeftHandFinger(val symbol: String) {
+    THUMB("T"),
+    INDEX("1"),
+    MIDDLE("2"),
+    RING("3"),
+    PINKY("4"),
+}
+
+enum class RightHandFinger(val symbol: String) {
+    P("p"),
+    I("i"),
+    M("m"),
+    A("a"),
+    C("c"),
+}
+
 data class NoteEffects(
     val bendPoints: List<BendPoint> = emptyList(),
     val slideTypes: Set<SlideType> = emptySet(),
@@ -188,6 +212,9 @@ data class NoteEffects(
     val heavyAccent: Boolean = false,
     val trillFret: Int? = null,
     val tremoloPicking: Duration? = null,
+    val graceNote: GraceNote? = null,
+    val leftFinger: LeftHandFinger? = null,
+    val rightFinger: RightHandFinger? = null,
 )
 
 data class BendPoint(

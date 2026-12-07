@@ -4,6 +4,19 @@ All notable changes to **GuitarCRAFT** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-06
+
+### Added
+- **Wave 4A — Complete GPIF `.gp` Round-Trip Persistence (`:core`):**
+  - `GpifWriter` and `GpifReader` now preserve Wave 3 & Wave 4 features end-to-end inside `.gp` archives: `<MasterBar>/<Directions>` (`Segno`, `Coda`, `To Coda`, `D.C.`, `D.S.`, `Fine`), `BeatAutomation` (`Tempo`, `Volume`, `Pan`), `BeatEffects.tremoloBar` (`<Whammy>` + `WhammyBarPoints`), `BeatEffects.tapping`, `BeatEffects.vibrato`, `NoteEffects.tremoloPicking`, `NoteEffects.graceNote`, `<LeftFingering>` (`T`, `1–4`), and `<RightFingering>` (`p`, `i`, `m`, `a`, `c`).
+- **Wave 4B — ASCII/PNG Export, Grace Notes, Fingering, Custom Tuplets & Section Navigator (`:core` + `:composeApp`):**
+  - **Export Formats:** Pure-Kotlin `ScoreAsciiWriter` (`.txt` tablature export) and cross-platform `ScorePngExporter` (Java2D Desktop + `android.graphics.Bitmap` Android `.png` score export with multirests, notations, and fingerings).
+  - **Notation & Playback:** `GraceNote`, `LeftHandFinger`, `RightHandFinger` in `ScoreModel`, rendered visually in `TabView` and sequenced in `ScoreSequencer` (pre-beat & on-beat timing).
+  - **Studio Tools & Shortcuts:** `GraceNoteDialog` (`Ctrl+G`), `SectionNavigatorDialog` + `Alt+Left/Right` section jumps (`ScoreEditor.listSections`/`jumpToNextSection`/`jumpToPrevSection`), and custom tuplet presets (`3:2`, `5:4`, `6:4`, `7:4`, `9:8`) in `EditingPalettePanel` and menus.
+- **Android Release Signing Pipeline (`:androidApp` + `release.yml`):**
+  - Optional `signingConfigs.release` in `androidApp/build.gradle.kts` (`ANDROID_KEYSTORE_PATH`/`PASSWORD`/`ALIAS` env vars & properties) and signed `.apk` / `.aab` staging in `.github/workflows/release.yml` when repository secrets are configured.
+- **Test Coverage:** Expanded to 20 JUnit suites / 108 tests (`Gp7WriterTest`, `ScoreEditorTest`, `ScoreSequencerTest`, `ScoreExportWriterTest`).
+
 ## [2.0.0] - 2026-12-06
 
 ### Added

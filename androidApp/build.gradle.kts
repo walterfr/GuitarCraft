@@ -5,6 +5,15 @@ plugins {
 
 val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v")?.ifBlank { null } ?: "2.0.0"
 
+fun signingSetting(envName: String, propName: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: (findProperty(propName) as String?)?.takeIf { it.isNotBlank() }
+
+val releaseKeystorePath = signingSetting("ANDROID_KEYSTORE_PATH", "androidKeystorePath")
+val releaseKeystorePassword = signingSetting("ANDROID_KEYSTORE_PASSWORD", "androidKeystorePassword")
+val releaseKeyAlias = signingSetting("ANDROID_KEY_ALIAS", "androidKeyAlias")
+val releaseKeyPassword = signingSetting("ANDROID_KEY_PASSWORD", "androidKeyPassword")
+
 android {
     namespace = "com.guitarcraft.app"
     compileSdk {
@@ -19,6 +28,30 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = appVersion
+    }
+
+    val releaseKeystoreFile = releaseKeystorePath?.let(::file)?.takeIf { it.isFile }
+    if (releaseKeystoreFile != null &&
+        releaseKeystorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
+    ) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
     }
 
     compileOptions {

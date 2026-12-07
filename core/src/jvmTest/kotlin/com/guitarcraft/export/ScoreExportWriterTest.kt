@@ -2,14 +2,20 @@ package com.guitarcraft.export
 
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
+import com.guitarcraft.model.BarDirection
 import com.guitarcraft.model.Beat
+import com.guitarcraft.model.BeatAutomation
 import com.guitarcraft.model.BeatEffects
 import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.Duration
+import com.guitarcraft.model.GraceNote
+import com.guitarcraft.model.HarmonicType
+import com.guitarcraft.model.LeftHandFinger
 import com.guitarcraft.model.Marker
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.NoteEffects
+import com.guitarcraft.model.RightHandFinger
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.TimeSignature
@@ -225,6 +231,263 @@ class ScoreExportWriterTest {
                 text.regionMatches(offset, expectedHeader, 0, expectedHeader.length),
                 "Object $objId xref offset $offset does not match '$expectedHeader'",
             )
+        }
+    }
+
+    @Test
+    fun asciiWriterRendersHeaderTechniquesMarkersDirectionsAndConsistentBarlines() {
+        val masterBars = listOf(
+            MasterBar(
+                index = 0,
+                timeSignature = TimeSignature(4, 4),
+                isRepeatStart = true,
+                marker = Marker("Chorus", 0x2563EB),
+                directions = setOf(BarDirection.SEGNO),
+            ),
+            MasterBar(index = 1, timeSignature = TimeSignature(4, 4)),
+            MasterBar(index = 2, timeSignature = TimeSignature(3, 4)),
+            MasterBar(
+                index = 3,
+                timeSignature = TimeSignature(3, 4),
+                repeatCount = 2,
+                directions = setOf(BarDirection.FINE),
+            ),
+        )
+        val bars = listOf(
+            Bar(
+                masterBarIndex = 0,
+                voices = listOf(
+                    Voice(
+                        listOf(
+                            Beat(
+                                duration = Duration.QUARTER,
+                                chordName = "Am7",
+                                automation = BeatAutomation(tempoBpm = 140),
+                                notes = listOf(
+                                    Note(
+                                        string = 1,
+                                        fret = 7,
+                                        effects = NoteEffects(
+                                            graceNote = GraceNote(fret = 5, isHopo = true),
+                                            leftFinger = LeftHandFinger.INDEX,
+                                            rightFinger = RightHandFinger.I,
+                                        ),
+                                    ),
+                                    Note(
+                                        string = 2,
+                                        fret = 7,
+                                        effects = NoteEffects(graceNote = GraceNote(fret = 5, isSlide = true)),
+                                    ),
+                                    Note(
+                                        string = 3,
+                                        fret = 7,
+                                        effects = NoteEffects(graceNote = GraceNote(fret = 5)),
+                                    ),
+                                ),
+                            ),
+                            Beat(
+                                duration = Duration.EIGHTH,
+                                notes = listOf(
+                                    Note(string = 4, fret = 0, isDead = true),
+                                    Note(string = 5, fret = 5, isGhost = true),
+                                    Note(string = 6, fret = 12, effects = NoteEffects(harmonic = HarmonicType.NATURAL)),
+                                ),
+                            ),
+                            Beat(
+                                duration = Duration.EIGHTH,
+                                notes = listOf(
+                                    Note(
+                                        string = 3,
+                                        fret = 7,
+                                        effects = NoteEffects(
+                                            bendPoints = listOf(BendPoint(0, 0), BendPoint(60, 100)),
+                                            palmMute = true,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                            Beat(
+                                duration = Duration.QUARTER,
+                                notes = listOf(
+                                    Note(string = 2, fret = 7, effects = NoteEffects(vibrato = true)),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            Bar(
+                masterBarIndex = 1,
+                voices = listOf(
+                    Voice(
+                        listOf(
+                            Beat(
+                                duration = Duration.EIGHTH,
+                                tuplet = Tuplet(3, 2),
+                                notes = listOf(Note(string = 3, fret = 7, effects = NoteEffects(hammerOnPullOff = true))),
+                            ),
+                            Beat(
+                                duration = Duration.EIGHTH,
+                                tuplet = Tuplet(3, 2),
+                                notes = listOf(Note(string = 3, fret = 9, isTied = true)),
+                            ),
+                            Beat(
+                                duration = Duration.EIGHTH,
+                                tuplet = Tuplet(3, 2),
+                                notes = listOf(Note(string = 3, fret = 7, effects = NoteEffects(slideTypes = setOf(SlideType.SHIFT)))),
+                            ),
+                            Beat(duration = Duration.QUARTER, isRest = true),
+                        ),
+                    ),
+                ),
+            ),
+            Bar(
+                masterBarIndex = 2,
+                voices = listOf(
+                    Voice(
+                        listOf(
+                            Beat(duration = Duration.HALF, notes = listOf(Note(string = 6, fret = 0))),
+                            Beat(duration = Duration.QUARTER, isRest = true),
+                        ),
+                    ),
+                ),
+            ),
+            Bar(
+                masterBarIndex = 3,
+                voices = listOf(
+                    Voice(
+                        listOf(
+                            Beat(duration = Duration.HALF, isDotted = true, notes = listOf(Note(string = 1, fret = 12))),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val track = Track(
+            index = 0,
+            name = "Lead Guitar",
+            isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            capo = 2,
+            bars = bars,
+        )
+        val score = Score(
+            title = "Ascii Etude",
+            artist = "Test Artist",
+            album = "Test Album",
+            tempo = 132,
+            masterBars = masterBars,
+            tracks = listOf(track),
+        )
+
+        val bytes = ScoreAsciiWriter().write(score, trackIndex = 0, barsPerLine = 2)
+        assertTrue(bytes.isNotEmpty())
+        val text = bytes.decodeToString()
+
+        assertTrue(text.contains("Ascii Etude"))
+        assertTrue(text.contains("Artist: Test Artist"))
+        assertTrue(text.contains("Album: Test Album"))
+        assertTrue(text.contains("Track: Lead Guitar"))
+        assertTrue(text.contains("Tempo: 132 BPM"))
+        assertTrue(text.contains("E A D G B E"))
+        assertTrue(text.contains("Capo: 2"))
+        assertTrue(text.contains("[Chorus]"))
+        assertTrue(text.contains("Segno"))
+        assertTrue(text.contains("Fine"))
+        assertTrue(text.contains("Am7"))
+        assertTrue(text.contains("Q=140"))
+        assertTrue(text.contains("P.M."))
+        assertTrue(text.contains("(3)"))
+        assertTrue(text.contains("1/i"))
+        assertTrue(text.contains("||:"))
+        assertTrue(text.contains(":||"))
+        assertTrue(text.contains("g5h7"))
+        assertTrue(text.contains("g5/7"))
+        assertTrue(text.contains("g5-7"))
+        assertTrue(text.contains("-x-"))
+        assertTrue(text.contains("(5)"))
+        assertTrue(text.contains("<12>"))
+        assertTrue(text.contains("7b"))
+        assertTrue(text.contains("7~"))
+        assertTrue(text.contains("7h"))
+        assertTrue(text.contains("9_"))
+        assertTrue(text.contains("7/"))
+
+        val stringRows = text.lines().filter { line ->
+            line.startsWith("E4|") || line.startsWith("B3|") || line.startsWith("G3|") ||
+                line.startsWith("D3|") || line.startsWith("A2|") || line.startsWith("E2|")
+        }
+        assertEquals(12, stringRows.size, "Expected 2 chunks x 6 string rows")
+        for (chunk in stringRows.chunked(6)) {
+            val barCounts = chunk.map { row -> row.count { it == '|' } }.distinct()
+            val lengths = chunk.map { it.length }.distinct()
+            assertEquals(1, barCounts.size, "Inconsistent barline count across strings: $chunk")
+            assertEquals(1, lengths.size, "Inconsistent row length across strings: $chunk")
+        }
+    }
+
+    @Test
+    fun asciiWriterHandlesPercussionAndRealGp5Fixture() {
+        val drumScore = Score(
+            title = "Drum Groove",
+            tempo = 110,
+            masterBars = listOf(MasterBar(index = 0), MasterBar(index = 1)),
+            tracks = listOf(
+                Track(
+                    index = 0,
+                    name = "Drums",
+                    isPercussion = true,
+                    strings = listOf(0, 0, 0, 0, 0, 0),
+                    bars = listOf(
+                        Bar(
+                            masterBarIndex = 0,
+                            voices = listOf(
+                                Voice(
+                                    listOf(
+                                        Beat(duration = Duration.EIGHTH, notes = listOf(Note(1, 49), Note(6, 36))),
+                                        Beat(duration = Duration.EIGHTH, notes = listOf(Note(2, 42))),
+                                        Beat(duration = Duration.QUARTER, notes = listOf(Note(2, 42), Note(4, 38))),
+                                    ),
+                                ),
+                            ),
+                        ),
+                        Bar(
+                            masterBarIndex = 1,
+                            voices = listOf(Voice(emptyList())),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val drumText = ScoreAsciiWriter().renderText(drumScore, trackIndex = 0, barsPerLine = 4)
+        assertTrue(drumText.contains("Percussion"))
+        val drumRows = drumText.lines().filter { line ->
+            line.startsWith("CC|") || line.startsWith("HH|") || line.startsWith("HT|") ||
+                line.startsWith("SD|") || line.startsWith("LT|") || line.startsWith("BD|")
+        }
+        assertEquals(6, drumRows.size)
+        assertEquals(1, drumRows.map { row -> row.count { it == '|' } }.distinct().size)
+        assertEquals(1, drumRows.map { it.length }.distinct().size)
+
+        val gp5Score = ScoreLoader().read(resolveFixture("In_My_Life_Harpsichord_Solo.gp5").readBytes())
+        val gp5Bytes = ScoreAsciiWriter().write(gp5Score, trackIndex = 0, barsPerLine = 4)
+        assertTrue(gp5Bytes.isNotEmpty())
+        val gp5Text = gp5Bytes.decodeToString()
+        assertTrue(gp5Text.contains("${gp5Score.tempo} BPM"))
+        assertTrue(gp5Text.contains("Tuning:"))
+        assertTrue(gp5Text.contains("|"))
+
+        val track = gp5Score.tracks.first()
+        val expectedStrings = if (track.strings.isNotEmpty()) track.strings.size else 6
+        val tabRows = gp5Text.lines().filter { line ->
+            val pipeIdx = line.indexOf('|')
+            pipeIdx in 1..4 && line.substring(0, pipeIdx).trim().isNotEmpty()
+        }
+        assertTrue(tabRows.isNotEmpty())
+        assertEquals(0, tabRows.size % expectedStrings)
+        for (chunk in tabRows.chunked(expectedStrings)) {
+            assertEquals(1, chunk.map { row -> row.count { it == '|' } }.distinct().size)
+            assertEquals(1, chunk.map { it.length }.distinct().size)
         }
     }
 }

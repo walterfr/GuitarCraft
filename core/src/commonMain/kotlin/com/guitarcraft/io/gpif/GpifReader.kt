@@ -25,6 +25,8 @@ class GpifReader {
         val masterTrackEl = root.child("MasterTrack")
 
         val tempo = parseInitialTempo(masterTrackEl)
+        val masterAutomations = parseMasterTrackAutomations(masterTrackEl, tempo)
+        val propertyAutomationPositions = HashSet<Pair<Int, Int>>()
 
         val tracksMeta = parseTracksMeta(root.child("Tracks"))
         val barMap = indexById(root.child("Bars"), "Bar")
@@ -78,6 +80,7 @@ class GpifReader {
                 "Triplet16th" -> TripletFeel.SIXTEENTH
                 else -> TripletFeel.NONE
             }
+            val directions = parseDirections(mbEl.child("Directions"))
 
             masterBars.add(
                 MasterBar(
@@ -90,6 +93,7 @@ class GpifReader {
                     isDoubleBar = isDoubleBar,
                     marker = marker,
                     tripletFeel = tripletFeel,
+                    directions = directions,
                 ),
             )
 
@@ -109,8 +113,34 @@ class GpifReader {
                         beatMap = beatMap,
                         noteMap = noteMap,
                         rhythmMap = rhythmMap,
+                        propertyAutomationPositions = propertyAutomationPositions,
                     ),
                 )
+            }
+        }
+
+        if (masterAutomations.isNotEmpty() && trackBars.isNotEmpty()) {
+            val t0Bars = trackBars[0]
+            for ((pos, auto) in masterAutomations) {
+                if (pos in propertyAutomationPositions) continue
+                val (barIdx, beatIdx) = pos
+                val bar = t0Bars.getOrNull(barIdx)?.takeIf { it.masterBarIndex == barIdx }
+                    ?: t0Bars.firstOrNull { it.masterBarIndex == barIdx }
+                    ?: continue
+                val voice0 = bar.voices.getOrNull(0) ?: continue
+                val beat = voice0.beats.getOrNull(beatIdx) ?: continue
+                if (beat.automation == null) {
+                    val updatedBeats = voice0.beats.mapIndexed { idx, b ->
+                        if (idx == beatIdx) b.copy(automation = auto) else b
+                    }
+                    val updatedVoices = bar.voices.mapIndexed { vIdx, v ->
+                        if (vIdx == 0) v.copy(beats = updatedBeats) else v
+                    }
+                    val listIdx = t0Bars.indexOf(bar)
+                    if (listIdx >= 0) {
+                        t0Bars[listIdx] = bar.copy(voices = updatedVoices)
+                    }
+                }
             }
         }
 
@@ -168,8 +198,13 @@ class GpifReader {
             ),
         ) ?: return 120
 
-        val parts = first.childText("Value").orEmpty().trim().split(Regex("\\s+"))
-        val rawBpm = parts.getOrNull(0)?.toDoubleOrNull() ?: return 120
+        val parts = first.childText("Value").orEmpty().trim()
+        return parseTempoValue(parts) ?: 120
+    }
+
+    private fun parseTempoValue(valueText: String): Int? {
+        val parts = valueText.trim().split(Regex("\\s+"))
+        val rawBpm = parts.getOrNull(0)?.toDoubleOrNull() ?: return null
         val unit = parts.getOrNull(1)?.toIntOrNull() ?: 2
         val scale = when (unit) {
             1 -> 0.5
@@ -180,6 +215,62 @@ class GpifReader {
             else -> 1.0
         }
         return (rawBpm * scale).roundToInt().coerceIn(20, 400)
+    }
+
+    private fun parseMasterTrackAutomations(
+        masterTrackEl: XmlElement?,
+        initialTempo: Int,
+    ): Map<Pair<Int, Int>, BeatAutomation> {
+        val automations = masterTrackEl?.child("Automations")?.children("Automation").orEmpty()
+        if (automations.isEmpty()) return emptyMap()
+        val result = LinkedHashMap<Pair<Int, Int>, BeatAutomation>()
+        for (autoEl in automations) {
+            val type = autoEl.childText("Type")?.trim() ?: continue
+            val barIdx = autoEl.childText("Bar")?.toIntOrNull() ?: continue
+            val beatIdx = (autoEl.childText("Position")?.toDoubleOrNull() ?: 0.0).toInt().coerceAtLeast(0)
+            val valueText = autoEl.childText("Value")?.trim().orEmpty()
+            val key = barIdx to beatIdx
+            val existing = result[key]
+            when (type) {
+                "Tempo" -> {
+                    val bpm = parseTempoValue(valueText) ?: continue
+                    if (barIdx == 0 && beatIdx == 0 && bpm == initialTempo) continue
+                    result[key] = (existing ?: BeatAutomation()).copy(tempoBpm = bpm)
+                }
+                "Volume" -> {
+                    val vol = valueText.split(Regex("\\s+")).firstOrNull()?.toDoubleOrNull()?.roundToInt() ?: continue
+                    result[key] = (existing ?: BeatAutomation()).copy(volume = vol)
+                }
+                "Pan" -> {
+                    val pan = valueText.split(Regex("\\s+")).firstOrNull()?.toDoubleOrNull()?.roundToInt() ?: continue
+                    result[key] = (existing ?: BeatAutomation()).copy(balance = pan)
+                }
+            }
+        }
+        return result
+    }
+
+    private fun parseDirections(directionsEl: XmlElement?): Set<BarDirection> {
+        if (directionsEl == null) return emptySet()
+        val result = LinkedHashSet<BarDirection>()
+        for (targetEl in directionsEl.children("Target")) {
+            when (targetEl.text.trim().lowercase()) {
+                "segno" -> result.add(BarDirection.SEGNO)
+                "coda" -> result.add(BarDirection.CODA)
+                "fine" -> result.add(BarDirection.FINE)
+            }
+        }
+        for (jumpEl in directionsEl.children("Jump")) {
+            when (jumpEl.text.trim().lowercase()) {
+                "dacoda", "dadoppiacoda", "tocoda" -> result.add(BarDirection.TO_CODA)
+                "dacapo" -> result.add(BarDirection.DC)
+                "dacapoalfine" -> result.add(BarDirection.DC_AL_FINE)
+                "dalsegno" -> result.add(BarDirection.DS)
+                "dalsegnoalcoda" -> result.add(BarDirection.DS_AL_CODA)
+                "dalsegnoalfine" -> result.add(BarDirection.DS_AL_FINE)
+            }
+        }
+        return result
     }
 
     private fun parseTracksMeta(tracksEl: XmlElement?): List<TrackMeta> {
@@ -252,14 +343,25 @@ class GpifReader {
         beatMap: Map<Int, XmlElement>,
         noteMap: Map<Int, XmlElement>,
         rhythmMap: Map<Int, XmlElement>,
+        propertyAutomationPositions: MutableSet<Pair<Int, Int>>,
     ): Bar {
         if (barEl == null) return Bar(masterBarIndex = mbIdx)
         val voiceIds = parseIntList(barEl.childText("Voices")).filter { it >= 0 }.take(4)
         val voices = voiceIds.map { vId ->
             val vEl = voiceMap[vId]
             val beatIds = parseIntList(vEl?.childText("Beats"))
-            val beats = beatIds.mapNotNull { bId ->
-                beatMap[bId]?.let { parseBeat(it, meta, noteMap, rhythmMap) }
+            val beats = beatIds.mapIndexedNotNull { beatIdx, bId ->
+                beatMap[bId]?.let { bEl ->
+                    parseBeat(
+                        bEl = bEl,
+                        meta = meta,
+                        noteMap = noteMap,
+                        rhythmMap = rhythmMap,
+                        mbIdx = mbIdx,
+                        beatIdx = beatIdx,
+                        propertyAutomationPositions = propertyAutomationPositions,
+                    )
+                }
             }
             Voice(beats = beats)
         }
@@ -271,6 +373,9 @@ class GpifReader {
         meta: TrackMeta,
         noteMap: Map<Int, XmlElement>,
         rhythmMap: Map<Int, XmlElement>,
+        mbIdx: Int,
+        beatIdx: Int,
+        propertyAutomationPositions: MutableSet<Pair<Int, Int>>,
     ): Beat {
         val rhythmId = bEl.child("Rhythm")?.attr("ref")?.toIntOrNull()
         val rhythmEl = rhythmId?.let { rhythmMap[it] }
@@ -306,20 +411,40 @@ class GpifReader {
             pickStrokeText.equals("Up", ignoreCase = true) -> PickStroke.UP
             else -> PickStroke.NONE
         }
+        val tremoloBar = parseTremoloBar(bEl, beatProps)
         val beatEffects = BeatEffects(
+            vibrato = bEl.child("Vibrato") != null,
             fadeIn = bEl.childText("Fadding")?.equals("FadeIn", ignoreCase = true) == true,
             slap = beatProps.containsKey("Slapped"),
             pop = beatProps.containsKey("Popped"),
+            tapping = beatProps.containsKey("Tapped"),
             brushDirection = brushDirection,
             arpeggio = beatProps.containsKey("Arpeggio"),
+            tremoloBar = tremoloBar,
             hasRasgueado = beatProps.containsKey("Rasgueado"),
             pickStroke = pickStroke,
         )
 
+        val beatAutoProp = beatProps["BeatAutomation"]
+        val beatAutomation = if (beatAutoProp != null) {
+            propertyAutomationPositions.add(mbIdx to beatIdx)
+            val tempoBpm = beatAutoProp.childText("Tempo")?.toIntOrNull()
+            val volume = beatAutoProp.childText("Volume")?.toIntOrNull()
+            val balance = beatAutoProp.childText("Balance")?.toIntOrNull()
+            if (tempoBpm != null || volume != null || balance != null) {
+                BeatAutomation(tempoBpm = tempoBpm, volume = volume, balance = balance)
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
+        val beatTremoloPicking = parseTremoloDuration(bEl.childText("Tremolo"))
         val noteIds = parseIntList(bEl.childText("Notes"))
         val stringCount = meta.track.strings.size
         val notes = noteIds.mapNotNull { nId ->
-            noteMap[nId]?.let { parseNote(it, stringCount, dynamic) }
+            noteMap[nId]?.let { parseNote(it, stringCount, dynamic, beatTremoloPicking) }
         }
 
         return Beat(
@@ -333,10 +458,73 @@ class GpifReader {
             dynamic = dynamic,
             notes = notes,
             effects = beatEffects,
+            automation = beatAutomation,
         )
     }
 
-    private fun parseNote(nEl: XmlElement, stringCount: Int, beatDynamic: Int): Note {
+    private fun parseTremoloBar(bEl: XmlElement, beatProps: Map<String, XmlElement>): List<BendPoint> {
+        val whammyPointsText = beatProps["WhammyBarPoints"]?.childText("Points")
+        if (!whammyPointsText.isNullOrBlank()) {
+            val parsed = whammyPointsText.split(';')
+                .mapNotNull { token ->
+                    val parts = token.trim().split(',')
+                    if (parts.size >= 2) {
+                        val pos = parts[0].toIntOrNull() ?: return@mapNotNull null
+                        val value = parts[1].toIntOrNull() ?: return@mapNotNull null
+                        val vib = parts.getOrNull(2)?.toIntOrNull() == 1
+                        BendPoint(position = pos, value = value, vibrato = vib)
+                    } else {
+                        null
+                    }
+                }
+            if (parsed.isNotEmpty()) return parsed
+        }
+
+        val whammyEl = bEl.child("Whammy")
+        if (whammyEl != null) {
+            val originPos = whammyEl.attr("originOffset")?.toDoubleOrNull()?.roundToInt() ?: 0
+            val originVal = whammyEl.attr("originValue")?.toDoubleOrNull()?.roundToInt() ?: 0
+            val midPos1 = whammyEl.attr("middleOffset1")?.toDoubleOrNull()?.roundToInt()
+            val midPos2 = whammyEl.attr("middleOffset2")?.toDoubleOrNull()?.roundToInt()
+            val midVal = whammyEl.attr("middleValue")?.toDoubleOrNull()?.roundToInt()
+            val destPos = whammyEl.attr("destinationOffset")?.toDoubleOrNull()?.roundToInt() ?: 100
+            val destVal = whammyEl.attr("destinationValue")?.toDoubleOrNull()?.roundToInt() ?: 0
+            return buildList {
+                add(BendPoint(originPos, originVal))
+                if (midVal != null && midPos1 != null) add(BendPoint(midPos1, midVal))
+                if (midVal != null && midPos2 != null && midPos2 != midPos1) add(BendPoint(midPos2, midVal))
+                add(BendPoint(destPos, destVal))
+            }
+        }
+
+        if (beatProps.containsKey("WhammyBar") ||
+            beatProps.containsKey("WhammyBarOriginValue") ||
+            beatProps.containsKey("WhammyBarDestinationValue")
+        ) {
+            val originPos = beatProps["WhammyBarOriginOffset"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 0
+            val originVal = beatProps["WhammyBarOriginValue"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 0
+            val midPos1 = beatProps["WhammyBarMiddleOffset1"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
+            val midPos2 = beatProps["WhammyBarMiddleOffset2"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
+            val midVal = beatProps["WhammyBarMiddleValue"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
+            val destPos = beatProps["WhammyBarDestinationOffset"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 100
+            val destVal = beatProps["WhammyBarDestinationValue"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 0
+            return buildList {
+                add(BendPoint(originPos, originVal))
+                if (midVal != null && midPos1 != null) add(BendPoint(midPos1, midVal))
+                if (midVal != null && midPos2 != null && midPos2 != midPos1) add(BendPoint(midPos2, midVal))
+                add(BendPoint(destPos, destVal))
+            }
+        }
+
+        return emptyList()
+    }
+
+    private fun parseNote(
+        nEl: XmlElement,
+        stringCount: Int,
+        beatDynamic: Int,
+        beatTremoloPicking: Duration?,
+    ): Note {
         val props = collectProperties(nEl.child("Properties"))
         val gpifString = props["String"]?.childText("String")?.toIntOrNull() ?: 0
         val stringNumber = if (stringCount > 0) {
@@ -392,6 +580,48 @@ class GpifReader {
         }
 
         val trillFret = props["Trill"]?.childText("Fret")?.toIntOrNull()
+        val tremoloPicking = props["TremoloPicking"]?.childText("NoteValue")
+            ?.let { parseTremoloDuration(it) ?: mapNoteValue(it) }
+            ?: beatTremoloPicking
+
+        val graceEl = props["GraceNote"]
+        val graceNote = if (graceEl != null) {
+            val graceFret = graceEl.childText("Fret")?.toIntOrNull() ?: 0
+            val graceDurText = graceEl.childText("Duration")
+            val graceDuration = if (graceDurText != null) {
+                val gpVal = graceDurText.toIntOrNull()
+                if (gpVal != null) Duration.fromGpValue(gpVal) else mapNoteValue(graceDurText)
+            } else {
+                Duration.SIXTEENTH
+            }
+            GraceNote(
+                fret = graceFret,
+                duration = graceDuration,
+                onBeat = graceEl.childText("OnBeat")?.equals("true", ignoreCase = true) == true,
+                isSlide = graceEl.childText("Slide")?.equals("true", ignoreCase = true) == true,
+                isHopo = graceEl.childText("Hopo")?.equals("true", ignoreCase = true) == true,
+            )
+        } else {
+            null
+        }
+
+        val leftFinger = when (nEl.childText("LeftFingering")?.trim()?.lowercase()) {
+            "open" -> null
+            "t", "thumb" -> LeftHandFinger.THUMB
+            "1", "index" -> LeftHandFinger.INDEX
+            "2", "middle" -> LeftHandFinger.MIDDLE
+            "3", "ring" -> LeftHandFinger.RING
+            "4", "pinky" -> LeftHandFinger.PINKY
+            else -> null
+        }
+        val rightFinger = when (nEl.childText("RightFingering")?.trim()?.lowercase()) {
+            "p", "thumb" -> RightHandFinger.P
+            "i", "index" -> RightHandFinger.I
+            "m", "middle" -> RightHandFinger.M
+            "a", "ring" -> RightHandFinger.A
+            "c", "pinky" -> RightHandFinger.C
+            else -> null
+        }
 
         val effects = NoteEffects(
             bendPoints = bendPoints,
@@ -405,6 +635,10 @@ class GpifReader {
             accent = (accentMask and 0x08) != 0,
             heavyAccent = (accentMask and 0x04) != 0,
             trillFret = trillFret,
+            tremoloPicking = tremoloPicking,
+            graceNote = graceNote,
+            leftFinger = leftFinger,
+            rightFinger = rightFinger,
         )
 
         return Note(
@@ -447,6 +681,17 @@ class GpifReader {
         val parts = parseIntList(text)
         if (parts.size < 3) return 0
         return ((parts[0] and 0xFF) shl 16) or ((parts[1] and 0xFF) shl 8) or (parts[2] and 0xFF)
+    }
+
+    private fun parseTremoloDuration(text: String?): Duration? = when (text?.trim()) {
+        "1/8", "Eighth" -> Duration.EIGHTH
+        "1/16", "16th" -> Duration.SIXTEENTH
+        "1/32", "32nd" -> Duration.THIRTY_SECOND
+        "1/64", "64th" -> Duration.SIXTY_FOURTH
+        "1/4", "Quarter" -> Duration.QUARTER
+        "1/2", "Half" -> Duration.HALF
+        "1/1", "Whole" -> Duration.WHOLE
+        else -> null
     }
 
     private fun mapNoteValue(value: String?): Duration = when (value) {

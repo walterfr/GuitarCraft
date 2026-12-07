@@ -1,6 +1,7 @@
 package com.guitarcraft.io.gp7
 
 import com.guitarcraft.io.ScoreLoader
+import com.guitarcraft.io.gpif.GpifReader
 import com.guitarcraft.model.*
 import java.io.File
 import kotlin.test.Test
@@ -50,6 +51,329 @@ class Gp7WriterTest {
             assertEquals(original.tracks[i], reloaded.tracks[i], "Track $i mismatch")
         }
         assertEquals(original, reloaded)
+    }
+
+    @Test
+    fun roundTripsWave3AndWave4Features() {
+        val guitarStrings = listOf(64, 59, 55, 50, 45, 40)
+        val masterBars = listOf(
+            MasterBar(
+                index = 0,
+                timeSignature = TimeSignature(4, 4),
+                directions = setOf(BarDirection.SEGNO, BarDirection.TO_CODA),
+            ),
+            MasterBar(
+                index = 1,
+                timeSignature = TimeSignature(5, 4),
+                directions = setOf(BarDirection.CODA, BarDirection.FINE),
+            ),
+            MasterBar(
+                index = 2,
+                timeSignature = TimeSignature(7, 4),
+                directions = setOf(BarDirection.DC, BarDirection.DC_AL_FINE),
+            ),
+            MasterBar(
+                index = 3,
+                timeSignature = TimeSignature(4, 4),
+                directions = setOf(BarDirection.DS, BarDirection.DS_AL_CODA, BarDirection.DS_AL_FINE),
+            ),
+        )
+
+        val whammyPoints = listOf(
+            BendPoint(position = 0, value = 0),
+            BendPoint(position = 25, value = -200, vibrato = true),
+            BendPoint(position = 65, value = -100),
+            BendPoint(position = 100, value = 50),
+        )
+
+        val track0Bars = listOf(
+            Bar(
+                masterBarIndex = 0,
+                voices = listOf(
+                    Voice(
+                        beats = listOf(
+                            Beat(
+                                duration = Duration.QUARTER,
+                                tuplet = Tuplet(5, 4),
+                                automation = BeatAutomation(tempoBpm = 128, volume = 105, balance = 70),
+                                effects = BeatEffects(
+                                    tapping = true,
+                                    vibrato = true,
+                                    tremoloBar = whammyPoints,
+                                ),
+                                notes = listOf(
+                                    Note(
+                                        string = 1,
+                                        fret = 12,
+                                        effects = NoteEffects(
+                                            graceNote = GraceNote(
+                                                fret = 10,
+                                                duration = Duration.THIRTY_SECOND,
+                                                onBeat = true,
+                                                isSlide = true,
+                                                isHopo = false,
+                                            ),
+                                            leftFinger = LeftHandFinger.THUMB,
+                                            rightFinger = RightHandFinger.P,
+                                            tremoloPicking = Duration.EIGHTH,
+                                        ),
+                                    ),
+                                    Note(
+                                        string = 2,
+                                        fret = 13,
+                                        effects = NoteEffects(
+                                            graceNote = GraceNote(
+                                                fret = 11,
+                                                duration = Duration.SIXTEENTH,
+                                                onBeat = false,
+                                                isSlide = false,
+                                                isHopo = true,
+                                            ),
+                                            leftFinger = LeftHandFinger.INDEX,
+                                            rightFinger = RightHandFinger.I,
+                                            tremoloPicking = Duration.SIXTEENTH,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                            Beat(
+                                duration = Duration.EIGHTH,
+                                tuplet = Tuplet(7, 4),
+                                notes = listOf(
+                                    Note(
+                                        string = 3,
+                                        fret = 9,
+                                        effects = NoteEffects(
+                                            leftFinger = LeftHandFinger.MIDDLE,
+                                            rightFinger = RightHandFinger.M,
+                                            tremoloPicking = Duration.THIRTY_SECOND,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            Bar(
+                masterBarIndex = 1,
+                voices = listOf(
+                    Voice(
+                        beats = listOf(
+                            Beat(
+                                duration = Duration.QUARTER,
+                                isRest = true,
+                                automation = BeatAutomation(tempoBpm = 160, volume = 85),
+                            ),
+                            Beat(
+                                duration = Duration.QUARTER,
+                                notes = listOf(
+                                    Note(
+                                        string = 4,
+                                        fret = 7,
+                                        effects = NoteEffects(
+                                            leftFinger = LeftHandFinger.RING,
+                                            rightFinger = RightHandFinger.A,
+                                        ),
+                                    ),
+                                    Note(
+                                        string = 5,
+                                        fret = 5,
+                                        effects = NoteEffects(
+                                            leftFinger = LeftHandFinger.PINKY,
+                                            rightFinger = RightHandFinger.C,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            Bar(masterBarIndex = 2, voices = listOf(Voice(beats = listOf(Beat(duration = Duration.WHOLE, isRest = true))))),
+            Bar(masterBarIndex = 3, voices = listOf(Voice(beats = listOf(Beat(duration = Duration.WHOLE, isRest = true))))),
+        )
+
+        val track1Bars = listOf(
+            Bar(
+                masterBarIndex = 0,
+                voices = listOf(
+                    Voice(
+                        beats = listOf(
+                            Beat(duration = Duration.QUARTER, isRest = true),
+                            Beat(
+                                duration = Duration.QUARTER,
+                                notes = listOf(Note(string = 1, fret = 2)),
+                                automation = BeatAutomation(tempoBpm = 144, balance = 32),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            Bar(masterBarIndex = 1, voices = emptyList()),
+            Bar(masterBarIndex = 2, voices = emptyList()),
+            Bar(masterBarIndex = 3, voices = emptyList()),
+        )
+
+        val original = Score(
+            title = "Wave 3 & 4 RoundTrip",
+            tempo = 128,
+            masterBars = masterBars,
+            tracks = listOf(
+                Track(
+                    index = 0,
+                    name = "Lead",
+                    isPercussion = false,
+                    strings = guitarStrings,
+                    channel = 0,
+                    bars = track0Bars,
+                ),
+                Track(
+                    index = 1,
+                    name = "Rhythm",
+                    isPercussion = false,
+                    strings = guitarStrings,
+                    channel = 1,
+                    bars = track1Bars,
+                ),
+            ),
+            midiChannels = listOf(
+                MidiChannel(29, 100, 64, 0, 0, 0, 0),
+                MidiChannel(25, 100, 64, 0, 0, 0, 0),
+            ),
+        )
+
+        val gpBytes = Gp7Writer().write(original)
+        val reloaded = ScoreLoader().read(gpBytes)
+        assertEquals(original, reloaded)
+    }
+
+    @Test
+    fun readsExternalGpifFallbacksForWave3AndWave4() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <GPIF>
+              <GPRevision>10700</GPRevision>
+              <Score><Title>External Fallback</Title></Score>
+              <MasterTrack>
+                <Tracks>0</Tracks>
+                <Automations>
+                  <Automation><Type>Tempo</Type><Bar>0</Bar><Position>0</Position><Value>120 2</Value></Automation>
+                  <Automation><Type>Tempo</Type><Bar>0</Bar><Position>1</Position><Value>150 2</Value></Automation>
+                  <Automation><Type>Volume</Type><Bar>0</Bar><Position>1</Position><Value>80</Value></Automation>
+                  <Automation><Type>Pan</Type><Bar>0</Bar><Position>1</Position><Value>40</Value></Automation>
+                </Automations>
+              </MasterTrack>
+              <Tracks>
+                <Track id="0">
+                  <Name>Guitar</Name>
+                  <GeneralMidi><PrimaryChannel>0</PrimaryChannel><Program>25</Program></GeneralMidi>
+                  <Staves><Staff><Properties>
+                    <Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property>
+                  </Properties></Staff></Staves>
+                </Track>
+              </Tracks>
+              <MasterBars>
+                <MasterBar>
+                  <Time>4/4</Time>
+                  <Directions><Target>Segno</Target><Jump>DaDoppiaCoda</Jump></Directions>
+                  <Bars>0</Bars>
+                </MasterBar>
+                <MasterBar>
+                  <Time>4/4</Time>
+                  <Directions><Jump>ToCoda</Jump></Directions>
+                  <Bars>1</Bars>
+                </MasterBar>
+              </MasterBars>
+              <Bars>
+                <Bar id="0"><Voices>0 -1 -1 -1</Voices></Bar>
+                <Bar id="1"><Voices>1 -1 -1 -1</Voices></Bar>
+              </Bars>
+              <Voices>
+                <Voice id="0"><Beats>0 1</Beats></Voice>
+                <Voice id="1"><Beats>2</Beats></Voice>
+              </Voices>
+              <Beats>
+                <Beat id="0">
+                  <Dynamic>F</Dynamic>
+                  <Vibrato>Slight</Vibrato>
+                  <Tremolo>1/32</Tremolo>
+                  <Whammy originValue="0" middleValue="-150" destinationValue="0" originOffset="0" middleOffset1="40" middleOffset2="60" destinationOffset="100" />
+                  <Properties><Property name="Tapped"><Enable /></Property></Properties>
+                  <Rhythm ref="0" />
+                  <Notes>0 1</Notes>
+                </Beat>
+                <Beat id="1">
+                  <Dynamic>F</Dynamic>
+                  <Properties>
+                    <Property name="WhammyBar"><Enable /></Property>
+                    <Property name="WhammyBarOriginOffset"><Float>0.0</Float></Property>
+                    <Property name="WhammyBarOriginValue"><Float>0.0</Float></Property>
+                    <Property name="WhammyBarDestinationOffset"><Float>100.0</Float></Property>
+                    <Property name="WhammyBarDestinationValue"><Float>-100.0</Float></Property>
+                  </Properties>
+                  <Rhythm ref="0" />
+                  <Notes>2</Notes>
+                </Beat>
+                <Beat id="2"><Dynamic>F</Dynamic><Rhythm ref="0" /><Notes>3</Notes></Beat>
+              </Beats>
+              <Notes>
+                <Note id="0">
+                  <Properties>
+                    <Property name="String"><String>5</String></Property>
+                    <Property name="Fret"><Fret>0</Fret></Property>
+                  </Properties>
+                  <LeftFingering>Open</LeftFingering>
+                  <RightFingering>i</RightFingering>
+                </Note>
+                <Note id="1">
+                  <Properties>
+                    <Property name="String"><String>4</String></Property>
+                    <Property name="Fret"><Fret>5</Fret></Property>
+                  </Properties>
+                  <LeftFingering>Thumb</LeftFingering>
+                </Note>
+                <Note id="2">
+                  <Properties>
+                    <Property name="String"><String>3</String></Property>
+                    <Property name="Fret"><Fret>7</Fret></Property>
+                  </Properties>
+                  <LeftFingering>Pinky</LeftFingering>
+                </Note>
+                <Note id="3">
+                  <Properties>
+                    <Property name="String"><String>2</String></Property>
+                    <Property name="Fret"><Fret>9</Fret></Property>
+                  </Properties>
+                </Note>
+              </Notes>
+              <Rhythms>
+                <Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm>
+              </Rhythms>
+            </GPIF>
+        """.trimIndent().encodeToByteArray()
+
+        val score = GpifReader().read(xml)
+        assertEquals(setOf(BarDirection.SEGNO, BarDirection.TO_CODA), score.masterBars[0].directions)
+        assertEquals(setOf(BarDirection.TO_CODA), score.masterBars[1].directions)
+
+        val b0 = score.tracks[0].bars[0].voices[0].beats[0]
+        assertEquals(null, b0.automation)
+        assertTrue(b0.effects.vibrato)
+        assertTrue(b0.effects.tapping)
+        assertEquals(
+            listOf(BendPoint(0, 0), BendPoint(40, -150), BendPoint(60, -150), BendPoint(100, 0)),
+            b0.effects.tremoloBar,
+        )
+        assertEquals(Duration.THIRTY_SECOND, b0.notes[0].effects.tremoloPicking)
+        assertEquals(null, b0.notes[0].effects.leftFinger)
+        assertEquals(RightHandFinger.I, b0.notes[0].effects.rightFinger)
+        assertEquals(LeftHandFinger.THUMB, b0.notes[1].effects.leftFinger)
+
+        val b1 = score.tracks[0].bars[0].voices[0].beats[1]
+        assertEquals(BeatAutomation(tempoBpm = 150, volume = 80, balance = 40), b1.automation)
+        assertEquals(listOf(BendPoint(0, 0), BendPoint(100, -100)), b1.effects.tremoloBar)
+        assertEquals(LeftHandFinger.PINKY, b1.notes[0].effects.leftFinger)
     }
 
     @Test

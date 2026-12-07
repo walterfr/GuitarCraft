@@ -58,6 +58,7 @@ import com.guitarcraft.layout.PercussionNoteHead
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
 import com.guitarcraft.model.Duration
+import com.guitarcraft.model.GraceNote
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
@@ -238,6 +239,14 @@ fun TabView(
             fontFamily = FontFamily.Monospace,
         )
     }
+    val cueStyle = remember(lightPaperTheme, zoom) {
+        TextStyle(
+            color = palette.mutedText,
+            fontSize = (8f * zoom).sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
     val timeSigStyle = remember(lightPaperTheme, zoom) {
         TextStyle(
             color = palette.text,
@@ -251,6 +260,7 @@ fun TabView(
     val metaCache = remember(textMeasurer, metaStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, metaStyle) }
     val markerCache = remember(textMeasurer, markerStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, markerStyle) }
     val smallCache = remember(textMeasurer, smallStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, smallStyle) }
+    val cueCache = remember(textMeasurer, cueStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, cueStyle) }
     val timeSigCache = remember(textMeasurer, timeSigStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, timeSigStyle) }
 
     val notationStepDp = 3.2f
@@ -797,6 +807,7 @@ fun TabView(
                                         dp = dp,
                                         palette = palette,
                                         smallCache = smallCache,
+                                        cueCache = cueCache,
                                         smuflCache = smuflCache,
                                     )
                                 }
@@ -819,6 +830,7 @@ fun TabView(
                                     noteCache = noteCache,
                                     markerCache = markerCache,
                                     smallCache = smallCache,
+                                    cueCache = cueCache,
                                 )
                             }
                         } finally {
@@ -1062,6 +1074,7 @@ fun TabView(
                                     dp = dp,
                                     palette = palette,
                                     smallCache = smallCache,
+                                    cueCache = cueCache,
                                     smuflCache = smuflCache,
                                 )
                             }
@@ -1085,6 +1098,7 @@ fun TabView(
                                 noteCache = noteCache,
                                 markerCache = markerCache,
                                 smallCache = smallCache,
+                                cueCache = cueCache,
                             )
                         }
                     }
@@ -1804,6 +1818,7 @@ private fun DrawScope.drawStandardNotationBar(
     dp: Float,
     palette: TabPalette,
     smallCache: TextCache,
+    cueCache: TextCache,
     smuflCache: TextCache?,
 ) {
     if (bar.beats.isEmpty()) return
@@ -1933,6 +1948,33 @@ private fun DrawScope.drawStandardNotationBar(
             if (beat.isDotted) {
                 val dotY = if (step % 2 == 0) ny - notationStep * 0.7f else ny
                 drawCircle(headColor, 1.5f * dp, Offset(nx + effectiveHeadRx + 3.5f * dp, dotY))
+            }
+
+            val grace = nl.note.effects.graceNote
+            if (grace != null) {
+                drawStandardGraceNote(
+                    grace = grace,
+                    mainNote = nl.note,
+                    mainX = nx,
+                    mainY = ny,
+                    mainStep = step,
+                    hasAccidental = nl.stavePitch.accidental != 0,
+                    notationMid = notationMid,
+                    notationStep = notationStep,
+                    headRx = effectiveHeadRx,
+                    headRy = headRy,
+                    color = headColor,
+                    dp = dp,
+                    palette = palette,
+                )
+            }
+
+            val fingerLabel = formatFingeringLabel(nl.note)
+            if (fingerLabel != null) {
+                val fRes = cueCache.measure(fingerLabel)
+                val fx = nx + effectiveHeadRx + (if (beat.isDotted) 6.5f else 2f) * dp
+                val fy = ny - fRes.size.height * 0.55f
+                drawText(fRes, topLeft = Offset(fx, fy), color = palette.articulation)
             }
         }
 
@@ -2237,6 +2279,7 @@ private fun DrawScope.drawTabBar(
     noteCache: TextCache,
     markerCache: TextCache,
     smallCache: TextCache,
+    cueCache: TextCache,
 ): Float {
     val barOriginX = leftMargin + bar.x * dp
     val beamedIndices = HashSet<Int>()
@@ -2357,6 +2400,38 @@ private fun DrawScope.drawTabBar(
                 topLeft = Offset(noteCenterX - w / 2f, ny - h / 2f),
                 color = textColor,
             )
+
+            val grace = note.effects.graceNote
+            if (grace != null) {
+                drawTabGraceNote(
+                    grace = grace,
+                    noteCenterX = noteCenterX,
+                    mainHalfW = w / 2f,
+                    mainHalfH = h / 2f,
+                    ny = ny,
+                    dp = dp,
+                    palette = palette,
+                    cueCache = cueCache,
+                )
+            }
+
+            val fingerLabel = formatFingeringLabel(note)
+            if (fingerLabel != null) {
+                val fRes = cueCache.measure(fingerLabel)
+                val hasRightDecoration = note.effects.bendPoints.isNotEmpty() || note.effects.slideTypes.isNotEmpty()
+                val fx = noteCenterX + w / 2f + 1.5f * dp
+                val fy = if (hasRightDecoration) {
+                    ny - h * 0.55f - fRes.size.height * 0.45f
+                } else {
+                    ny - fRes.size.height * 0.55f
+                }
+                drawRect(
+                    color = palette.bg,
+                    topLeft = Offset(fx - 1f * dp, fy),
+                    size = Size(fRes.size.width + 2f * dp, fRes.size.height.toFloat()),
+                )
+                drawText(fRes, topLeft = Offset(fx, fy), color = palette.articulation)
+            }
 
             // Bend arrow + value label
             if (note.effects.bendPoints.isNotEmpty()) {
@@ -2774,6 +2849,126 @@ private fun formatTabNoteLabel(note: Note): String = when {
     note.isGhost -> "(${note.fret})"
     note.effects.harmonic != null -> "<${note.fret}>"
     else -> note.fret.toString()
+}
+
+private fun formatFingeringLabel(note: Note): String? {
+    val left = note.effects.leftFinger?.symbol
+    val right = note.effects.rightFinger?.symbol
+    return when {
+        left != null && right != null -> "$left/$right"
+        left != null -> left
+        right != null -> right
+        else -> null
+    }
+}
+
+private fun DrawScope.drawStandardGraceNote(
+    grace: GraceNote,
+    mainNote: Note,
+    mainX: Float,
+    mainY: Float,
+    mainStep: Int,
+    hasAccidental: Boolean,
+    notationMid: Float,
+    notationStep: Float,
+    headRx: Float,
+    headRy: Float,
+    color: Color,
+    dp: Float,
+    palette: TabPalette,
+) {
+    val fretDelta = grace.fret - mainNote.fret
+    val stepDelta = when {
+        fretDelta == 0 -> 0
+        fretDelta > 0 -> max(1, (fretDelta + 1) / 2).coerceAtMost(4)
+        else -> min(-1, (fretDelta - 1) / 2).coerceAtLeast(-4)
+    }
+    val graceStep = (mainStep + stepDelta).coerceIn(-22, 22)
+    val graceY = notationMid - graceStep * notationStep
+    val graceRx = max(2.2f * dp, headRx * 0.62f)
+    val graceRy = max(1.6f * dp, headRy * 0.62f)
+    val graceX = mainX - headRx - (if (hasAccidental) 14f else 8f) * dp
+
+    rotate(degrees = -18f, pivot = Offset(graceX, graceY)) {
+        drawOval(
+            color = color,
+            topLeft = Offset(graceX - graceRx, graceY - graceRy),
+            size = Size(graceRx * 2f, graceRy * 2f),
+            style = Fill,
+        )
+    }
+
+    val stemX = graceX + graceRx - 0.5f * dp
+    val tipY = graceY - 11.5f * dp
+    drawLine(palette.stem, Offset(stemX, graceY), Offset(stemX, tipY), 1.0f * dp)
+    val flagPath = Path().apply {
+        moveTo(stemX, tipY)
+        quadraticTo(stemX + 4.5f * dp, tipY + 2.5f * dp, stemX + 3.2f * dp, tipY + 6.5f * dp)
+    }
+    drawPath(flagPath, color = palette.stem, style = Stroke(width = 1.0f * dp, cap = StrokeCap.Round))
+    drawLine(
+        color = palette.stem,
+        start = Offset(stemX - 3.2f * dp, graceY - 4.5f * dp),
+        end = Offset(stemX + 3.2f * dp, graceY - 9.5f * dp),
+        strokeWidth = 1.0f * dp,
+    )
+
+    if (grace.isSlide) {
+        drawLine(
+            color = palette.articulation,
+            start = Offset(graceX + graceRx + 1f * dp, graceY),
+            end = Offset(mainX - headRx - 1f * dp, mainY),
+            strokeWidth = 1.0f * dp,
+        )
+    } else if (grace.isHopo) {
+        val slurY = max(graceY, mainY) + graceRy + 2f * dp
+        val slur = Path().apply {
+            moveTo(graceX, graceY + graceRy + 1.5f * dp)
+            quadraticTo((graceX + mainX) / 2f, slurY + 4f * dp, mainX - headRx * 0.4f, mainY + headRy + 1.5f * dp)
+        }
+        drawPath(slur, color = palette.accent, style = Stroke(width = 0.9f * dp))
+    }
+}
+
+private fun DrawScope.drawTabGraceNote(
+    grace: GraceNote,
+    noteCenterX: Float,
+    mainHalfW: Float,
+    mainHalfH: Float,
+    ny: Float,
+    dp: Float,
+    palette: TabPalette,
+    cueCache: TextCache,
+) {
+    val gRes = cueCache.measure(grace.fret.toString())
+    val gw = gRes.size.width.toFloat()
+    val gh = gRes.size.height.toFloat()
+    val gx = noteCenterX - mainHalfW - gw - 4.5f * dp
+    val gy = ny - gh * 0.65f - 1.5f * dp
+
+    drawRect(
+        color = palette.bg,
+        topLeft = Offset(gx - 1f * dp, gy),
+        size = Size(gw + 2f * dp, gh),
+    )
+    drawText(gRes, topLeft = Offset(gx, gy), color = palette.accent)
+
+    val gCenterX = gx + gw / 2f
+    val mainLeftX = noteCenterX - mainHalfW
+    if (grace.isHopo) {
+        val arc = Path().apply {
+            moveTo(gCenterX, gy - 0.5f * dp)
+            quadraticTo((gCenterX + mainLeftX) / 2f, gy - 4.5f * dp, mainLeftX, ny - mainHalfH * 0.7f)
+        }
+        drawPath(arc, color = palette.accent, style = Stroke(width = 1.0f * dp))
+    } else if (grace.isSlide) {
+        drawLine(
+            color = palette.articulation,
+            start = Offset(gx + gw + 0.5f * dp, gy + gh * 0.7f),
+            end = Offset(mainLeftX - 0.5f * dp, ny + 1f * dp),
+            strokeWidth = 1.0f * dp,
+        )
+    }
 }
 
 private fun formatBendValue(value: Int): String = when (value) {

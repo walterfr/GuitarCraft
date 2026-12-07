@@ -8,6 +8,7 @@ import com.guitarcraft.model.BeatAutomation
 import com.guitarcraft.model.BeatEffects
 import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.Duration
+import com.guitarcraft.model.GraceNote
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.MidiChannel
 import com.guitarcraft.model.Note
@@ -465,5 +466,229 @@ class ScoreSequencerTest {
         val beat1Bends = seq.events.filterIsInstance<MidiEvent.PitchBend>().filter { it.beatIndex == 1 }
         assertTrue(beat1Bends.any { it.value > 8192 }, "Note bendPoints should override tremoloBar")
         assertTrue(beat1Bends.none { it.value < 8192 }, "tremoloBar should not emit when note has bendPoints")
+    }
+
+    @Test
+    fun customTupletsComputeExactBeatTicksAndSequence() {
+        assertEquals(768L, sequencer.computeBeatTicks(Beat(duration = Duration.QUARTER, tuplet = Tuplet(5, 4))))
+        assertEquals(548L, sequencer.computeBeatTicks(Beat(duration = Duration.QUARTER, tuplet = Tuplet(7, 4))))
+        assertEquals(384L, sequencer.computeBeatTicks(Beat(duration = Duration.EIGHTH, tuplet = Tuplet(5, 4))))
+
+        val track = Track(
+            index = 0,
+            name = "Guitar",
+            isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            bars = listOf(
+                Bar(
+                    masterBarIndex = 0,
+                    voices = listOf(
+                        Voice(
+                            beats = List(5) { idx ->
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    tuplet = Tuplet(5, 4),
+                                    notes = listOf(Note(string = 1, fret = idx)),
+                                )
+                            },
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val seq = sequencer.sequence(
+            Score(
+                tempo = 120,
+                masterBars = listOf(MasterBar(index = 0, timeSignature = TimeSignature(4, 4))),
+                tracks = listOf(track),
+            ),
+        )
+        val markerTicks = seq.events.filterIsInstance<MidiEvent.BeatMarker>().map { it.tick }
+        assertEquals(listOf(0L, 768L, 1536L, 2304L, 3072L), markerTicks)
+        assertEquals(3840L, seq.totalTicks)
+    }
+
+    @Test
+    fun graceNotesEmitPreBeatAndOnBeatEventsAndSkipPercussionAndDeadNotes() {
+        val guitar = Track(
+            index = 0,
+            name = "Guitar",
+            isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            capo = 2,
+            bars = listOf(
+                Bar(
+                    masterBarIndex = 0,
+                    voices = listOf(
+                        Voice(
+                            beats = listOf(
+                                // Beat 0 at tick 0 with onBeat=false -> falls back to on-beat because beatStartTick == 0L
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    notes = listOf(
+                                        Note(
+                                            string = 1,
+                                            fret = 5,
+                                            effects = NoteEffects(
+                                                graceNote = GraceNote(fret = 3, onBeat = false),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                                // Beat 1 at tick 960 with pre-beat grace note (onBeat=false)
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    notes = listOf(
+                                        Note(
+                                            string = 2,
+                                            fret = 7,
+                                            effects = NoteEffects(
+                                                graceNote = GraceNote(fret = 5, onBeat = false),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                                // Beat 2 at tick 1920 with on-beat grace note (onBeat=true)
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    notes = listOf(
+                                        Note(
+                                            string = 3,
+                                            fret = 9,
+                                            effects = NoteEffects(
+                                                graceNote = GraceNote(fret = 7, onBeat = true),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                                // Beat 3 at tick 2880 dead note -> grace skipped
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    notes = listOf(
+                                        Note(
+                                            string = 4,
+                                            fret = 5,
+                                            isDead = true,
+                                            effects = NoteEffects(
+                                                graceNote = GraceNote(fret = 3, onBeat = false),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val drums = Track(
+            index = 1,
+            name = "Drums",
+            isPercussion = true,
+            strings = emptyList(),
+            channel = 10,
+            bars = listOf(
+                Bar(
+                    masterBarIndex = 0,
+                    voices = listOf(
+                        Voice(
+                            beats = listOf(
+                                Beat(
+                                    duration = Duration.QUARTER,
+                                    notes = listOf(
+                                        Note(
+                                            string = 1,
+                                            fret = 36,
+                                            effects = NoteEffects(graceNote = GraceNote(fret = 38, onBeat = true)),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val seq = sequencer.sequence(
+            Score(
+                tempo = 120,
+                masterBars = listOf(MasterBar(index = 0)),
+                tracks = listOf(guitar, drums),
+            ),
+        )
+
+        val gtrNoteEvents = seq.events.filter {
+            (it is MidiEvent.NoteOn && it.trackIndex == 0) ||
+                (it is MidiEvent.NoteOff && it.trackIndex == 0)
+        }
+
+        // Beat 0 (string 1 = 64, capo = 2): grace fret 3 -> pitch 69 at tick 0..120, main fret 5 -> pitch 71 at tick 120..960
+        val beat0Events = gtrNoteEvents.filter { it.beatIndex == 0 }
+        assertEquals(
+            listOf(
+                "On:69@0",
+                "Off:69@120",
+                "On:71@120",
+                "Off:71@960",
+            ),
+            beat0Events.map {
+                when (it) {
+                    is MidiEvent.NoteOn -> "On:${it.pitch}@${it.tick}"
+                    is MidiEvent.NoteOff -> "Off:${it.pitch}@${it.tick}"
+                    else -> ""
+                }
+            },
+        )
+
+        // Beat 1 (string 2 = 59, capo = 2): pre-beat grace fret 5 -> pitch 66 at 840..960, main fret 7 -> pitch 68 at 960..1920
+        val beat1Events = gtrNoteEvents.filter { it.beatIndex == 1 }
+        assertEquals(
+            listOf(
+                "On:66@840",
+                "Off:66@960",
+                "On:68@960",
+                "Off:68@1920",
+            ),
+            beat1Events.map {
+                when (it) {
+                    is MidiEvent.NoteOn -> "On:${it.pitch}@${it.tick}"
+                    is MidiEvent.NoteOff -> "Off:${it.pitch}@${it.tick}"
+                    else -> ""
+                }
+            },
+        )
+
+        // Beat 2 (string 3 = 55, capo = 2): on-beat grace fret 7 -> pitch 64 at 1920..2040, main fret 9 -> pitch 66 at 2040..2880
+        val beat2Events = gtrNoteEvents.filter { it.beatIndex == 2 }
+        assertEquals(
+            listOf(
+                "On:64@1920",
+                "Off:64@2040",
+                "On:66@2040",
+                "Off:66@2880",
+            ),
+            beat2Events.map {
+                when (it) {
+                    is MidiEvent.NoteOn -> "On:${it.pitch}@${it.tick}"
+                    is MidiEvent.NoteOff -> "Off:${it.pitch}@${it.tick}"
+                    else -> ""
+                }
+            },
+        )
+
+        // Beat 3 (dead note): only 1 NoteOn and 1 NoteOff (grace skipped)
+        val beat3Ons = gtrNoteEvents.filterIsInstance<MidiEvent.NoteOn>().filter { it.beatIndex == 3 }
+        assertEquals(1, beat3Ons.size)
+
+        // Drums (percussion): only 1 NoteOn (grace skipped)
+        val drumOns = seq.events.filterIsInstance<MidiEvent.NoteOn>().filter { it.trackIndex == 1 }
+        assertEquals(1, drumOns.size)
+        assertEquals(36, drumOns[0].pitch)
+
+        // Balanced NoteOn / NoteOff across entire sequence
+        val onCounts = seq.events.filterIsInstance<MidiEvent.NoteOn>().groupingBy { it.channel to it.pitch }.eachCount()
+        val offCounts = seq.events.filterIsInstance<MidiEvent.NoteOff>().groupingBy { it.channel to it.pitch }.eachCount()
+        assertEquals(onCounts, offCounts)
     }
 }

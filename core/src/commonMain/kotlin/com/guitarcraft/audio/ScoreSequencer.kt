@@ -341,9 +341,64 @@ class ScoreSequencer {
         }
 
         val velocity = computeVelocity(beat, note)
+        val grace = note.effects.graceNote
+        var mainNoteOnTick = beatStartTick
+        if (grace != null && !track.isPercussion && !note.isDead && note.string in 1..track.strings.size) {
+            val graceTicks = minOf(durationTicks / 4L, 120L).coerceAtLeast(30L)
+            val baseStringMidi = track.strings[note.string - 1]
+            val gracePitch = (baseStringMidi + track.capo + grace.fret).coerceIn(0, 127)
+            if (grace.onBeat || beatStartTick == 0L) {
+                events.add(
+                    MidiEvent.NoteOn(
+                        tick = beatStartTick,
+                        barIndex = barIndex,
+                        beatIndex = beatIndex,
+                        channel = channel,
+                        pitch = gracePitch,
+                        velocity = velocity,
+                        trackIndex = track.index,
+                    ),
+                )
+                events.add(
+                    MidiEvent.NoteOff(
+                        tick = beatStartTick + graceTicks,
+                        barIndex = barIndex,
+                        beatIndex = beatIndex,
+                        channel = channel,
+                        pitch = gracePitch,
+                        trackIndex = track.index,
+                    ),
+                )
+                mainNoteOnTick = beatStartTick + minOf(graceTicks, (noteEndTick - beatStartTick - 1L).coerceAtLeast(0L))
+            } else {
+                val graceStartTick = (beatStartTick - graceTicks).coerceAtLeast(0L)
+                events.add(
+                    MidiEvent.NoteOn(
+                        tick = graceStartTick,
+                        barIndex = barIndex,
+                        beatIndex = beatIndex,
+                        channel = channel,
+                        pitch = gracePitch,
+                        velocity = velocity,
+                        trackIndex = track.index,
+                    ),
+                )
+                events.add(
+                    MidiEvent.NoteOff(
+                        tick = beatStartTick,
+                        barIndex = barIndex,
+                        beatIndex = beatIndex,
+                        channel = channel,
+                        pitch = gracePitch,
+                        trackIndex = track.index,
+                    ),
+                )
+            }
+        }
+
         events.add(
             MidiEvent.NoteOn(
-                tick = beatStartTick,
+                tick = mainNoteOnTick,
                 barIndex = barIndex,
                 beatIndex = beatIndex,
                 channel = channel,
@@ -357,8 +412,8 @@ class ScoreSequencer {
         if (hasBend) {
             emitBendRamp(
                 points = note.effects.bendPoints,
-                startTick = beatStartTick,
-                gateTicks = gateTicks,
+                startTick = mainNoteOnTick,
+                gateTicks = (noteEndTick - mainNoteOnTick).coerceAtLeast(1L),
                 barIndex = barIndex,
                 beatIndex = beatIndex,
                 channel = channel,

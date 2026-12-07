@@ -77,7 +77,9 @@ import com.guitarcraft.edit.FretInputBuffer
 import com.guitarcraft.edit.ScoreCursor
 import com.guitarcraft.edit.ScoreEditor
 import com.guitarcraft.edit.ScoreTools
+import com.guitarcraft.export.ScoreAsciiWriter
 import com.guitarcraft.export.ScorePdfWriter
+import com.guitarcraft.export.ScorePngExporter
 import com.guitarcraft.export.ScoreSvgWriter
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.gp7.Gp7Writer
@@ -91,6 +93,7 @@ import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
+import com.guitarcraft.model.Tuplet
 import com.guitarcraft.tools.ToolsPanel
 import com.guitarcraft.ui.BackingWaveformBar
 import com.guitarcraft.ui.BarCheckDialog
@@ -103,9 +106,11 @@ import com.guitarcraft.ui.DrumKitPanel
 import com.guitarcraft.ui.EditingPalettePanel
 import com.guitarcraft.ui.FretboardPanel
 import com.guitarcraft.ui.GlobalViewPanel
+import com.guitarcraft.ui.GraceNoteDialog
 import com.guitarcraft.ui.InspectorPanel
 import com.guitarcraft.ui.PianoKeyboardPanel
 import com.guitarcraft.ui.ScaleFinderDialog
+import com.guitarcraft.ui.SectionNavigatorDialog
 import com.guitarcraft.ui.SoundFontGuideDialog
 import com.guitarcraft.ui.StudioIcons
 import com.guitarcraft.ui.WhammyBarEditorDialog
@@ -170,6 +175,8 @@ fun GuitarCraftApp(
     var showBendCurveDialog by remember { mutableStateOf(false) }
     var showWhammyDialog by remember { mutableStateOf(false) }
     var showAutomationDialog by remember { mutableStateOf(false) }
+    var showGraceDialog by remember { mutableStateOf(false) }
+    var showSectionNavDialog by remember { mutableStateOf(false) }
     var showSoundFontDialog by remember { mutableStateOf(false) }
     var showCommandPalette by remember { mutableStateOf(false) }
     var showBarCheckDialog by remember { mutableStateOf(false) }
@@ -416,6 +423,50 @@ fun GuitarCraftApp(
             }
     }
 
+    fun exportAsciiFile() {
+        val s = score ?: return
+        runCatching { ScoreAsciiWriter().write(s, trackIndex = selectedTrackIndex) }
+            .onSuccess { bytes ->
+                val baseName = (loadedName.substringBeforeLast('.').ifBlank { "guitarcraft" }) + ".txt"
+                onRequestSaveFile(baseName, bytes) { savedName ->
+                    statusMessage = "Tab ASCII exportada: $savedName"
+                }
+            }
+            .onFailure { err ->
+                statusMessage = "Erro ASCII: ${err.message}"
+            }
+    }
+
+    fun exportPngFile() {
+        val s = score ?: return
+        runCatching {
+            ScorePngExporter.exportPng(s, trackIndex = selectedTrackIndex, includeStandardNotation = showStandardNotation)
+        }
+            .onSuccess { bytes ->
+                val baseName = (loadedName.substringBeforeLast('.').ifBlank { "guitarcraft" }) + ".png"
+                onRequestSaveFile(baseName, bytes) { savedName ->
+                    statusMessage = "PNG exportado: $savedName"
+                }
+            }
+            .onFailure { err ->
+                statusMessage = "Erro PNG: ${err.message}"
+            }
+    }
+
+    fun jumpToBarAndSeek(barIdx: Int) {
+        val s = score ?: return
+        val clamped = barIdx.coerceIn(0, max(0, s.masterBars.lastIndex))
+        editor.clearSelection()
+        editor.setCursor(clamped, 0, editorCursor.string)
+        editorCursor = editor.cursor
+        editorSelection = null
+        ensureSequenceLoaded(s)
+        player.seekTo(clamped, 0)
+        activeBarIndex = clamped
+        activeBeatIndex = 0
+        currentPlayTick = player.currentTick()
+    }
+
     fun loadSoundFontPath(path: String) {
         player.loadSoundFont(path)
             .onSuccess { name ->
@@ -557,6 +608,18 @@ fun GuitarCraftApp(
                             if (isPlaying) stopPlayback()
                             editor.deleteSelection()
                             syncFromEditor(true)
+                            true
+                        }
+                        event.isCtrlPressed && event.key == Key.G -> {
+                            showGraceDialog = !showGraceDialog
+                            true
+                        }
+                        event.isAltPressed && event.key == Key.DirectionLeft -> {
+                            if (editor.jumpToPrevSection()) jumpToBarAndSeek(editor.cursor.barIndex)
+                            true
+                        }
+                        event.isAltPressed && event.key == Key.DirectionRight -> {
+                            if (editor.jumpToNextSection()) jumpToBarAndSeek(editor.cursor.barIndex)
                             true
                         }
                         event.key == Key.Spacebar -> {
@@ -712,6 +775,8 @@ fun GuitarCraftApp(
                     onExportPdf = { exportPdfFile() },
                     onExportSvg = { exportSvgFile() },
                     onExportWav = { exportWavFile() },
+                    onExportPng = { exportPngFile() },
+                    onExportAscii = { exportAsciiFile() },
                     onPrint = {
                         score?.let { s ->
                             onRequestPrint?.invoke(s, selectedTrackIndex, showStandardNotation) { msg ->
@@ -863,6 +928,19 @@ fun GuitarCraftApp(
                         if (isPlaying) stopPlayback()
                         editor.toggleTriplet()
                         syncFromEditor(true)
+                    },
+                    onSetTuplet = { tuplet ->
+                        if (isPlaying) stopPlayback()
+                        editor.setTuplet(tuplet)
+                        syncFromEditor(true)
+                    },
+                    onOpenGraceDialog = { showGraceDialog = true },
+                    onOpenSectionNavigator = { showSectionNavDialog = true },
+                    onPrevSection = {
+                        if (editor.jumpToPrevSection()) jumpToBarAndSeek(editor.cursor.barIndex)
+                    },
+                    onNextSection = {
+                        if (editor.jumpToNextSection()) jumpToBarAndSeek(editor.cursor.barIndex)
                     },
                     onToggleTie = { if (isPlaying) stopPlayback(); editor.toggleTie(); syncFromEditor(true) },
                     onToggleDead = { if (isPlaying) stopPlayback(); editor.toggleDead(); syncFromEditor(true) },
@@ -1146,6 +1224,7 @@ fun GuitarCraftApp(
                                                     }
                                                 },
                                                 onClose = { showPalette = false },
+                                                onOpenGraceDialog = { showGraceDialog = true },
                                                 modifier = Modifier.width(220.dp).fillMaxHeight(),
                                             )
                                         }
@@ -1454,6 +1533,7 @@ fun GuitarCraftApp(
                                                     }
                                                 },
                                                 onClose = { showPalette = false },
+                                                onOpenGraceDialog = { showGraceDialog = true },
                                                 modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
                                             )
                                         }
@@ -1569,6 +1649,46 @@ fun GuitarCraftApp(
                 )
             }
 
+            if (showGraceDialog && score != null) {
+                val curScore = score!!
+                val activeTrk = curScore.tracks.getOrNull(editorCursor.trackIndex)
+                val curNote = currentNoteAt(curScore, editorCursor)
+                GraceNoteDialog(
+                    initial = curNote?.effects?.graceNote,
+                    maxFret = activeTrk?.fretCount ?: 24,
+                    defaultFret = curNote?.fret ?: 0,
+                    onApply = { grace ->
+                        if (isPlaying) stopPlayback()
+                        editor.setNoteGrace(grace)
+                        syncFromEditor(true)
+                        showGraceDialog = false
+                    },
+                    onDismiss = { showGraceDialog = false },
+                )
+            }
+
+            if (showSectionNavDialog && score != null) {
+                val curScore = score!!
+                SectionNavigatorDialog(
+                    score = curScore,
+                    currentBarIndex = editorCursor.barIndex,
+                    onJumpToSection = { targetBar ->
+                        jumpToBarAndSeek(targetBar)
+                        showSectionNavDialog = false
+                    },
+                    onSaveSectionAtCurrentBar = { title ->
+                        if (isPlaying) stopPlayback()
+                        editor.updateMasterBar(
+                            barIndex = editorCursor.barIndex,
+                            markerTitle = title,
+                            clearMarker = title.isNullOrBlank(),
+                        )
+                        syncFromEditor(true)
+                    },
+                    onDismiss = { showSectionNavDialog = false },
+                )
+            }
+
             if (showSoundFontDialog) {
                 SoundFontGuideDialog(
                     loadedSoundFontName = soundFontLabel,
@@ -1601,6 +1721,8 @@ fun GuitarCraftApp(
                     CommandAction("export.xml", "Exportar", "Exportar MusicXML (.musicxml)...", enabled = hasScoreLoaded) { exportMusicXmlFile() },
                     CommandAction("export.pdf", "Exportar", "Exportar Partitura PDF (.pdf)...", enabled = hasScoreLoaded) { exportPdfFile() },
                     CommandAction("export.svg", "Exportar", "Exportar Partitura SVG (.svg)...", enabled = hasScoreLoaded) { exportSvgFile() },
+                    CommandAction("export.png", "Exportar", "Exportar Partitura PNG (.png)...", enabled = hasScoreLoaded) { exportPngFile() },
+                    CommandAction("export.txt", "Exportar", "Exportar Tablatura ASCII (.txt)...", enabled = hasScoreLoaded) { exportAsciiFile() },
                     CommandAction("export.wav", "Exportar", "Exportar Áudio WAV (.wav)...", enabled = hasScoreLoaded) { exportWavFile() },
                     CommandAction("file.print", "Arquivo", "Imprimir Partitura...", "Ctrl+P", enabled = hasScoreLoaded && onRequestPrint != null) {
                         score?.let { s ->
@@ -1635,6 +1757,14 @@ fun GuitarCraftApp(
                     CommandAction("fx.bend", "Efeitos", "Editor de Curva de Bend...", enabled = hasScoreLoaded) { showBendCurveDialog = true },
                     CommandAction("fx.whammy", "Efeitos", "Editor de Alavanca (Whammy Bar)...", enabled = hasScoreLoaded) { showWhammyDialog = true },
                     CommandAction("bar.automation", "Compasso", "Automação de Tempo / Volume / Pan...", enabled = hasScoreLoaded) { showAutomationDialog = true },
+                    CommandAction("bar.sections", "Compasso", "Navegador de Seções...", enabled = hasScoreLoaded) { showSectionNavDialog = true },
+                    CommandAction("bar.prevsec", "Compasso", "Seção Anterior", "Alt+Left", enabled = hasScoreLoaded) {
+                        if (editor.jumpToPrevSection()) jumpToBarAndSeek(editor.cursor.barIndex)
+                    },
+                    CommandAction("bar.nextsec", "Compasso", "Próxima Seção", "Alt+Right", enabled = hasScoreLoaded) {
+                        if (editor.jumpToNextSection()) jumpToBarAndSeek(editor.cursor.barIndex)
+                    },
+                    CommandAction("note.grace", "Nota", "Grace Note / Apogiatura...", "Ctrl+G", enabled = hasScoreLoaded) { showGraceDialog = true },
                     CommandAction("edit.cutsel", "Editar", "Recortar Seleção de Beats", "Ctrl+X", enabled = editorSelection != null) {
                         if (isPlaying) stopPlayback()
                         copiedSelectionBeats = editor.cutSelection()
@@ -1891,6 +2021,8 @@ private fun TopMenuBar(
     onExportPdf: () -> Unit,
     onExportSvg: () -> Unit,
     onExportWav: () -> Unit,
+    onExportPng: () -> Unit,
+    onExportAscii: () -> Unit,
     onPrint: () -> Unit,
     onOpenSoundFontGuide: () -> Unit,
     onPickBackingTrack: () -> Unit,
@@ -1918,6 +2050,11 @@ private fun TopMenuBar(
     onToggleRest: () -> Unit,
     onToggleDot: () -> Unit,
     onToggleTriplet: () -> Unit,
+    onSetTuplet: (Tuplet?) -> Unit,
+    onOpenGraceDialog: () -> Unit,
+    onOpenSectionNavigator: () -> Unit,
+    onPrevSection: () -> Unit,
+    onNextSection: () -> Unit,
     onToggleTie: () -> Unit,
     onToggleDead: () -> Unit,
     onToggleGhost: () -> Unit,
@@ -1988,6 +2125,8 @@ private fun TopMenuBar(
             MenuItem("Exportar MusicXML (.musicxml)...", enabled = hasScore) { onOpenMenu(null); onExportMusicXml() }
             MenuItem("Exportar PDF (.pdf)...", enabled = hasScore) { onOpenMenu(null); onExportPdf() }
             MenuItem("Exportar SVG (.svg)...", enabled = hasScore) { onOpenMenu(null); onExportSvg() }
+            MenuItem("Exportar Imagem PNG (.png)...", enabled = hasScore) { onOpenMenu(null); onExportPng() }
+            MenuItem("Exportar Tab ASCII (.txt)...", enabled = hasScore) { onOpenMenu(null); onExportAscii() }
             MenuItem("Exportar Áudio WAV (.wav)...", enabled = hasScore) { onOpenMenu(null); onExportWav() }
             if (hasPrintHandler) {
                 HorizontalDivider()
@@ -2029,6 +2168,9 @@ private fun TopMenuBar(
             MenuItem("Remover Compasso", enabled = hasScore) { onOpenMenu(null); onDeleteBar() }
             HorizontalDivider()
             MenuItem("Automação Tempo / Vol / Pan...", enabled = hasScore) { onOpenMenu(null); onOpenAutomationDialog() }
+            MenuItem("Navegador de Seções...", enabled = hasScore) { onOpenMenu(null); onOpenSectionNavigator() }
+            MenuItem("Seção Anterior (Alt+←)", enabled = hasScore) { onOpenMenu(null); onPrevSection() }
+            MenuItem("Próxima Seção (Alt+→)", enabled = hasScore) { onOpenMenu(null); onNextSection() }
             HorizontalDivider()
             BarDirection.entries.forEach { dir ->
                 val checked = dir in currentDirections
@@ -2049,6 +2191,13 @@ private fun TopMenuBar(
             HorizontalDivider()
             MenuItem("Ponto", enabled = hasScore) { onOpenMenu(null); onToggleDot() }
             MenuItem("Tercina", enabled = hasScore) { onOpenMenu(null); onToggleTriplet() }
+            MenuItem("Quiáltera 3:2", enabled = hasScore) { onOpenMenu(null); onSetTuplet(Tuplet(3, 2)) }
+            MenuItem("Quiáltera 5:4", enabled = hasScore) { onOpenMenu(null); onSetTuplet(Tuplet(5, 4)) }
+            MenuItem("Quiáltera 6:4", enabled = hasScore) { onOpenMenu(null); onSetTuplet(Tuplet(6, 4)) }
+            MenuItem("Quiáltera 7:4", enabled = hasScore) { onOpenMenu(null); onSetTuplet(Tuplet(7, 4)) }
+            MenuItem("Quiáltera 9:8", enabled = hasScore) { onOpenMenu(null); onSetTuplet(Tuplet(9, 8)) }
+            MenuItem("Remover Quiáltera", enabled = hasScore) { onOpenMenu(null); onSetTuplet(null) }
+            MenuItem("Grace Note (Ctrl+G)...", enabled = hasScore) { onOpenMenu(null); onOpenGraceDialog() }
             MenuItem("Pausa", enabled = hasScore) { onOpenMenu(null); onToggleRest() }
             HorizontalDivider()
             MenuItem("Corda Acima (mesma altura · Alt+↑)", enabled = hasScore) { onOpenMenu(null); onShiftString(-1) }

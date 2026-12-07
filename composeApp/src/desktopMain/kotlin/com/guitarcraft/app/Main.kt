@@ -107,6 +107,8 @@ fun main(args: Array<String>) = application {
                     suggestedName.endsWith(".xml", ignoreCase = true) -> ".xml"
                     suggestedName.endsWith(".pdf", ignoreCase = true) -> ".pdf"
                     suggestedName.endsWith(".svg", ignoreCase = true) -> ".svg"
+                    suggestedName.endsWith(".png", ignoreCase = true) -> ".png"
+                    suggestedName.endsWith(".txt", ignoreCase = true) -> ".txt"
                     suggestedName.endsWith(".wav", ignoreCase = true) -> ".wav"
                     else -> ".gp"
                 }
@@ -115,6 +117,8 @@ fun main(args: Array<String>) = application {
                     ".musicxml", ".xml" -> "Exportar MusicXML (.musicxml)"
                     ".pdf" -> "Exportar Partitura PDF (.pdf)"
                     ".svg" -> "Exportar Partitura SVG (.svg)"
+                    ".png" -> "Exportar Partitura PNG (.png)"
+                    ".txt" -> "Exportar Tablatura ASCII (.txt)"
                     ".wav" -> "Exportar Áudio WAV (.wav)"
                     else -> "Salvar arquivo .gp"
                 }

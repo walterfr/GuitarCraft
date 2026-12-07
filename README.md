@@ -14,18 +14,18 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
 
 - **Multi-format Score Interoperability (100% pure Kotlin in `:core`):**
   - **Import:** Guitar Pro `.gp3` (`v3.00`), `.gp4` (`v4.00`/`v4.06`), `.gp5` (`v5.00`/`v5.10`), `.gpx` (`BCFZ`/`BCFS`), `.gp` (ZIP/GPIF), MusicXML (`.musicxml` / `.xml` / compressed `.mxl`), and offline local tab JSON (`.json`).
-  - **Export:** Guitar Pro `.gp` (`Gp7Writer` + `GpifWriter`), MusicXML 4.0 `.musicxml` (`MusicXmlWriter`), Standard MIDI `.mid` (`MidiWriter`), Vector **PDF 1.4** (`ScorePdfWriter`), **SVG** (`ScoreSvgWriter`), and 44.1 kHz stereo **WAV** (`WavAudioRenderer`).
+  - **Export:** Guitar Pro `.gp` (`Gp7Writer` + `GpifWriter` with full Wave 3/4 round-trip), MusicXML 4.0 `.musicxml` (`MusicXmlWriter`), Standard MIDI `.mid` (`MidiWriter`), Vector **PDF 1.4** (`ScorePdfWriter`), **SVG** (`ScoreSvgWriter`), **high-DPI PNG** (`ScorePngExporter`), **ASCII Tab `.txt`** (`ScoreAsciiWriter`), and 44.1 kHz stereo **WAV** (`WavAudioRenderer`).
 - **Notation & Tablature Rendering:**
-  - Proportional layout engine (`ScoreLayoutEngine`) with system wrapping, beaming, tuplets, staff pitch mapping, and dedicated GM percussion notation (`PercussionMap` with cross/circle-cross/diamond/triangle drum heads + drum legend).
-  - SMuFL **Bravura** notation glyphs (`Bravura.otf`), clefs, key/time signatures, stems, rests, **H-bar multirests**, **musical directions** (`D.C.`, `D.S.`, `Segno`, `Coda`, `To Coda`, `Fine`), bends, slides, hammer-ons/pull-offs, harmonics, vibrato, palm mute, repeats, chord diagrams, zoom, persistent light-paper mode, **Focus Active Track**, **Horizontal Continuous Layout**, and multi-track view.
+  - Proportional layout engine (`ScoreLayoutEngine`) with system wrapping, beaming, tuplets (including custom ratios `3:2`, `5:4`, `6:4`, `7:4`, `9:8`), staff pitch mapping, and dedicated GM percussion notation (`PercussionMap` with cross/circle-cross/diamond/triangle drum heads + drum legend).
+  - SMuFL **Bravura** notation glyphs (`Bravura.otf`), clefs, key/time signatures, stems, rests, **H-bar multirests**, **musical directions** (`D.C.`, `D.S.`, `Segno`, `Coda`, `To Coda`, `Fine`), bends, slides, hammer-ons/pull-offs, harmonics, vibrato, palm mute, **grace notes (cue frets & slashed noteheads)**, **left/right-hand fingerings (`T/1-4`, `p/i/m/a/c`)**, repeats, chord diagrams, zoom, persistent light-paper mode, **Focus Active Track**, **Horizontal Continuous Layout**, and multi-track view.
 - **960 PPQ Playback, Backing Track & Mixer Engine:**
   - **Desktop (JVM):** `javax.sound` Gervill synthesizer with custom `.sf2` SoundFont picker, SoundFont setup guide, native **OS printing (`Ctrl+P`)**, fullscreen (`F11`), and drag-and-drop (`.gp*`, `.musicxml`, `.mxl`, `.json`, `.sf2`, `.wav`).
   - **Android:** 44.1 kHz Karplus-Strong plucked-string & multi-drum synthesizer (`AudioTrack`).
-  - **Beat Automations & Directions:** `ScoreSequencer` follows `D.C.` / `D.S.` / `Coda` / `Fine` navigation, `MidiEvent.TempoChange` mid-song automations, volume scaling, and tremolo/whammy pitch ramps.
+  - **Beat Automations, Grace Notes & Directions:** `ScoreSequencer` follows `D.C.` / `D.S.` / `Coda` / `Fine` navigation, `MidiEvent.TempoChange` mid-song automations, pre-beat/on-beat grace notes, volume scaling, and tremolo/whammy pitch ramps.
   - Synchronized **Backing Track** playback (`BackingTrackPlayer` + `BackingWaveformBar` visual peak scrubber with seek, volume & ms offset sync), recent files history, Transport LCD, A–B loop highlighting, Speed Trainer, count-in, playback metronome, and per-track Mute/Solo/Volume mixer.
 - **Tablature Editor, Rhythm Tools & Interactive Studio Views:**
-  - Studio vector icons (`StudioIcons`) on transport/docks plus **Bravura SMuFL** glyph buttons in `EditingPalettePanel` (all 6 slide types, pickstrokes, brush, arpeggio, tapping, slap/pop, fade, staccato/accents, trill, tremolo picking, and beat text/lyrics).
-  - Full cursor navigation (`ScoreCursor`), **Beat Range Selection (`Shift+Left/Right`, `Esc`, `Ctrl+X/C/V`, `Del`)** with range transpose, Undo/Redo (`CommandStack`), 2-digit fret entry (`FretInputBuffer`), **Command Palette (`Ctrl+E`)**, **Check Bar Duration (`F4`)**, **Complete/Reduce Rests**, **Bar Arranger**, **Scale Finder**, string shift (`Alt+Up/Down`), track reordering, **Graphical Bend Curve Editor** (`BendCurveEditorDialog`), **Whammy/Tremolo Bar Editor** (`WhammyBarEditorDialog`), **Beat Automation Editor** (`BeatAutomationDialog`), **Chord Library** (38 shapes), interactive **Fretboard** (12 scales), **Piano Keyboard (`C2–B5`)**, **GM Drum Kit pads**, Inspector, and Global View matrix.
+  - Studio vector icons (`StudioIcons`) on transport/docks plus **Bravura SMuFL** glyph buttons in `EditingPalettePanel` (all 6 slide types, pickstrokes, brush, arpeggio, tapping, slap/pop, fade, staccato/accents, trill, tremolo picking, custom tuplets, grace/fingering controls, and beat text/lyrics).
+  - Full cursor navigation (`ScoreCursor`), **Beat Range Selection (`Shift+Left/Right`, `Esc`, `Ctrl+X/C/V`, `Del`)** with range transpose, Undo/Redo (`CommandStack`), 2-digit fret entry (`FretInputBuffer`), **Command Palette (`Ctrl+E`)**, **Section Navigator** (`Alt+Left/Right` jump + inline marker editing), **Check Bar Duration (`F4`)**, **Complete/Reduce Rests**, **Bar Arranger**, **Scale Finder**, string shift (`Alt+Up/Down`), track reordering, **Graphical Bend Curve Editor** (`BendCurveEditorDialog`), **Whammy/Tremolo Bar Editor** (`WhammyBarEditorDialog`), **Beat Automation Editor** (`BeatAutomationDialog`), **Grace Note Editor** (`GraceNoteDialog`), **Chord Library** (38 shapes), interactive **Fretboard** (12 scales), **Piano Keyboard (`C2–B5`)**, **GM Drum Kit pads**, Inspector, and Global View matrix.
 - **Practice Tools:**
   - Chromatic YIN pitch tuner (`YinPitchDetector`, `< 2` cents accuracy on guitar/bass presets) + sample-accurate standalone metronome with Tap Tempo.
 
@@ -44,6 +44,8 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
 | Local Tab JSON | `.json` | Yes | — | Multi-track, single-track, and root-array offline JSON parser |
 | Standard MIDI | `.mid` | — | Yes | SMF Format 1 multi-track export (`960` PPQ) |
 | Vector PDF / SVG | `.pdf`, `.svg` | — | Yes | Multi-page PDF 1.4 & stacked SVG sheet music + TAB (`A4`/`Letter`) |
+| High-DPI PNG | `.png` | — | Yes | Cross-platform sheet music + TAB image (`ScorePngExporter`) |
+| ASCII Tablature | `.txt` | — | Yes | Pure-Kotlin plain-text TAB with chord, direction & technique tokens |
 | Stereo WAV Audio | `.wav` | — | Yes | Offline Karplus-Strong + drums PCM render (`44.1 kHz`, 16-bit stereo) |
 
 ---
@@ -57,14 +59,15 @@ GuitarCRAFT/
 │       ├── commonMain/    # ScoreModel, MusicTheory, ScoreEditor, ScoreTools, ScoreLayoutEngine,
 │       │                  # MultirestGrouper, ScoreSequencer, MidiWriter, WavAudioRenderer,
 │       │                  # WavWaveformAnalyzer, PitchDetector, ScoreSvgWriter, ScorePdfWriter,
-│       │                  # PercussionMap, ScoreLoader, Gp3Gp4Reader, Gp5Reader, GpxReader,
-│       │                  # GpifReader/Writer, Gp7Reader/Writer, MusicXmlReader/Writer, JsonTabReader
-│       └── jvmTest/       # 20 unit & fixture test suites (99 tests)
+│       │                  # ScoreAsciiWriter, PercussionMap, ScoreLoader, Gp3Gp4Reader, Gp5Reader,
+│       │                  # GpxReader, GpifReader/Writer, Gp7Reader/Writer, MusicXmlReader/Writer, JsonTabReader
+│       └── jvmTest/       # 20 unit & fixture test suites (108 tests)
 ├── composeApp/            # Compose Multiplatform UI + KMP Android/Desktop audio & file engines
 │   └── src/
 │       ├── commonMain/    # GP8-style workspace, TabView (Bravura SMuFL), StudioIcons,
 │       │                  # CommandPalette, BarCheck, ScaleFinder, WhammyBarEditor,
-│       │                  # BeatAutomation, BackingWaveformBar, Piano, DrumKit, Mixer,
+│       │                  # BeatAutomation, GraceNoteDialog, SectionNavigatorDialog,
+│       │                  # BackingWaveformBar, ScorePngExporter, Piano, DrumKit, Mixer,
 │       │                  # Palette, Inspector, Fretboard, GlobalView, ToolsPanel
 │       ├── desktopMain/   # JVM Window, AWT dialogs, DesktopScorePrinter, Gervill/.sf2, MSI/EXE
 │       └── androidMain/   # AudioTrack Karplus-Strong synth, MediaPlayer backing, mic tuner

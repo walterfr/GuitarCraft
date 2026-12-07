@@ -7,12 +7,15 @@ import com.guitarcraft.model.BeatAutomation
 import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
+import com.guitarcraft.model.GraceNote
 import com.guitarcraft.model.HarmonicType
+import com.guitarcraft.model.LeftHandFinger
 import com.guitarcraft.model.Marker
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.MidiChannel
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.PickStroke
+import com.guitarcraft.model.RightHandFinger
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.TimeSignature
@@ -895,10 +898,61 @@ class ScoreEditor(
         selection = clampSelection(score, cursor, selection)
     }
 
-    fun setTuplet(tuplet: Tuplet?) = editCurrentBeat(
-        if (tuplet == null) "Clear tuplet" else "Set tuplet ${tuplet.enters}:${tuplet.times}",
-    ) { beat ->
-        beat.copy(tuplet = tuplet)
+    fun setTuplet(tuplet: Tuplet?) {
+        val label = if (tuplet == null) "Clear tuplet" else "Set tuplet ${tuplet.enters}:${tuplet.times}"
+        val sel = selection
+        if (sel != null) {
+            transformSelectedBeats(label, sel) { beat ->
+                beat.copy(tuplet = tuplet)
+            }
+        } else {
+            editCurrentBeat(label) { beat ->
+                beat.copy(tuplet = tuplet)
+            }
+        }
+    }
+
+    fun setNoteGrace(grace: GraceNote?) = editCurrentNote(
+        if (grace == null) "Clear grace note" else "Set grace note",
+    ) { note ->
+        note.copy(effects = note.effects.copy(graceNote = grace))
+    }
+
+    fun setNoteLeftFinger(finger: LeftHandFinger?) = editCurrentNote(
+        if (finger == null) "Clear left finger" else "Set left finger ${finger.symbol}",
+    ) { note ->
+        note.copy(effects = note.effects.copy(leftFinger = finger))
+    }
+
+    fun setNoteRightFinger(finger: RightHandFinger?) = editCurrentNote(
+        if (finger == null) "Clear right finger" else "Set right finger ${finger.symbol}",
+    ) { note ->
+        note.copy(effects = note.effects.copy(rightFinger = finger))
+    }
+
+    fun listSections(): List<Pair<Int, Marker>> =
+        score.masterBars.mapNotNull { mb ->
+            mb.marker?.takeIf { it.title.isNotBlank() }?.let { mb.index to it }
+        }
+
+    fun jumpToNextSection(): Boolean {
+        val c = clampCursor(score, cursor)
+        val target = score.masterBars.firstOrNull { mb ->
+            mb.index > c.barIndex && mb.marker?.title?.isNotBlank() == true
+        } ?: return false
+        selection = null
+        cursor = clampCursor(score, c.copy(barIndex = target.index, beatIndex = 0))
+        return true
+    }
+
+    fun jumpToPrevSection(): Boolean {
+        val c = clampCursor(score, cursor)
+        val target = score.masterBars.lastOrNull { mb ->
+            mb.index < c.barIndex && mb.marker?.title?.isNotBlank() == true
+        } ?: return false
+        selection = null
+        cursor = clampCursor(score, c.copy(barIndex = target.index, beatIndex = 0))
+        return true
     }
 
     fun copySelection(): List<Beat> {

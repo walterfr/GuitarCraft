@@ -58,9 +58,12 @@ import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.HarmonicType
+import com.guitarcraft.model.LeftHandFinger
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.PickStroke
+import com.guitarcraft.model.RightHandFinger
 import com.guitarcraft.model.SlideType
+import com.guitarcraft.model.Tuplet
 
 private val PALETTE_BG = Color(0xFF1A1E25)
 private val SECTION_BG = Color(0xFF222731)
@@ -119,6 +122,14 @@ private val BEND_ITEMS = listOf(
     BendPreset.PRE_BEND to "Pre",
 )
 
+private val TUPLET_PRESETS = listOf(
+    Tuplet(3, 2) to "3:2",
+    Tuplet(5, 4) to "5:4",
+    Tuplet(6, 4) to "6:4",
+    Tuplet(7, 4) to "7:4",
+    Tuplet(9, 8) to "9:8",
+)
+
 private val DYNAMIC_ITEMS = listOf(
     DynamicItem(31, "pp", SmuflGlyphs.DYNAMIC_PP),
     DynamicItem(47, "p", SmuflGlyphs.DYNAMIC_P),
@@ -146,6 +157,7 @@ fun EditingPalettePanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenBendEditor: () -> Unit = {},
+    onOpenGraceDialog: () -> Unit = {},
 ) {
     val smuflFont = rememberSmuflFontFamily()
     val activeBend = inferBendPreset(currentNote?.effects?.bendPoints.orEmpty())
@@ -341,6 +353,29 @@ fun EditingPalettePanel(
                             modifier = Modifier.weight(1f),
                         ) {
                             editor.toggleRest(); onMutated()
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TUPLET_PRESETS.forEach { (tuplet, label) ->
+                            PaletteBtn(
+                                label = label,
+                                selected = currentBeat?.tuplet == tuplet,
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                editor.setTuplet(tuplet); onMutated()
+                            }
+                        }
+                        PaletteBtn(
+                            label = "Off",
+                            selected = currentBeat != null && currentBeat.tuplet == null,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.setTuplet(null); onMutated()
                         }
                     }
                 }
@@ -646,6 +681,83 @@ fun EditingPalettePanel(
                             modifier = Modifier.weight(1f),
                         ) {
                             onOpenBendEditor()
+                        }
+                    }
+                }
+
+                // Grace & Dedilhado
+                PaletteSection("Grace & Dedilhado") {
+                    val hasGrace = currentNote?.effects?.graceNote != null
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        PaletteBtn(
+                            label = "Grace Note...",
+                            selected = hasGrace,
+                            amber = true,
+                            modifier = Modifier.weight(1.6f),
+                        ) {
+                            onOpenGraceDialog()
+                        }
+                        if (hasGrace) {
+                            PaletteBtn(
+                                label = "× Grace",
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                editor.setNoteGrace(null); onMutated()
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Mão Esq:",
+                            color = MUTED_TEXT,
+                            fontSize = 10.sp,
+                            modifier = Modifier.width(50.dp),
+                        )
+                        LeftHandFinger.entries.forEach { finger ->
+                            PaletteBtn(
+                                label = finger.symbol,
+                                selected = currentNote?.effects?.leftFinger == finger,
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                editor.setNoteLeftFinger(
+                                    if (currentNote?.effects?.leftFinger == finger) null else finger,
+                                )
+                                onMutated()
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Mão Dir:",
+                            color = MUTED_TEXT,
+                            fontSize = 10.sp,
+                            modifier = Modifier.width(50.dp),
+                        )
+                        RightHandFinger.entries.forEach { finger ->
+                            PaletteBtn(
+                                label = finger.symbol,
+                                selected = currentNote?.effects?.rightFinger == finger,
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                editor.setNoteRightFinger(
+                                    if (currentNote?.effects?.rightFinger == finger) null else finger,
+                                )
+                                onMutated()
+                            }
                         }
                     }
                 }
