@@ -250,6 +250,65 @@ class GpxAndGp7ReaderTest {
     }
 
     @Test
+    fun mergesTwoStaffPianoTrackIntoGrandStaffWithoutShiftingFollowingTracks() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <GPIF>
+              <GPRevision>10700</GPRevision>
+              <Score><Title>Piano</Title></Score>
+              <MasterTrack><Tracks>0 1</Tracks></MasterTrack>
+              <Tracks>
+                <Track id="0">
+                  <Name>Piano</Name>
+                  <InstrumentSet><Type>keyboard</Type></InstrumentSet>
+                  <Staves>
+                    <Staff><Properties><Property name="Tuning"><Pitches>0</Pitches></Property></Properties></Staff>
+                    <Staff><Properties><Property name="Tuning"><Pitches>0</Pitches></Property></Properties></Staff>
+                  </Staves>
+                </Track>
+                <Track id="1">
+                  <Name>Guitar</Name>
+                  <InstrumentSet><Type>electricGuitar</Type></InstrumentSet>
+                  <Staves><Staff><Properties>
+                    <Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property>
+                  </Properties></Staff></Staves>
+                </Track>
+              </Tracks>
+              <MasterBars><MasterBar><Time>4/4</Time><Bars>0 1 2</Bars></MasterBar></MasterBars>
+              <Bars>
+                <Bar id="0"><Voices>0 -1 -1 -1</Voices></Bar>
+                <Bar id="1"><Voices>1 -1 -1 -1</Voices></Bar>
+                <Bar id="2"><Voices>2 -1 -1 -1</Voices></Bar>
+              </Bars>
+              <Voices>
+                <Voice id="0"><Beats>0</Beats></Voice>
+                <Voice id="1"><Beats>1</Beats></Voice>
+                <Voice id="2"><Beats>2</Beats></Voice>
+              </Voices>
+              <Beats>
+                <Beat id="0"><Rhythm ref="0" /><Notes>0</Notes></Beat>
+                <Beat id="1"><Rhythm ref="0" /><Notes>1</Notes></Beat>
+                <Beat id="2"><Rhythm ref="0" /><Notes>2</Notes></Beat>
+              </Beats>
+              <Notes>
+                <Note id="0"><Properties><Property name="String"><String>0</String></Property><Property name="Fret"><Fret>72</Fret></Property></Properties></Note>
+                <Note id="1"><Properties><Property name="String"><String>0</String></Property><Property name="Fret"><Fret>48</Fret></Property></Properties></Note>
+                <Note id="2"><Properties><Property name="String"><String>0</String></Property><Property name="Fret"><Fret>5</Fret></Property></Properties></Note>
+              </Notes>
+              <Rhythms><Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms>
+            </GPIF>
+        """.trimIndent().encodeToByteArray()
+
+        val score = ScoreLoader().read(zipSingleEntry("Content/score.gpif", xml))
+        val piano = score.tracks[0]
+        assertTrue(piano.grandStaff)
+        assertEquals(listOf(72, 48), piano.bars[0].voices.flatMap { v -> v.beats.flatMap { b -> b.notes.map { it.fret } } })
+        val guitar = score.tracks[1]
+        assertEquals(false, guitar.grandStaff)
+        assertEquals(listOf(5), guitar.bars[0].voices.flatMap { v -> v.beats.flatMap { b -> b.notes.map { it.fret } } })
+    }
+
+    @Test
     fun scoreLoaderAutoDetectsGp5GpxAndGp() {
         val loader = ScoreLoader()
         val solo = GeneratedFixtures.fixture(GeneratedFixtures.SOLO_GP5)

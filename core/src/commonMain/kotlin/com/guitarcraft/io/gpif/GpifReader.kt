@@ -112,20 +112,25 @@ class GpifReader {
             var barCursor = 0
             for (tIdx in tracksMeta.indices) {
                 val meta = tracksMeta[tIdx]
-                val barId = barIds.getOrNull(barCursor)
-                barCursor += meta.staffCount
-                val barEl = if (barId != null && barId >= 0) barMap[barId] else null
-                trackBars[tIdx].add(
+                // Staff-expanded ids: a 2-staff (piano) track owns two consecutive entries; staff 2's voices are
+                // appended to staff 1's (the grand-staff renderer splits notes onto the bass staff by pitch).
+                val staffBars = (0 until meta.staffCount).map { s ->
+                    val barId = barIds.getOrNull(barCursor + s)
                     parseBar(
                         mbIdx = mbIdx,
-                        barEl = barEl,
+                        barEl = if (barId != null && barId >= 0) barMap[barId] else null,
                         meta = meta,
                         voiceMap = voiceMap,
                         beatMap = beatMap,
                         noteMap = noteMap,
                         rhythmMap = rhythmMap,
                         propertyAutomationPositions = propertyAutomationPositions,
-                    ),
+                    )
+                }
+                barCursor += meta.staffCount
+                trackBars[tIdx].add(
+                    if (staffBars.size == 1) staffBars[0]
+                    else Bar(mbIdx, staffBars.flatMap { it.voices }.take(4)) // ponytail: >4 merged voices dropped
                 )
             }
         }
@@ -345,7 +350,7 @@ class GpifReader {
                         fun v(n: String) = f.attr(n)?.toFloatOrNull() ?: 0f
                         TrackFx(v("low"), v("mid"), v("high"), v("drive"), v("reverb"))
                     } ?: TrackFx(),
-                    grandStaff = tEl.child("GcGrandStaff") != null,
+                    grandStaff = tEl.child("GcGrandStaff") != null || (staffCount == 2 && !isPercussion),
                 ),
                 staffCount = staffCount,
                 program = program,
