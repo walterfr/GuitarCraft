@@ -411,22 +411,26 @@ private fun SongInspectorTab(
                 }
             }
             Text("Barra Final", color = INSP_MUTED, fontSize = 11.sp)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                listOf(
-                    BarlineStyle.NORMAL to "Simples",
-                    BarlineStyle.DOUBLE to "Dupla",
-                    BarlineStyle.FINAL to "Final",
-                    BarlineStyle.DASHED to "Trac.",
-                    BarlineStyle.INVISIBLE to "Oculta",
-                ).forEach { (style, label) ->
-                    ChipBtn(
-                        label = label,
-                        selected = masterBar.endBarline == style,
-                        modifier = Modifier.weight(1f),
-                    ) { onBarNotation(null, null, style) }
+            // Rows of 3 so labels are not truncated in the narrow tablet inspector.
+            listOf(
+                BarlineStyle.NORMAL to "Simples",
+                BarlineStyle.DOUBLE to "Dupla",
+                BarlineStyle.FINAL to "Final",
+                BarlineStyle.DASHED to "Tracejada",
+                BarlineStyle.INVISIBLE to "Oculta",
+            ).chunked(3).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    row.forEach { (style, label) ->
+                        ChipBtn(
+                            label = label,
+                            selected = masterBar.endBarline == style,
+                            modifier = Modifier.weight(1f),
+                        ) { onBarNotation(null, null, style) }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

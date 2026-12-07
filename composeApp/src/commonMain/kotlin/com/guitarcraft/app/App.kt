@@ -2451,7 +2451,8 @@ private fun TransportAndLcdBar(
     val totalTime = formatPlaybackTime(ticksToMs(totalTicks, score.tempo, PPQ, tempoScale))
     val activeTs = score.masterBars.getOrNull(activeBarIndex)?.timeSignature
         ?: score.masterBars.firstOrNull()?.timeSignature
-    val tsText = activeTs?.let { "${it.numerator}/${it.denominator}" } ?: "4/4"
+    val tsText = if (score.masterBars.getOrNull(activeBarIndex)?.isFreeTime == true) "livre"
+        else activeTs?.let { "${it.numerator}/${it.denominator}" } ?: "4/4"
     val effBpm = (score.tempo * tempoScale).roundToInt()
 
     BoxWithConstraints(
