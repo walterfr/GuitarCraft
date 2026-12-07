@@ -26,7 +26,13 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +46,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
@@ -122,8 +130,25 @@ private val BEND_ITEMS = listOf(
     BendPreset.NONE to "Off",
     BendPreset.HALF to "½",
     BendPreset.FULL to "Full",
-    BendPreset.FULL_RELEASE to "Rel",
-    BendPreset.PRE_BEND to "Pre",
+    BendPreset.FULL_RELEASE to "Release",
+    BendPreset.PRE_BEND to "Pre-bend",
+)
+
+/** Full names for short palette labels: tooltip (hover / long-press) and screen-reader label. */
+private val PALETTE_HINTS = mapOf(
+    "V1" to "Voice 1", "V2" to "Voice 2",
+    "." to "Dotted", ".." to "Double-dotted",
+    "Del" to "Delete note", "+Beat" to "Insert beat after", "-Beat" to "Delete beat",
+    "Tie" to "Tie to previous note", "X" to "Dead note", "( )" to "Ghost note",
+    "PM" to "Palm mute", "LR" to "Let ring", "~ Vib" to "Vibrato", "H/P" to "Hammer-on / pull-off",
+    "Stac" to "Staccato", "Acc" to "Accent", "Marc" to "Marcato", "Trem" to "Tremolo picking",
+    "Arp" to "Arpeggio", "Tap" to "Tapping",
+    "Leg" to "Legato slide", "Shift" to "Shift slide",
+    "In↓" to "Slide in from below", "In↑" to "Slide in from above",
+    "Out↓" to "Slide out downwards", "Out↑" to "Slide out upwards",
+    "Nat" to "Natural harmonic", "Art" to "Artificial harmonic", "Pinch" to "Pinch harmonic",
+    "½" to "Half-tone bend", "Full" to "Full-tone bend", "Release" to "Bend and release",
+    "Ins" to "Insert bar before",
 )
 
 private val TUPLET_PRESETS = listOf(
@@ -881,7 +906,7 @@ fun EditingPalettePanel(
                         PaletteBtn("Ins", modifier = Modifier.weight(1f)) {
                             editor.insertBarAt(cursor.barIndex); onMutated()
                         }
-                        PaletteBtn("Del", modifier = Modifier.weight(1f)) {
+                        PaletteBtn("Del", hint = "Delete bar", modifier = Modifier.weight(1f)) {
                             editor.deleteBarAt(cursor.barIndex); onMutated()
                         }
                     }
@@ -946,6 +971,7 @@ private fun PaletteSection(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PaletteBtn(
     label: String,
@@ -959,6 +985,34 @@ private fun PaletteBtn(
     glyphBaselineEm: Float = 0.16f,
     showLabelWithGlyph: Boolean = false,
     fontSize: TextUnit = 11.sp,
+    hint: String? = PALETTE_HINTS[label],
+    onClick: () -> Unit,
+) {
+    if (hint == null) return PaletteBtnBody(label, modifier, selected, enabled, amber, glyph, smuflFont, glyphSize, glyphBaselineEm, showLabelWithGlyph, fontSize, null, onClick)
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(tr(hint)) } },
+        state = rememberTooltipState(),
+        modifier = modifier,
+    ) {
+        PaletteBtnBody(label, Modifier.fillMaxWidth(), selected, enabled, amber, glyph, smuflFont, glyphSize, glyphBaselineEm, showLabelWithGlyph, fontSize, tr(hint), onClick)
+    }
+}
+
+@Composable
+private fun PaletteBtnBody(
+    label: String,
+    modifier: Modifier,
+    selected: Boolean,
+    enabled: Boolean,
+    amber: Boolean,
+    glyph: String?,
+    smuflFont: FontFamily?,
+    glyphSize: TextUnit,
+    glyphBaselineEm: Float,
+    showLabelWithGlyph: Boolean,
+    fontSize: TextUnit,
+    description: String?,
     onClick: () -> Unit,
 ) {
     val bg = when {
@@ -984,7 +1038,8 @@ private fun PaletteBtn(
         modifier = modifier
             .height(30.dp)
             .clip(RoundedCornerShape(6.dp))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { if (description != null) contentDescription = description },
         color = bg,
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, border),
@@ -1012,7 +1067,7 @@ private fun PaletteBtn(
                                 .fillMaxHeight(),
                         )
                         Text(
-                            text = label,
+                            text = tr(label),
                             color = textColor,
                             fontSize = fontSize,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -1033,7 +1088,7 @@ private fun PaletteBtn(
                 }
             } else {
                 Text(
-                    text = label,
+                    text = tr(label),
                     color = textColor,
                     fontSize = fontSize,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,

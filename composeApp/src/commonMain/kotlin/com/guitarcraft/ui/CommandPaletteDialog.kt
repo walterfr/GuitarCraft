@@ -169,6 +169,9 @@ fun CommandPaletteDialog(
                         text = tr("↑↓ navigate · Enter run · Esc close"),
                         color = PALETTE_MUTED,
                         fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp),
                     )
                 }
 

@@ -1159,19 +1159,8 @@ fun GuitarCraftApp(
                             bottomDock = if (bottomDock == target) BottomDock.NONE else target
                         },
                         onOpenCommandPalette = { showCommandPalette = true },
-                    )
-
-                    // Track selector strip (only useful with more than one track)
-                    if (currentScore.tracks.size > 1) Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF181B20))
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        currentScore.tracks.forEachIndexed { idx, track ->
+                        // Track selector (only useful with more than one track)
+                        trackChips = if (currentScore.tracks.size < 2) null else { -> currentScore.tracks.forEachIndexed { idx, track ->
                             val isMuted = !mixState.isAudible(idx)
                             FilterChip(
                                 selected = idx == selectedTrackIndex,
@@ -1186,8 +1175,8 @@ fun GuitarCraftApp(
                                     Text(if (isMuted) "$base (M)" else base, fontSize = 11.sp)
                                 },
                             )
-                        }
-                    }
+                        } },
+                    )
 
                     if (backingTrackName != null) {
                         BackingWaveformBar(
@@ -2523,6 +2512,16 @@ private fun MenuItem(
 }
 
 @Composable
+private fun trackChipRow(chips: (@Composable () -> Unit)?) {
+    if (chips == null) return
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { chips() }
+}
+
+@Composable
 private fun TransportAndLcdBar(
     score: Score,
     loadedName: String,
@@ -2569,6 +2568,7 @@ private fun TransportAndLcdBar(
     onToggleInspector: () -> Unit,
     onToggleDock: (BottomDock) -> Unit,
     onOpenCommandPalette: () -> Unit,
+    trackChips: (@Composable () -> Unit)? = null,
 ) {
     val curTime = formatPlaybackTime(ticksToMs(currentTick, score.tempo, PPQ, tempoScale))
     val totalTime = formatPlaybackTime(ticksToMs(totalTicks, score.tempo, PPQ, tempoScale))
@@ -2585,7 +2585,7 @@ private fun TransportAndLcdBar(
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         val isCompact = maxWidth < 860.dp
-        // Short windows (phone landscape): transport + view toggles share one scrolling row.
+        // Short windows (phone landscape): transport, track chips and view toggles share one scrolling row.
         val isShort = maxHeight < 520.dp
 
         @Composable
@@ -2828,6 +2828,7 @@ private fun TransportAndLcdBar(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     transportButtons(scroll = false)
+                    trackChips?.invoke()
                     viewToggles(scroll = false)
                 }
             }
@@ -2836,6 +2837,7 @@ private fun TransportAndLcdBar(
                 lcdPanel(Modifier.fillMaxWidth())
                 transportButtons()
                 viewToggles()
+                trackChipRow(trackChips)
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2848,6 +2850,7 @@ private fun TransportAndLcdBar(
                     lcdPanel(Modifier.weight(1f))
                 }
                 viewToggles()
+                trackChipRow(trackChips)
             }
         }
     }
