@@ -1,6 +1,6 @@
 # RFC-NNNN: Add GuitarCRAFT to the Craft apps (draft)
 
-> Draft kept in the GuitarCRAFT repository for the owner to review. Nothing here has been sent to storytold.
+> Sent on 2026-12-07 as https://github.com/storytold/craft-contrib/pull/115 (RFC-0115). The text in that pull request is the current one; this draft is kept for history.
 > When it is opened as a pull request in `storytold/craft-contrib`, it becomes `rfcs/NNNN-add-guitarcraft.md`, where NNNN is that pull request's number (RFC-0000 §1.1). Adding an app has a 7-day comment period (RFC-0000 §3.1).
 
 ## 1. Summary
