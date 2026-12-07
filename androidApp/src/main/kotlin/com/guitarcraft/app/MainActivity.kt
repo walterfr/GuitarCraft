@@ -33,13 +33,13 @@ class MainActivity : ComponentActivity() {
             val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
             if (bytes != null) {
                 val name = resolveDisplayName(uri, "score.gp")
-                runCatching {
+                try {
                     val recentDir = File(filesDir, "recent").apply { mkdirs() }
                     val cached = File(recentDir, name.replace('/', '_'))
                     cached.writeBytes(bytes)
                     AppPreferences.addRecentFile(name, cached.absolutePath)
                     recentFiles = AppPreferences.loadRecentFiles()
-                }
+                } catch (_: Throwable) {}
                 cb(LoadedScoreFile(name, bytes))
             }
         }
@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun resolveDisplayName(uri: Uri, fallback: String): String {
-        runCatching {
+        try {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }
+        } catch (_: Throwable) {}
         return uri.lastPathSegment?.substringAfterLast('/') ?: fallback
     }
 

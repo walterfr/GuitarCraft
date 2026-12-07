@@ -142,7 +142,7 @@ actual class ScoreAudioPlayer {
             workerThread = null
         }
         if (threadToJoin != null && threadToJoin !== Thread.currentThread()) {
-            runCatching { threadToJoin.join(100) }
+            try { threadToJoin.join(100) } catch (_: Throwable) {}
         }
         allNotesOff(resetPitchBend = true)
     }
@@ -251,10 +251,10 @@ actual class ScoreAudioPlayer {
             }
             val prevBank = loadedSoundbank
             if (prevBank != null) {
-                runCatching { activeSynth.unloadAllInstruments(prevBank) }
+                try { activeSynth.unloadAllInstruments(prevBank) } catch (_: Throwable) {}
             } else {
                 activeSynth.defaultSoundbank?.let { defBank ->
-                    runCatching { activeSynth.unloadAllInstruments(defBank) }
+                    try { activeSynth.unloadAllInstruments(defBank) } catch (_: Throwable) {}
                 }
             }
             activeSynth.loadAllInstruments(soundbank)
@@ -274,7 +274,7 @@ actual class ScoreAudioPlayer {
         synchronized(lock) {
             closed = true
             val activeSynth = synth
-            runCatching { activeSynth?.close() }
+            try { activeSynth?.close() } catch (_: Throwable) {}
             synth = null
             loadedSoundbank = null
         }
@@ -465,12 +465,12 @@ actual class ScoreAudioPlayer {
     private fun ensureSynthesizerOpenLocked() {
         val existing = synth
         if (existing != null && existing.isOpen) return
-        runCatching {
+        try {
             val s = MidiSystem.getSynthesizer()
             s.open()
             val sf2 = customSoundFontFile?.takeIf { it.isFile } ?: findSoundFont()
             if (sf2 != null) {
-                runCatching {
+                try {
                     val soundbank = MidiSystem.getSoundbank(sf2)
                     if (s.isSoundbankSupported(soundbank)) {
                         s.defaultSoundbank?.let { s.unloadAllInstruments(it) }
@@ -478,10 +478,10 @@ actual class ScoreAudioPlayer {
                         loadedSoundbank = soundbank
                         _loadedSoundFontName = sf2.name
                     }
-                }
+                } catch (_: Throwable) {}
             }
             synth = s
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun findSoundFont(): File? {

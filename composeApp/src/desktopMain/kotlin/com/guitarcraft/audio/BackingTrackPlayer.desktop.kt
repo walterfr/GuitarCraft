@@ -46,7 +46,7 @@ actual class BackingTrackPlayer {
         val oldClip: Clip?
         synchronized(lock) {
             check(!closed) {
-                runCatching { newClip.close() }
+                try { newClip.close() } catch (_: Throwable) {}
                 "BackingTrackPlayer is closed"
             }
             oldClip = clip
@@ -55,8 +55,8 @@ actual class BackingTrackPlayer {
             applyVolumeLocked(newClip, _volume)
         }
         if (oldClip != null) {
-            runCatching { oldClip.stop() }
-            runCatching { oldClip.close() }
+            try { oldClip.stop() } catch (_: Throwable) {}
+            try { oldClip.close() } catch (_: Throwable) {}
         }
         file.name
     }
@@ -67,7 +67,7 @@ actual class BackingTrackPlayer {
             val activeClip = clip ?: return
             val targetUs = ((positionMs + _offsetMs).coerceAtLeast(0L) * 1000L)
             val lengthUs = activeClip.microsecondLength
-            runCatching {
+            try {
                 activeClip.stop()
                 if (lengthUs > 0L && targetUs >= lengthUs) {
                     activeClip.microsecondPosition = lengthUs
@@ -76,23 +76,23 @@ actual class BackingTrackPlayer {
                     applyVolumeLocked(activeClip, _volume)
                     activeClip.start()
                 }
-            }
+            } catch (_: Throwable) {}
         }
     }
 
     actual fun pause() {
         synchronized(lock) {
-            runCatching { clip?.stop() }
+            try { clip?.stop() } catch (_: Throwable) {}
         }
     }
 
     actual fun stop() {
         synchronized(lock) {
             val activeClip = clip ?: return
-            runCatching {
+            try {
                 activeClip.stop()
                 activeClip.microsecondPosition = 0L
-            }
+            } catch (_: Throwable) {}
         }
     }
 
@@ -121,8 +121,8 @@ actual class BackingTrackPlayer {
             _loadedName = null
         }
         if (toClose != null) {
-            runCatching { toClose.stop() }
-            runCatching { toClose.close() }
+            try { toClose.stop() } catch (_: Throwable) {}
+            try { toClose.close() } catch (_: Throwable) {}
         }
     }
 
@@ -172,7 +172,7 @@ actual class BackingTrackPlayer {
                     openedClip.open(stream)
                     openedClip
                 } catch (t: Throwable) {
-                    runCatching { openedClip.close() }
+                    try { openedClip.close() } catch (_: Throwable) {}
                     throw t
                 }
             }
@@ -180,7 +180,7 @@ actual class BackingTrackPlayer {
     }
 
     private fun applyVolumeLocked(targetClip: Clip, vol: Float) {
-        runCatching {
+        try {
             if (targetClip.isControlSupported(BooleanControl.Type.MUTE)) {
                 val mute = targetClip.getControl(BooleanControl.Type.MUTE) as BooleanControl
                 mute.value = vol <= 0.0001f
@@ -194,6 +194,6 @@ actual class BackingTrackPlayer {
                     gain.value = dB.coerceIn(gain.minimum, gain.maximum)
                 }
             }
-        }
+        } catch (_: Throwable) {}
     }
 }

@@ -103,7 +103,7 @@ fun SectionNavigatorDialog(
     }
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        try { focusRequester.requestFocus() } catch (_: Throwable) {}
     }
 
     Dialog(onDismissRequest = onDismiss) {

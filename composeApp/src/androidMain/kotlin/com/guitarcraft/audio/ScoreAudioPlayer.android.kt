@@ -139,7 +139,7 @@ actual class ScoreAudioPlayer {
                 playGeneration++
                 gen = playGeneration
                 val activeTrack = audioTrack
-                runCatching { activeTrack?.play() }
+                try { activeTrack?.play() } catch (_: Throwable) {}
                 val thread = Thread(
                     { runAudioLoop(seq, gen, shouldCountIn, onPosition, onFinished) },
                     "GuitarCRAFT-AndroidAudio",
@@ -167,15 +167,15 @@ actual class ScoreAudioPlayer {
             workerThread = null
         }
         if (threadToJoin != null && threadToJoin !== Thread.currentThread()) {
-            runCatching { threadToJoin.join(150) }
+            try { threadToJoin.join(150) } catch (_: Throwable) {}
         }
         synchronized(lock) {
             clearVoices(resetChannelState = false)
             val activeTrack = audioTrack
-            runCatching {
+            try {
                 activeTrack?.pause()
                 activeTrack?.flush()
-            }
+            } catch (_: Throwable) {}
         }
     }
 
@@ -197,15 +197,15 @@ actual class ScoreAudioPlayer {
             workerThread = null
         }
         if (threadToJoin != null && threadToJoin !== Thread.currentThread()) {
-            runCatching { threadToJoin.join(150) }
+            try { threadToJoin.join(150) } catch (_: Throwable) {}
         }
         synchronized(lock) {
             clearVoices(resetChannelState = true)
             val activeTrack = audioTrack
-            runCatching {
+            try {
                 activeTrack?.pause()
                 activeTrack?.flush()
-            }
+            } catch (_: Throwable) {}
         }
     }
 
@@ -248,7 +248,7 @@ actual class ScoreAudioPlayer {
         replayProgramChangesUpToLocked(seq.events, targetTick)
         if (!playing) {
             val activeTrack = audioTrack
-            runCatching { activeTrack?.flush() }
+            try { activeTrack?.flush() } catch (_: Throwable) {}
         }
     }
 
@@ -296,7 +296,7 @@ actual class ScoreAudioPlayer {
         synchronized(lock) {
             closed = true
             val activeTrack = audioTrack
-            runCatching { activeTrack?.release() }
+            try { activeTrack?.release() } catch (_: Throwable) {}
             audioTrack = null
         }
     }
@@ -448,11 +448,11 @@ actual class ScoreAudioPlayer {
                 }.getOrDefault(-1)
                 if (written < 0) break
             } else if (finishedNormally) {
-                runCatching {
+                try {
                     activeTrack.write(pcmBuffer, 0, CHUNK_SAMPLES)
                     activeTrack.pause()
                     activeTrack.flush()
-                }
+                } catch (_: Throwable) {}
                 onFinished()
                 return
             }

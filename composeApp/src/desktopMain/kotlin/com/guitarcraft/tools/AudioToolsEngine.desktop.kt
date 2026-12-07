@@ -88,14 +88,14 @@ actual class MetronomePlayer {
             workerThread = null
         }
         if (activeLine != null) {
-            runCatching {
+            try {
                 activeLine.stop()
                 activeLine.flush()
                 activeLine.close()
-            }
+            } catch (_: Throwable) {}
         }
         if (threadToJoin != null && threadToJoin !== Thread.currentThread()) {
-            runCatching { threadToJoin.join(150) }
+            try { threadToJoin.join(150) } catch (_: Throwable) {}
         }
     }
 
@@ -240,13 +240,13 @@ actual class MicPitchCapturer {
             workerThread = null
         }
         if (activeLine != null) {
-            runCatching {
+            try {
                 activeLine.stop()
                 activeLine.close()
-            }
+            } catch (_: Throwable) {}
         }
         if (threadToJoin != null && threadToJoin !== Thread.currentThread()) {
-            runCatching { threadToJoin.join(200) }
+            try { threadToJoin.join(200) } catch (_: Throwable) {}
         }
     }
 

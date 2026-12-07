@@ -234,7 +234,7 @@ fun GuitarCraftApp(
     }
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        try { focusRequester.requestFocus() } catch (_: Throwable) {}
     }
 
     LaunchedEffect(initialSoundFontPath) {
@@ -1249,7 +1249,7 @@ fun GuitarCraftApp(
                                             focusActiveTrack = focusActiveTrack,
                                             horizontalLayout = horizontalLayout,
                                             onCellTap = { barIdx, beatIdx, str ->
-                                                runCatching { focusRequester.requestFocus() }
+                                                try { focusRequester.requestFocus() } catch (_: Throwable) {}
                                                 if (showPalette) {
                                                     editor.clearSelection()
                                                     editor.setCursor(barIdx, beatIdx, str)
@@ -1559,7 +1559,7 @@ fun GuitarCraftApp(
                                         focusActiveTrack = focusActiveTrack,
                                         horizontalLayout = horizontalLayout,
                                         onCellTap = { barIdx, beatIdx, str ->
-                                            runCatching { focusRequester.requestFocus() }
+                                            try { focusRequester.requestFocus() } catch (_: Throwable) {}
                                             if (showPalette) {
                                                 editor.clearSelection()
                                                 editor.setCursor(barIdx, beatIdx, str)

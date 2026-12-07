@@ -67,21 +67,21 @@ actual object AppPreferences {
         val props = Properties()
         val file = prefsFile
         if (!file.isFile) return props
-        runCatching {
+        try {
             InputStreamReader(file.inputStream(), Charsets.UTF_8).use { reader ->
                 props.load(reader)
             }
-        }
+        } catch (_: Throwable) {}
         return props
     }
 
     private fun writeProperties(props: Properties) {
-        runCatching {
+        try {
             val file = prefsFile
             file.parentFile?.mkdirs()
             OutputStreamWriter(file.outputStream(), Charsets.UTF_8).use { writer ->
                 props.store(writer, "GuitarCRAFT preferences")
             }
-        }
+        } catch (_: Throwable) {}
     }
 }

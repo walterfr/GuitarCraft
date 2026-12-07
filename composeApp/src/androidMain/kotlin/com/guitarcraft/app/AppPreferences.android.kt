@@ -24,21 +24,21 @@ actual object AppPreferences {
     actual fun addRecentFile(name: String, path: String) {
         val sp = prefs ?: return
         if (path.isBlank()) return
-        runCatching {
+        try {
             val updated = mergeRecentFile(
                 existing = decodeRecentFiles(sp.getString(KEY_RECENT_FILES, null)),
                 name = name,
                 path = path,
             )
             sp.edit().putString(KEY_RECENT_FILES, encodeRecentFiles(updated)).apply()
-        }
+        } catch (_: Throwable) {}
     }
 
     actual fun clearRecentFiles() {
         val sp = prefs ?: return
-        runCatching {
+        try {
             sp.edit().remove(KEY_RECENT_FILES).apply()
-        }
+        } catch (_: Throwable) {}
     }
 
     actual fun getSavedSoundFontPath(): String? =
@@ -48,7 +48,7 @@ actual object AppPreferences {
 
     actual fun setSavedSoundFontPath(path: String?) {
         val sp = prefs ?: return
-        runCatching {
+        try {
             val editor = sp.edit()
             if (path.isNullOrBlank()) {
                 editor.remove(KEY_SOUNDFONT_PATH)
@@ -56,7 +56,7 @@ actual object AppPreferences {
                 editor.putString(KEY_SOUNDFONT_PATH, path)
             }
             editor.apply()
-        }
+        } catch (_: Throwable) {}
     }
 
     actual fun getLightPaperTheme(): Boolean =
@@ -66,8 +66,8 @@ actual object AppPreferences {
 
     actual fun setLightPaperTheme(enabled: Boolean) {
         val sp = prefs ?: return
-        runCatching {
+        try {
             sp.edit().putBoolean(KEY_LIGHT_PAPER, enabled).apply()
-        }
+        } catch (_: Throwable) {}
     }
 }

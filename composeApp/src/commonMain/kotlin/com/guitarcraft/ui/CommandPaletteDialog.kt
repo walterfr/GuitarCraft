@@ -86,7 +86,7 @@ fun CommandPaletteDialog(
     }
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        try { focusRequester.requestFocus() } catch (_: Throwable) {}
     }
 
     LaunchedEffect(query) {
@@ -99,7 +99,7 @@ fun CommandPaletteDialog(
 
     LaunchedEffect(selectedIndex, entries.size) {
         if (entries.isNotEmpty() && selectedIndex in entries.indices) {
-            runCatching { listState.animateScrollToItem(selectedIndex) }
+            try { listState.animateScrollToItem(selectedIndex) } catch (_: Throwable) {}
         }
     }
 

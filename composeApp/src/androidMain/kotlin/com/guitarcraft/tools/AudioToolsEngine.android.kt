@@ -44,12 +44,12 @@ actual class MetronomePlayer {
             this.beatsPerBar = beatsPerBar.coerceIn(1, 12)
             val createdTrack = runCatching { ensureAudioTrackLocked() }.getOrNull() ?: return
             if (createdTrack.state != AudioTrack.STATE_INITIALIZED) {
-                runCatching { createdTrack.release() }
+                try { createdTrack.release() } catch (_: Throwable) {}
                 audioTrack = null
                 return
             }
             activeTrack = createdTrack
-            runCatching { activeTrack.play() }
+            try { activeTrack.play() } catch (_: Throwable) {}
             running = true
             generation++
             gen = generation
@@ -83,13 +83,13 @@ actual class MetronomePlayer {
             trackToPause = audioTrack
         }
         if (trackToPause != null) {
-            runCatching {
+            try {
                 trackToPause.pause()
                 trackToPause.flush()
-            }
+            } catch (_: Throwable) {}
         }
         if (threadToJoin != null && threadToJoin !== Thread.currentThread()) {
-            runCatching { threadToJoin.join(150) }
+            try { threadToJoin.join(150) } catch (_: Throwable) {}
         }
     }
 
@@ -102,7 +102,7 @@ actual class MetronomePlayer {
             audioTrack = null
         }
         if (trackToRelease != null) {
-            runCatching { trackToRelease.release() }
+            try { trackToRelease.release() } catch (_: Throwable) {}
         }
     }
 
@@ -254,18 +254,18 @@ actual class MicPitchCapturer {
 
             if (record != null) {
                 if (record.state != AudioRecord.STATE_INITIALIZED) {
-                    runCatching { record.release() }
+                    try { record.release() } catch (_: Throwable) {}
                     initError = PERMISSION_ERROR_MSG
                 } else {
                     val started = try {
                         record.startRecording()
                         true
                     } catch (_: SecurityException) {
-                        runCatching { record.release() }
+                        try { record.release() } catch (_: Throwable) {}
                         initError = PERMISSION_ERROR_MSG
                         false
                     } catch (e: Exception) {
-                        runCatching { record.release() }
+                        try { record.release() } catch (_: Throwable) {}
                         initError = e.message ?: PERMISSION_ERROR_MSG
                         false
                     }
@@ -304,13 +304,13 @@ actual class MicPitchCapturer {
             workerThread = null
         }
         if (recToStop != null) {
-            runCatching {
+            try {
                 recToStop.stop()
                 recToStop.release()
-            }
+            } catch (_: Throwable) {}
         }
         if (threadToJoin != null && threadToJoin !== Thread.currentThread()) {
-            runCatching { threadToJoin.join(200) }
+            try { threadToJoin.join(200) } catch (_: Throwable) {}
         }
     }
 
