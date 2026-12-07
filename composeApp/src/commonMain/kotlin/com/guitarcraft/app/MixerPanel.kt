@@ -1,5 +1,6 @@
 package com.guitarcraft.app
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,17 +67,17 @@ fun MixerPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Mixer de Faixas",
+                    text = tr("Track Mixer"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { onMixChange(TrackMixState()) }) {
-                        Text("Resetar")
+                        Text(tr("Reset"))
                     }
                     OutlinedButton(onClick = onClose) {
-                        Text("Fechar")
+                        Text(tr("Close"))
                     }
                 }
             }

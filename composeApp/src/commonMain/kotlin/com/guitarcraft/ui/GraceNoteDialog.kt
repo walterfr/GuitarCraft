@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -121,13 +122,13 @@ fun GraceNoteDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Grace Note (Apojatura)",
+                        text = tr("Grace Note (Appoggiatura)"),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Casa $fret",
+                        text = tr("Fret %1", fret),
                         color = GRACE_AMBER,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -153,7 +154,7 @@ fun GraceNoteDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Casa da Grace Note (0..$safeMaxFret)",
+                                text = tr("Grace note fret (0..%1)", safeMaxFret),
                                 color = GRACE_MUTED,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -216,7 +217,7 @@ fun GraceNoteDialog(
                 // Duration chips
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Duração",
+                        text = tr("Duration"),
                         color = GRACE_MUTED,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -239,7 +240,7 @@ fun GraceNoteDialog(
                 // Timing chips
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Posição Rítmica",
+                        text = tr("Rhythmic Position"),
                         color = GRACE_MUTED,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -249,13 +250,13 @@ fun GraceNoteDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         GraceChip(
-                            label = "Antes do tempo",
+                            label = tr("Before the beat"),
                             selected = !onBeat,
                             modifier = Modifier.weight(1f),
                             onClick = { onBeat = false },
                         )
                         GraceChip(
-                            label = "No tempo",
+                            label = tr("On the beat"),
                             selected = onBeat,
                             modifier = Modifier.weight(1f),
                             onClick = { onBeat = true },
@@ -266,7 +267,7 @@ fun GraceNoteDialog(
                 // Transition chips
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Transição",
+                        text = tr("Transition"),
                         color = GRACE_MUTED,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -276,19 +277,19 @@ fun GraceNoteDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         GraceChip(
-                            label = "Normal",
+                            label = tr("Normal"),
                             selected = transition == GraceTransition.NORMAL,
                             modifier = Modifier.weight(1f),
                             onClick = { transition = GraceTransition.NORMAL },
                         )
                         GraceChip(
-                            label = "Slide",
+                            label = tr("Slide"),
                             selected = transition == GraceTransition.SLIDE,
                             modifier = Modifier.weight(1f),
                             onClick = { transition = GraceTransition.SLIDE },
                         )
                         GraceChip(
-                            label = "Hammer / Pull",
+                            label = tr("Hammer / Pull"),
                             selected = transition == GraceTransition.HOPO,
                             modifier = Modifier.weight(1f),
                             onClick = { transition = GraceTransition.HOPO },
@@ -307,7 +308,7 @@ fun GraceNoteDialog(
                             onClick = { onApply(null) },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         ) {
-                            Text("Remover", color = GRACE_DANGER, fontSize = 12.sp)
+                            Text(tr("Remove"), color = GRACE_DANGER, fontSize = 12.sp)
                         }
                     } else {
                         Row {}
@@ -318,7 +319,7 @@ fun GraceNoteDialog(
                             onClick = onDismiss,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("Cancelar", fontSize = 12.sp)
+                            Text(tr("Cancel"), fontSize = 12.sp)
                         }
                         Button(
                             onClick = {
@@ -338,7 +339,7 @@ fun GraceNoteDialog(
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         ) {
-                            Text("Aplicar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Apply"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -123,7 +124,7 @@ fun PianoKeyboardPanel(
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = "Teclado Piano (C2–B5)",
+                        text = tr("Piano Keyboard (C2–B5)"),
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -143,7 +144,7 @@ fun PianoKeyboardPanel(
                     onClick = onClose,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text("Fechar", fontSize = 11.sp)
+                    Text(tr("Close"), fontSize = 11.sp)
                 }
             }
 

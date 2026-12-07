@@ -1,5 +1,6 @@
 package com.guitarcraft.app
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1311,7 +1312,7 @@ fun TabView(
                     .height(totalHeightDp)
                     .semantics {
                         contentDescription =
-                            "Ajuste de larguras: arraste a alça no fim de cada compasso para mudar a largura, ou use Largura do compasso no Inspetor"
+                            tr("Width adjustment: drag the handle at the end of each bar to change its width, or use Bar width in the Inspector")
                     },
             ) {
                 val dp = 1.dp.toPx() * zoom
@@ -1344,7 +1345,7 @@ private fun PercussionLegendStrip(palette: TabPalette) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = "Bateria:",
+            text = tr("Drums:"),
             color = palette.mutedText,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,

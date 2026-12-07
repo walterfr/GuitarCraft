@@ -1,5 +1,6 @@
 package com.guitarcraft.app
 
+import com.guitarcraft.i18n.tr
 import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
@@ -84,12 +85,12 @@ object DesktopScorePrinter {
         job.setPrintable(printable)
 
         if (!job.printDialog()) {
-            return@runCatching "Print cancelled"
+            return@runCatching tr("Print cancelled")
         }
 
         job.print()
         val pages = printable.pageCountFor(job.defaultPage())
-        "Sent $pages page(s) to printer"
+        tr("Sent %1 page(s) to printer", pages)
     }
 
     private data class PlacedSystem(

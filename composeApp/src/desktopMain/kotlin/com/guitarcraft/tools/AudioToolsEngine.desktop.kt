@@ -1,5 +1,6 @@
 package com.guitarcraft.tools
 
+import com.guitarcraft.i18n.tr
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.LineUnavailableException
@@ -206,10 +207,10 @@ actual class MicPitchCapturer {
                     start()
                 }
             } catch (e: LineUnavailableException) {
-                onError(e.message ?: "Microfone indisponível")
+                onError(e.message ?: tr("Microphone unavailable"))
                 return
             } catch (e: Exception) {
-                onError(e.message ?: "Erro ao iniciar captura de áudio")
+                onError(e.message ?: tr("Error starting audio capture"))
                 return
             }
             line = captureLine
@@ -274,14 +275,14 @@ actual class MicPitchCapturer {
                     captureLine.read(byteBuf, offset, byteBuf.size - offset)
                 } catch (e: Exception) {
                     if (running && !closed && generation == gen) {
-                        onError(e.message ?: "Erro na leitura do microfone")
+                        onError(e.message ?: tr("Error reading microphone"))
                     }
                     readFailed = true
                     -1
                 }
                 if (read <= 0) {
                     if (read < 0 && running && !closed && generation == gen && !readFailed) {
-                        onError("Falha na captura do microfone")
+                        onError(tr("Microphone capture failed"))
                     }
                     readFailed = true
                     break

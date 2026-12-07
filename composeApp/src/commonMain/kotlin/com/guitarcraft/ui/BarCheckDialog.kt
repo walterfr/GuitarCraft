@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,13 +76,13 @@ fun BarCheckDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Verificação de Duração dos Compassos",
+                        text = tr("Bar Duration Check"),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "${issues.size} ${if (issues.size == 1) "ocorrência" else "ocorrências"}",
+                        text = tr(if (issues.size == 1) "%1 issue" else "%1 issues", issues.size),
                         color = if (issues.isEmpty()) CHECK_GREEN else CHECK_AMBER,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -102,7 +103,7 @@ fun BarCheckDialog(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Todos os compassos estão com duração exata!",
+                                text = tr("All bars have the exact duration!"),
                                 color = CHECK_GREEN,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -145,7 +146,7 @@ fun BarCheckDialog(
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         Text(
-                                            text = "Faixa ${issue.trackIndex + 1} · Compasso ${issue.barIndex + 1} · Voz ${issue.voiceIndex + 1} — Esperado: ${formatBeatCount(issue.expectedTicks)} / Atual: ${formatBeatCount(issue.actualTicks)}",
+                                            text = tr("Track %1 · Bar %2 · Voice %3 — Expected: %4 / Actual: %5", issue.trackIndex + 1, issue.barIndex + 1, issue.voiceIndex + 1, formatBeatCount(issue.expectedTicks), formatBeatCount(issue.actualTicks)),
                                             color = Color.White,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
@@ -153,7 +154,7 @@ fun BarCheckDialog(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = "Clique para ir ao compasso",
+                                            text = tr("Click to go to the bar"),
                                             color = CHECK_MUTED,
                                             fontSize = 10.sp,
                                         )
@@ -192,7 +193,7 @@ fun BarCheckDialog(
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text("Completar / Reduzir Pausas", fontSize = 12.sp)
+                        Text(tr("Complete / Reduce Rests"), fontSize = 12.sp)
                     }
                     Button(
                         onClick = onArrangeBars,
@@ -202,13 +203,13 @@ fun BarCheckDialog(
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text("Bar Arranger", fontSize = 12.sp)
+                        Text(tr("Bar Arranger"), fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = onDismiss,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     ) {
-                        Text("Fechar", fontSize = 12.sp)
+                        Text(tr("Close"), fontSize = 12.sp)
                     }
                 }
             }

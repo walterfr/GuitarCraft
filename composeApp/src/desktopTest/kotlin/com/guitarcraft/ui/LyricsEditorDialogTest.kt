@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.I18n
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +14,8 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class LyricsEditorDialogTest {
+    init { I18n.language = "pt" } // these tests look nodes up by pt-BR text
+
     @Test
     fun saveStoresZeroBasedStartBarAndDropsBlankLines() = runComposeUiTest {
         var saved: List<LyricLine>? = null

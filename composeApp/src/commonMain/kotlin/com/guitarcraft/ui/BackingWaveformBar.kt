@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -170,7 +171,7 @@ fun BackingWaveformBar(
             ) {
                 Icon(
                     imageVector = StudioIcons.Volume,
-                    contentDescription = "Volume",
+                    contentDescription = tr("Volume"),
                     tint = BACKING_MUTED,
                     modifier = Modifier.size(13.dp),
                 )
@@ -209,7 +210,7 @@ fun BackingWaveformBar(
             ) {
                 Icon(
                     imageVector = StudioIcons.Close,
-                    contentDescription = "Remover Backing Track",
+                    contentDescription = tr("Remove Backing Track"),
                     tint = BACKING_DANGER,
                     modifier = Modifier
                         .padding(4.dp)

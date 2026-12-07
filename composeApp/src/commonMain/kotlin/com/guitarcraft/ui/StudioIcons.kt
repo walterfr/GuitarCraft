@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -11,7 +12,7 @@ import androidx.compose.ui.unit.dp
 
 object StudioIcons {
     val Play: ImageVector by lazy {
-        studioIcon("Play") {
+        studioIcon(tr("Play")) {
             moveTo(6f, 4f)
             lineTo(19f, 12f)
             lineTo(6f, 20f)
@@ -292,7 +293,7 @@ object StudioIcons {
     }
 
     val Piano: ImageVector by lazy {
-        studioIcon("Piano") {
+        studioIcon(tr("Piano")) {
             roundedRect(3f, 5f, 18f, 14f, 2f)
             moveTo(6.5f, 5f)
             lineTo(6.5f, 13f)
@@ -489,7 +490,7 @@ object StudioIcons {
     }
 
     val Volume: ImageVector by lazy {
-        studioIcon("Volume") {
+        studioIcon(tr("Volume")) {
             moveTo(4f, 9.5f)
             lineTo(7.5f, 9.5f)
             lineTo(12.5f, 5f)

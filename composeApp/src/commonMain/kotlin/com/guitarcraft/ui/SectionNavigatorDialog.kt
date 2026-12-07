@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -96,7 +97,7 @@ fun SectionNavigatorDialog(
         } else {
             allSections.filter { entry ->
                 val ts = "${entry.masterBar.timeSignature.numerator}/${entry.masterBar.timeSignature.denominator}"
-                val haystack = "Compasso ${entry.barIndex + 1} $ts ${entry.marker.title}"
+                val haystack = tr("Bar %1 %2 %3", entry.barIndex + 1, ts, entry.marker.title)
                 tokens.all { token -> haystack.contains(token, ignoreCase = true) }
             }
         }
@@ -135,13 +136,13 @@ fun SectionNavigatorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Navegador de Seções",
+                        text = tr("Section Navigator"),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "${allSections.size} ${if (allSections.size == 1) "seção" else "seções"}",
+                        text = tr(if (allSections.size == 1) "%1 section" else "%1 sections", allSections.size),
                         color = SEC_MUTED,
                         fontSize = 11.sp,
                     )
@@ -153,7 +154,7 @@ fun SectionNavigatorDialog(
                     onValueChange = { searchQuery = it },
                     placeholder = {
                         Text(
-                            text = "Filtrar seções por título ou compasso...",
+                            text = tr("Filter sections by title or bar..."),
                             color = SEC_MUTED,
                             fontSize = 12.sp,
                         )
@@ -185,9 +186,9 @@ fun SectionNavigatorDialog(
                     ) {
                         Text(
                             text = if (allSections.isEmpty()) {
-                                "Nenhuma seção marcada na partitura."
+                                tr("No sections marked in the score.")
                             } else {
-                                "Nenhuma seção encontrada para \"$searchQuery\"."
+                                tr("No sections found for \"%1\".", searchQuery)
                             },
                             color = SEC_MUTED,
                             fontSize = 12.sp,
@@ -227,7 +228,7 @@ fun SectionNavigatorDialog(
                                         shape = RoundedCornerShape(5.dp),
                                     ) {
                                         Text(
-                                            text = "Compasso ${entry.barIndex + 1}",
+                                            text = tr("Bar %1", entry.barIndex + 1),
                                             color = if (isCurrent) SEC_AMBER else Color(0xFF93C5FD),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -278,7 +279,7 @@ fun SectionNavigatorDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Seção do Compasso ${currentBarIndex + 1}",
+                            text = tr("Section of Bar %1", currentBarIndex + 1),
                             color = SEC_AMBER,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -288,7 +289,7 @@ fun SectionNavigatorDialog(
                             onValueChange = { sectionTitle = it },
                             placeholder = {
                                 Text(
-                                    text = "Ex.: Intro, Verso, Refrão, Solo...",
+                                    text = tr("E.g. Intro, Verse, Chorus, Solo..."),
                                     color = SEC_MUTED,
                                     fontSize = 12.sp,
                                 )
@@ -320,7 +321,7 @@ fun SectionNavigatorDialog(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 ) {
                                     Text(
-                                        text = "Remover",
+                                        text = tr("Remove"),
                                         color = if (existingTitle.isNotEmpty()) SEC_DANGER else SEC_MUTED,
                                         fontSize = 12.sp,
                                     )
@@ -339,7 +340,7 @@ fun SectionNavigatorDialog(
                                     ),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
-                                    Text("Salvar Seção", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(tr("Save Section"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -354,7 +355,7 @@ fun SectionNavigatorDialog(
                         onClick = onDismiss,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     ) {
-                        Text("Fechar", fontSize = 12.sp)
+                        Text(tr("Close"), fontSize = 12.sp)
                     }
                 }
             }

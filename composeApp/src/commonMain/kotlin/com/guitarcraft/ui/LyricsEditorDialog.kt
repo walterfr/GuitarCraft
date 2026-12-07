@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,9 +90,9 @@ fun LyricsEditorDialog(
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Letra — $trackName", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(tr("Lyrics — %1", trackName), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Sílabas separadas por espaço ou hífen, uma por nota (pausas são ignoradas), a partir do compasso indicado.",
+                    tr("Syllables separated by space or hyphen, one per note (rests are ignored), starting at the given bar."),
                     color = LYR_MUTED,
                     fontSize = 11.sp,
                 )
@@ -104,7 +105,7 @@ fun LyricsEditorDialog(
                             OutlinedTextField(
                                 value = bars[i],
                                 onValueChange = { v -> bars[i] = v.filter { it.isDigit() }.take(4) },
-                                label = { Text("Compasso", fontSize = 10.sp, color = LYR_MUTED) },
+                                label = { Text(tr("Bar"), fontSize = 10.sp, color = LYR_MUTED) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 colors = fieldColors,
@@ -113,7 +114,7 @@ fun LyricsEditorDialog(
                             OutlinedTextField(
                                 value = texts[i],
                                 onValueChange = { texts[i] = it },
-                                label = { Text("Linha ${i + 1}", fontSize = 10.sp, color = LYR_MUTED) },
+                                label = { Text(tr("Line %1", i + 1), fontSize = 10.sp, color = LYR_MUTED) },
                                 minLines = 2,
                                 maxLines = 4,
                                 colors = fieldColors,
@@ -126,7 +127,7 @@ fun LyricsEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    OutlinedButton(onClick = onDismiss) { Text("Cancelar", color = LYR_MUTED) }
+                    OutlinedButton(onClick = onDismiss) { Text(tr("Cancel"), color = LYR_MUTED) }
                     Button(
                         onClick = {
                             onApply(
@@ -136,7 +137,7 @@ fun LyricsEditorDialog(
                             )
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = LYR_AMBER, contentColor = Color.Black),
-                    ) { Text("Salvar") }
+                    ) { Text(tr("Save")) }
                 }
             }
         }

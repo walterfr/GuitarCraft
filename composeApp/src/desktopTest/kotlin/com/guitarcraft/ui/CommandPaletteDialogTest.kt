@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.I18n
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
@@ -13,6 +14,8 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class CommandPaletteDialogTest {
+    init { I18n.language = "pt" } // these tests look nodes up by pt-BR text
+
     private fun runPalette(
         actions: List<CommandAction>,
         block: androidx.compose.ui.test.ComposeUiTest.() -> Unit,

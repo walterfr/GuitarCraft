@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -52,15 +53,15 @@ private data class DrumGroup(
 
 private val DRUM_GROUPS: List<DrumGroup> = listOf(
     DrumGroup(
-        title = "Pratos & Chimbal",
+        title = tr("Cymbals & Hi-hat"),
         midis = listOf(42, 44, 46, 49, 51, 53, 55, 57),
     ),
     DrumGroup(
-        title = "Caixa & Tons",
+        title = tr("Snare & Toms"),
         midis = listOf(37, 38, 40, 48, 47, 45, 41),
     ),
     DrumGroup(
-        title = "Bumbo & Percussão",
+        title = tr("Kick & Percussion"),
         midis = listOf(36, 35, 39, 54, 56),
     ),
 )
@@ -103,7 +104,7 @@ fun DrumKitPanel(
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = "Kit de Bateria GM (Clique para inserir)",
+                        text = tr("GM Drum Kit (click to insert)"),
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -123,7 +124,7 @@ fun DrumKitPanel(
                     onClick = onClose,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text("Fechar", fontSize = 11.sp)
+                    Text(tr("Close"), fontSize = 11.sp)
                 }
             }
 

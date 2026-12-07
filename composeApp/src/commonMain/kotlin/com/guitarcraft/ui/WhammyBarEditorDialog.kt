@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -82,7 +83,7 @@ private data class WhammyPreset(
 )
 
 private val WHAMMY_PRESETS = listOf(
-    WhammyPreset("Limpar", emptyList()),
+    WhammyPreset(tr("Clear"), emptyList()),
     WhammyPreset("Dip (-1)", listOf(BendPoint(0, 0), BendPoint(50, -100), BendPoint(100, 0))),
     WhammyPreset("Dive (-3)", listOf(BendPoint(0, 0), BendPoint(50, -300), BendPoint(100, -300))),
     WhammyPreset("Dive Bomb (-6)", listOf(BendPoint(0, 0), BendPoint(100, -600))),
@@ -169,7 +170,7 @@ fun WhammyBarEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Editor de Alavanca (Whammy Bar)",
+                        text = tr("Whammy Bar Editor"),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -189,9 +190,9 @@ fun WhammyBarEditorDialog(
 
                 Text(
                     text = if (selectedPoint != null) {
-                        "Ponto selecionado: ${selectedPoint.position}% · ${formatWhammyValue(selectedPoint.value)}  |  Toque no grid para adicionar ou arraste"
+                        tr("Selected point: %1% · %2  |  Tap the grid to add or drag", selectedPoint.position, formatWhammyValue(selectedPoint.value))
                     } else {
-                        "Toque no grid (-6 a +3) para adicionar pontos ou escolha um preset"
+                        tr("Tap the grid (-6 to +3) to add points or pick a preset")
                     },
                     color = WHAMMY_MUTED,
                     fontSize = 11.sp,
@@ -453,7 +454,7 @@ fun WhammyBarEditorDialog(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Text(
-                            "Remover ponto",
+                            tr("Remove point"),
                             color = if (selectedPoint != null) WHAMMY_DANGER else WHAMMY_MUTED,
                             fontSize = 12.sp,
                         )
@@ -464,7 +465,7 @@ fun WhammyBarEditorDialog(
                             onClick = onDismiss,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("Cancelar", fontSize = 12.sp)
+                            Text(tr("Cancel"), fontSize = 12.sp)
                         }
                         Button(
                             onClick = {
@@ -479,7 +480,7 @@ fun WhammyBarEditorDialog(
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         ) {
-                            Text("Aplicar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Apply"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -489,7 +490,7 @@ fun WhammyBarEditorDialog(
 }
 
 private fun formatWhammyValue(value: Int): String {
-    if (value == 0) return "0 (Neutro)"
+    if (value == 0) return tr("0 (Neutral)")
     val sign = if (value > 0) "+" else "-"
     val absVal = abs(value)
     val whole = absVal / 100
@@ -498,6 +499,6 @@ private fun formatWhammyValue(value: Int): String {
 }
 
 private fun formatWhammySummary(value: Int): String {
-    if (value == 0) return "Neutro (0)"
-    return "Alavanca ${formatWhammyValue(value)}"
+    if (value == 0) return tr("Neutral (0)")
+    return tr("Whammy bar %1", formatWhammyValue(value))
 }
