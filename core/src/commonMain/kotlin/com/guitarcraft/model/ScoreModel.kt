@@ -74,7 +74,14 @@ data class MasterBar(
     val isAnacrusis: Boolean = false,
     /** End barline style. NORMAL falls back to [isDoubleBar]; repeats override at render time. */
     val barline: BarlineStyle = BarlineStyle.NORMAL,
+    /** Manual Design Mode width multiplier for this bar's content (1 = automatic proportional spacing). */
+    val widthScale: Float = 1f,
 ) {
+    companion object {
+        const val MIN_WIDTH_SCALE = 0.5f
+        const val MAX_WIDTH_SCALE = 3f
+    }
+
     /** Bar is allowed to differ from the time signature length. */
     val hasFlexibleLength: Boolean get() = isFreeTime || isAnacrusis
 

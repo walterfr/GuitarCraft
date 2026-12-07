@@ -64,6 +64,15 @@ class Gp7WriterTest {
     }
 
     @Test
+    fun roundTripsManualBarWidths() {
+        val base = buildRichSyntheticScore()
+        val scaled = base.copy(masterBars = base.masterBars.mapIndexed { i, mb -> if (i == 1) mb.copy(widthScale = 1.5f) else mb })
+        val reloaded = ScoreLoader().read(Gp7Writer().write(scaled))
+        assertEquals(1.5f, reloaded.masterBars[1].widthScale)
+        assertTrue(reloaded.masterBars.filterIndexed { i, _ -> i != 1 }.all { it.widthScale == 1f })
+    }
+
+    @Test
     fun roundTripsReEntrantFourStringTunings() {
         val base = buildRichSyntheticScore()
         val guitar = base.tracks.first()

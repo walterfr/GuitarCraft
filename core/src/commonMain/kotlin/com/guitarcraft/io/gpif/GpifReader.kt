@@ -99,6 +99,9 @@ class GpifReader {
                     isFreeTime = isFreeTime,
                     isAnacrusis = isAnacrusis,
                     barline = gcBarline ?: BarlineStyle.NORMAL,
+                    widthScale = mbEl.childText("GcBarWidth")?.trim()?.toFloatOrNull()
+                        ?.takeIf { it.isFinite() }
+                        ?.coerceIn(MasterBar.MIN_WIDTH_SCALE, MasterBar.MAX_WIDTH_SCALE) ?: 1f,
                     marker = marker,
                     tripletFeel = tripletFeel,
                     directions = directions,

@@ -99,6 +99,22 @@ class MasterBarNotationTest {
         assertEquals(BarlineStyle.NORMAL, mb.endBarline)
     }
 
+    @Test
+    fun barWidthScaleIsOneUndoableCommandOverSelectionAndClamped() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 3))
+        editor.setBarWidthScale(1.5f)
+        assertEquals(listOf(1.5f, 1f, 1f), editor.score.masterBars.map { it.widthScale })
+        editor.setBarWidthScale(99f, 1..2)
+        assertEquals(listOf(1.5f, MasterBar.MAX_WIDTH_SCALE, MasterBar.MAX_WIDTH_SCALE), editor.score.masterBars.map { it.widthScale })
+        editor.undo()
+        assertEquals(listOf(1.5f, 1f, 1f), editor.score.masterBars.map { it.widthScale })
+        editor.resetBarWidthScale()
+        assertEquals(1f, editor.score.masterBars[0].widthScale)
+        editor.undo()
+        editor.undo()
+        assertEquals(listOf(1f, 1f, 1f), editor.score.masterBars.map { it.widthScale })
+    }
+
     private fun assertRoundTrip(reloaded: Score) {
         val m = reloaded.masterBars
         assertTrue(m[0].isAnacrusis)

@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlin.math.roundToInt
 import com.guitarcraft.app.AppPreferences
 import com.guitarcraft.app.CustomTuning
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +96,8 @@ fun InspectorPanel(
     modifier: Modifier = Modifier,
     /** Optional (freeTime, anacrusis, barline) setter; null hides the controls. */
     onBarNotation: ((Boolean?, Boolean?, BarlineStyle?) -> Unit)? = null,
+    /** Optional manual bar width scale setter (1 = automatic); null hides the control. */
+    onBarWidthScale: ((Float) -> Unit)? = null,
 ) {
     var selectedTab by remember { mutableStateOf(0) } // 0 = Música, 1 = Faixa
 
@@ -161,6 +166,7 @@ fun InspectorPanel(
                         onUpdateMasterBar = onUpdateMasterBar,
                         onTransposeScore = onTransposeScore,
                         onBarNotation = onBarNotation,
+                        onBarWidthScale = onBarWidthScale,
                     )
                 } else {
                     TrackInspectorTab(
@@ -188,6 +194,7 @@ private fun SongInspectorTab(
     onUpdateMasterBar: (TimeSignature?, Int?, Boolean?, Int?, String?, Boolean) -> Unit,
     onTransposeScore: (Int) -> Unit,
     onBarNotation: ((Boolean?, Boolean?, BarlineStyle?) -> Unit)? = null,
+    onBarWidthScale: ((Float) -> Unit)? = null,
 ) {
     val masterBar = score.masterBars.getOrNull(cursor.barIndex) ?: MasterBar(index = cursor.barIndex)
 
@@ -437,6 +444,45 @@ private fun SongInspectorTab(
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+        }
+        if (onBarWidthScale != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Largura do compasso", color = Color.White, fontSize = 12.sp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ChipBtn(
+                        label = "−",
+                        selected = false,
+                        enabled = masterBar.widthScale > MasterBar.MIN_WIDTH_SCALE,
+                        modifier = Modifier.semantics { contentDescription = "Diminuir largura do compasso" },
+                    ) { onBarWidthScale(masterBar.widthScale - 0.1f) }
+                    Text(
+                        text = "${(masterBar.widthScale * 100).roundToInt()}%",
+                        color = INSP_ACCENT,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { contentDescription = "Largura do compasso ${(masterBar.widthScale * 100).roundToInt()} por cento" },
+                    )
+                    ChipBtn(
+                        label = "+",
+                        selected = false,
+                        enabled = masterBar.widthScale < MasterBar.MAX_WIDTH_SCALE,
+                        modifier = Modifier.semantics { contentDescription = "Aumentar largura do compasso" },
+                    ) { onBarWidthScale(masterBar.widthScale + 0.1f) }
+                }
+            }
+            ChipBtn(
+                label = "Padrão",
+                selected = false,
+                enabled = masterBar.widthScale != 1f,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Restaurar largura padrão do compasso" },
+            ) { onBarWidthScale(1f) }
         }
     }
 

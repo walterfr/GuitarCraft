@@ -25,9 +25,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -45,6 +50,8 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -127,6 +134,14 @@ private val LightPaperPalette = TabPalette(
     stem = Color(0xFF1F2937),
 )
 
+/** Design Mode drag handle at a bar's right barline: [rect] in canvas px, [barWidthDp] and [scale] at gesture start. */
+private data class DesignHandle(
+    val barIndex: Int,
+    val rect: Rect,
+    val barWidthDp: Float,
+    val scale: Float,
+)
+
 private data class TrackStripInSystem(
     val track: Track,
     val scoreLayout: ScoreLayout,
@@ -178,6 +193,8 @@ fun TabView(
     enableMultirests: Boolean = false,
     focusActiveTrack: Boolean = false,
     horizontalLayout: Boolean = false,
+    designMode: Boolean = false,
+    onBarWidthScale: ((barIndex: Int, scale: Float) -> Unit)? = null,
 ) {
     val zoom = zoomScale.coerceIn(0.6f, 1.8f)
     val palette = if (lightPaperTheme) LightPaperPalette else DarkPalette
@@ -186,7 +203,14 @@ fun TabView(
 
     val textMeasurer = rememberTextMeasurer()
     val layoutEngine = remember(maxSystemWidth) { ScoreLayoutEngine(maxSystemWidth = maxSystemWidth) }
-    val rawScoreLayout = remember(score, track, layoutEngine) { layoutEngine.layout(score, track) }
+    // Design Mode: live width of the bar being dragged; committed (one undo step) on release only.
+    var dragWidth by remember { mutableStateOf<Pair<Int, Float>?>(null) }
+    val layoutScore = remember(score, dragWidth) {
+        dragWidth?.let { (bi, w) ->
+            score.copy(masterBars = score.masterBars.mapIndexed { i, mb -> if (i == bi) mb.copy(widthScale = w) else mb })
+        } ?: score
+    }
+    val rawScoreLayout = remember(layoutScore, track, layoutEngine) { layoutEngine.layout(layoutScore, track) }
     val multirestGroups = remember(score, track, enableMultirests, isMultiTrack) {
         if (enableMultirests && !isMultiTrack) {
             MultirestGrouper.groupEmptyBars(score, track)
@@ -321,7 +345,7 @@ fun TabView(
         belowTabSpaceDp
 
     val multiTrackSystems = remember(
-        score,
+        layoutScore,
         isMultiTrack,
         showStandardNotation,
         showChordDiagrams,
@@ -333,7 +357,7 @@ fun TabView(
             emptyList()
         } else {
             buildMultiTrackSystems(
-                score = score,
+                score = layoutScore,
                 layoutEngine = layoutEngine,
                 maxSystemWidth = maxSystemWidth,
                 showStandardNotation = showStandardNotation,
@@ -557,6 +581,47 @@ fun TabView(
             }
         }
 
+        // Design Mode: one drag handle per bar at its right barline (px rects in canvas space).
+        fun designHandles(dp: Float): List<DesignHandle> {
+            if (!designMode) return emptyList()
+            val leftMargin = leftMarginDp * dp
+            val halfW = 2f * dp
+            val out = ArrayList<DesignHandle>()
+            fun add(bar: BarLayout, top: Float, bottom: Float) {
+                val x = leftMargin + (bar.x + bar.width) * dp
+                out.add(
+                    DesignHandle(
+                        barIndex = bar.barIndex,
+                        rect = Rect(x - halfW, top, x + halfW, bottom),
+                        barWidthDp = bar.width,
+                        scale = score.masterBars.getOrNull(bar.barIndex)?.widthScale ?: 1f,
+                    ),
+                )
+            }
+            if (isMultiTrack) {
+                for (sys in multiTrackSystems) {
+                    val first = sys.tracks.firstOrNull() ?: continue
+                    val last = sys.tracks.last()
+                    val top = (sys.yOffsetDp + first.yOffsetInSystemDp + first.aboveSpaceDp) * dp
+                    val bottom = (sys.yOffsetDp + last.yOffsetInSystemDp + last.stripHeightDp) * dp
+                    first.bars.forEach { add(it, top, bottom) }
+                }
+            } else {
+                for (sys in scoreLayout.systems) {
+                    val staffTop = topMarginDp * dp + sys.systemIndex * systemStepDp * dp
+                    val tabTop = if (showStandardNotation) {
+                        staffTop + (notationHeightDp + notationToTabGapDp) * dp
+                    } else {
+                        staffTop
+                    }
+                    sys.bars.forEach { add(it, staffTop, tabTop + tabHeightDp * dp) }
+                }
+            }
+            return out
+        }
+        val handlesProvider by rememberUpdatedState(::designHandles)
+        val barWidthCallback by rememberUpdatedState(onBarWidthScale)
+
         val canvasModifier = Modifier
             .width(totalWidthDp)
             .height(totalHeightDp)
@@ -633,6 +698,35 @@ fun TabView(
                     }
                 } else {
                     base
+                }
+            }
+            .let { base ->
+                if (!designMode || onBarWidthScale == null) {
+                    base
+                } else {
+                    base.pointerInput(designMode, zoom) {
+                        // Mouse (primary button) and touch: drag a handle live, commit one undo step on release.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+                            val dpPx = density.density * zoom
+                            val slop = (if (down.type == PointerType.Touch) 16f else 6f) * dpPx
+                            val handle = handlesProvider(dpPx).firstOrNull { h ->
+                                abs(down.position.x - h.rect.center.x) <= slop && down.position.y in h.rect.top..h.rect.bottom
+                            } ?: return@awaitEachGesture
+                            down.consume()
+                            var latest = handle.scale
+                            val completed = drag(down.id) { change ->
+                                change.consume()
+                                val dxDp = (change.position.x - down.position.x) / dpPx
+                                latest = (handle.scale * (handle.barWidthDp + dxDp) / handle.barWidthDp)
+                                    .coerceIn(MasterBar.MIN_WIDTH_SCALE, MasterBar.MAX_WIDTH_SCALE)
+                                dragWidth = handle.barIndex to latest
+                            }
+                            if (completed && latest != handle.scale) barWidthCallback?.invoke(handle.barIndex, latest)
+                            dragWidth = null
+                        }
+                    }
                 }
             }
 
@@ -1183,6 +1277,29 @@ fun TabView(
                             drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + LYRIC_TOP_DP * dp, lyricMaps, dp, palette, metaCache)
                         }
                     }
+                }
+            }
+        }
+        if (designMode) {
+            Canvas(
+                modifier = Modifier
+                    .width(totalWidthDp)
+                    .height(totalHeightDp)
+                    .semantics {
+                        contentDescription =
+                            "Modo Design: arraste a alça no fim de cada compasso para mudar a largura, ou use Largura do compasso no Inspetor"
+                    },
+            ) {
+                val dp = 1.dp.toPx() * zoom
+                for (h in designHandles(dp)) {
+                    drawRoundRect(
+                        color = palette.accent,
+                        topLeft = h.rect.topLeft,
+                        size = h.rect.size,
+                        cornerRadius = CornerRadius(2f * dp),
+                    )
+                    drawCircle(color = palette.accent, radius = 6f * dp, center = h.rect.center)
+                    drawCircle(color = palette.bg, radius = 2f * dp, center = h.rect.center)
                 }
             }
         }

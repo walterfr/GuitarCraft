@@ -273,6 +273,9 @@ class GpifWriter {
             // GuitarCRAFT extension; GP ignores unknown MasterBar children
             sb.append("      <GcBarline>").append(style.name).append("</GcBarline>\n")
         }
+        if (mb.widthScale != 1f) {
+            sb.append("      <GcBarWidth>").append(mb.widthScale).append("</GcBarWidth>\n")
+        }
         if (mb.marker != null && mb.marker.title.isNotEmpty()) {
             sb.append("      <Section><Text>").append(escapeXml(mb.marker.title))
                 .append("</Text></Section>\n")

@@ -194,6 +194,39 @@ class ScoreLayoutEngineTest {
     }
 
     @Test
+    fun manualBarWidthScaleWidensOnlyThatBar() {
+        fun bar(i: Int) = Bar(i, listOf(Voice(List(4) { Beat(duration = Duration.QUARTER, notes = listOf(Note(1, 0))) })))
+        val track = Track(0, "Guitar", false, listOf(64, 59, 55, 50, 45, 40), bars = List(3) { bar(it) })
+        fun widths(scale: Float): List<Float> {
+            val score = Score(
+                masterBars = List(3) { MasterBar(it, widthScale = if (it == 1) scale else 1f) },
+                tracks = listOf(track),
+            )
+            // wide system: no justification, widths are the natural ones
+            return ScoreLayoutEngine(maxSystemWidth = 5000f).layout(score, track).systems.flatMap { it.bars }.map { it.width }
+        }
+        val base = widths(1f)
+        val wide = widths(2f)
+        assertTrue(wide[1] > base[1], "scaled bar must be wider")
+        assertEquals(base[0], wide[0])
+        assertEquals(base[2], wide[2])
+        assertTrue(widths(0.5f)[1] < base[1], "scale below 1 must narrow the bar")
+        // default scale leaves layout identical to a score without any scale set
+        val plain = Score(masterBars = List(3) { MasterBar(it) }, tracks = listOf(track))
+        assertEquals(base, ScoreLayoutEngine(maxSystemWidth = 5000f).layout(plain, track).systems.flatMap { it.bars }.map { it.width })
+    }
+
+    @Test
+    fun manualBarWidthScalePushesBarsToNextSystem() {
+        fun bar(i: Int) = Bar(i, listOf(Voice(List(4) { Beat(duration = Duration.QUARTER, notes = listOf(Note(1, 0))) })))
+        val track = Track(0, "Guitar", false, listOf(64, 59, 55, 50, 45, 40), bars = List(4) { bar(it) })
+        fun systems(scale: Float) = ScoreLayoutEngine(maxSystemWidth = 920f).layout(
+            Score(masterBars = List(4) { MasterBar(it, widthScale = scale) }, tracks = listOf(track)), track,
+        ).systems.size
+        assertTrue(systems(3f) > systems(1f))
+    }
+
+    @Test
     fun laysOutRealFixturesWithValidCoordinates() {
         val loader = ScoreLoader()
         val engine = ScoreLayoutEngine(maxSystemWidth = 920f)

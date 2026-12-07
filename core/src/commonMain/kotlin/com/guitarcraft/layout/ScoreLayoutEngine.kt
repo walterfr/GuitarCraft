@@ -175,6 +175,8 @@ class ScoreLayoutEngine(
             (if (barIndex == 0) 26f else 0f)
 
         val rightPad = BASE_BAR_RIGHT_PAD + if (masterBar.repeatCount > 0) 10f else 0f
+        // manual Design Mode width: scales the content area only, paddings stay fixed
+        val widthScale = masterBar.widthScale.coerceIn(MasterBar.MIN_WIDTH_SCALE, MasterBar.MAX_WIDTH_SCALE)
 
         if (beats.isEmpty()) {
             return RawBar(
@@ -183,7 +185,8 @@ class ScoreLayoutEngine(
                 baseLeftPad = baseLeftPad,
                 systemStartExtraPad = systemStartExtraPad,
                 rightPad = rightPad,
-                naturalWidth = max(EMPTY_BAR_WIDTH, baseLeftPad + rightPad + 48f),
+                naturalWidth = (baseLeftPad + rightPad) +
+                    (max(EMPTY_BAR_WIDTH, baseLeftPad + rightPad + 48f) - baseLeftPad - rightPad) * widthScale,
                 beats = emptyList(),
                 beamGroups = emptyList(),
                 tupletSpans = emptyList(),
@@ -197,7 +200,7 @@ class ScoreLayoutEngine(
         for (i in beats.indices) {
             val beat = beats[i]
             val ticks = computeBeatTicks(beat)
-            val width = computeBeatWidth(ticks)
+            val width = computeBeatWidth(ticks) * widthScale
             val noteLayouts = beat.notes.map { note ->
                 val midi = computeMidiPitch(track, note)
                 val stavePitch = if (track.isPercussion) {

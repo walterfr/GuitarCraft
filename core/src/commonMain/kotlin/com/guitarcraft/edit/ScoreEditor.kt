@@ -787,6 +787,24 @@ class ScoreEditor(
 
     fun setBarline(style: BarlineStyle) = updateMasterBar(barline = style)
 
+    /**
+     * Sets the manual Design Mode width scale (clamped to [MasterBar.MIN_WIDTH_SCALE]..[MasterBar.MAX_WIDTH_SCALE])
+     * on [bars] as one undoable command. Defaults to the selected bar range, else the cursor bar.
+     */
+    fun setBarWidthScale(
+        scale: Float,
+        bars: IntRange = selection?.let { it.start.barIndex..it.end.barIndex } ?: cursor.barIndex..cursor.barIndex,
+    ) {
+        val clamped = if (scale.isFinite()) scale.coerceIn(MasterBar.MIN_WIDTH_SCALE, MasterBar.MAX_WIDTH_SCALE) else 1f
+        val masterBars = score.masterBars.mapIndexed { idx, mb ->
+            if (idx in bars) mb.copy(widthScale = clamped) else mb
+        }
+        applyCommand("Set bar width", score.copy(masterBars = masterBars))
+    }
+
+    fun resetBarWidthScale(bars: IntRange = selection?.let { it.start.barIndex..it.end.barIndex } ?: cursor.barIndex..cursor.barIndex) =
+        setBarWidthScale(1f, bars)
+
     fun toggleMasterBarDirection(direction: BarDirection) {
         if (score.masterBars.isEmpty()) return
         val targetIdx = cursor.barIndex.coerceIn(0, score.masterBars.lastIndex)

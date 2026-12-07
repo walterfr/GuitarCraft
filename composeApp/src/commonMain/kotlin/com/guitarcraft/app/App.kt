@@ -193,6 +193,7 @@ fun GuitarCraftApp(
     var enableMultirests by remember { mutableStateOf(false) }
     var focusActiveTrack by remember { mutableStateOf(false) }
     var horizontalLayout by remember { mutableStateOf(false) }
+    var designMode by remember { mutableStateOf(false) }
     var autoScroll by remember { mutableStateOf(true) }
 
     // Clipboard for beat, selection & bar copy/paste
@@ -1091,6 +1092,7 @@ fun GuitarCraftApp(
                         enableMultirests = enableMultirests,
                         focusActiveTrack = focusActiveTrack,
                         horizontalLayout = horizontalLayout,
+                        designMode = designMode,
                         showPalette = showPalette,
                         showInspector = showInspector,
                         bottomDock = bottomDock,
@@ -1148,6 +1150,7 @@ fun GuitarCraftApp(
                         onToggleMultirests = { enableMultirests = !enableMultirests },
                         onToggleFocusTrack = { focusActiveTrack = !focusActiveTrack },
                         onToggleHorizontalLayout = { horizontalLayout = !horizontalLayout },
+                        onToggleDesign = { designMode = !designMode },
                         onTogglePalette = { showPalette = !showPalette },
                         onToggleInspector = { showInspector = !showInspector },
                         onToggleDock = { target ->
@@ -1295,6 +1298,12 @@ fun GuitarCraftApp(
                                             enableMultirests = enableMultirests,
                                             focusActiveTrack = focusActiveTrack,
                                             horizontalLayout = horizontalLayout,
+                                            designMode = designMode,
+                                            onBarWidthScale = { barIdx, scale ->
+                                                if (isPlaying) stopPlayback()
+                                                editor.setBarWidthScale(scale, barIdx..barIdx)
+                                                syncFromEditor(true)
+                                            },
                                             onRangeStart = { barIdx, beatIdx, str ->
                                                 try { focusRequester.requestFocus() } catch (_: Throwable) {}
                                                 // Range selection works without the palette: in compact layouts the palette covers the score.
@@ -1389,6 +1398,10 @@ fun GuitarCraftApp(
                                                     freeTime?.let { editor.updateMasterBar(isFreeTime = it) }
                                                     anacrusis?.let { editor.updateMasterBar(barIndex = 0, isAnacrusis = it) }
                                                     barline?.let { editor.setBarline(it) }
+                                                    syncFromEditor(true)
+                                                },
+                                                onBarWidthScale = { scale ->
+                                                    editor.setBarWidthScale(scale)
                                                     syncFromEditor(true)
                                                 },
                                                 onClose = { showInspector = false },
@@ -1565,6 +1578,10 @@ fun GuitarCraftApp(
                                                     barline?.let { editor.setBarline(it) }
                                                     syncFromEditor(true)
                                                 },
+                                                onBarWidthScale = { scale ->
+                                                    editor.setBarWidthScale(scale)
+                                                    syncFromEditor(true)
+                                                },
                                                 onClose = { showInspector = false },
                                                 modifier = Modifier.fillMaxWidth().heightIn(max = if (showPalette) this@BoxWithConstraints.maxHeight * 0.3f else 280.dp),
                                             )
@@ -1590,6 +1607,12 @@ fun GuitarCraftApp(
                                         enableMultirests = enableMultirests,
                                         focusActiveTrack = focusActiveTrack,
                                         horizontalLayout = horizontalLayout,
+                                        designMode = designMode,
+                                        onBarWidthScale = { barIdx, scale ->
+                                            if (isPlaying) stopPlayback()
+                                            editor.setBarWidthScale(scale, barIdx..barIdx)
+                                            syncFromEditor(true)
+                                        },
                                         onRangeStart = { barIdx, beatIdx, str ->
                                             try { focusRequester.requestFocus() } catch (_: Throwable) {}
                                             // Range selection works without the palette: in compact layouts the palette covers the score.
@@ -1919,6 +1942,7 @@ fun GuitarCraftApp(
                     CommandAction("view.multirest", "Exibir", "Alternar Multirests (Pausas Agrupadas)") { enableMultirests = !enableMultirests },
                     CommandAction("view.focus", "Exibir", "Alternar Destacar Faixa Ativa (Focus)") { focusActiveTrack = !focusActiveTrack },
                     CommandAction("view.horizontal", "Exibir", "Alternar Layout Horizontal Contínuo") { horizontalLayout = !horizontalLayout },
+                    CommandAction("view.design", "Exibir", "Alternar Modo Design (largura dos compassos)") { designMode = !designMode },
                     CommandAction("view.fullscreen", "Exibir", "Alternar Tela Cheia", "F11", enabled = onToggleFullscreen != null) {
                         onToggleFullscreen?.invoke()
                     },
@@ -2481,6 +2505,7 @@ private fun TransportAndLcdBar(
     enableMultirests: Boolean,
     focusActiveTrack: Boolean,
     horizontalLayout: Boolean,
+    designMode: Boolean,
     showPalette: Boolean,
     showInspector: Boolean,
     bottomDock: BottomDock,
@@ -2500,6 +2525,7 @@ private fun TransportAndLcdBar(
     onToggleMultirests: () -> Unit,
     onToggleFocusTrack: () -> Unit,
     onToggleHorizontalLayout: () -> Unit,
+    onToggleDesign: () -> Unit,
     onTogglePalette: () -> Unit,
     onToggleInspector: () -> Unit,
     onToggleDock: (BottomDock) -> Unit,
@@ -2695,6 +2721,11 @@ private fun TransportAndLcdBar(
                     selected = horizontalLayout,
                     onClick = onToggleHorizontalLayout,
                     label = { Text("Horizontal", fontSize = 11.sp) },
+                )
+                FilterChip(
+                    selected = designMode,
+                    onClick = onToggleDesign,
+                    label = { Text("Design", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = showPalette,
