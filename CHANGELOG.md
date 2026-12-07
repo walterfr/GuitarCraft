@@ -4,6 +4,28 @@ All notable changes to **GuitarCRAFT** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-07
+
+### Added
+- **Notation:** piano grand staff (treble + bass, brace) on screen, SVG, PDF, PNG and desktop print, persisted in `.gp`; two-staff piano tracks from `.gp` files merge into one grand-staff track. Free-time bars, anacrusis (pickup bars), custom barlines, double-dotted durations, forced accidentals, manual bar widths (drag handles or Inspector).
+- **Lyrics:** per-track lyrics imported from GP4/GP5/GPIF, saved in `.gp`, round-tripped in MusicXML, edited in a lyrics dialog (`Ctrl+L`) and drawn under the TAB.
+- **Editing:** free tuning editor (1–10 strings, per-string pitch, saved custom tunings), automatic fret position optimizer (one undo step), mouse drag / long-press range selection, shortcuts for double dot and forced accidental, cavaquinho/ukulele/mandolin tuning presets.
+- **Sound:** per-track amp/pedalboard (3-band EQ, overdrive, reverb) in WAV export and Android playback; desktop live playback applies reverb only.
+- **Formats:** grace notes and fingerings read from GP3/GP4/GP5; MusicXML round-trip of bar directions, grace notes and fingerings; MusicXML import keeps only accidentals not implied by key/measure.
+- **Language:** English and Brazilian Portuguese UI, chosen in View > Language (Automatic / Português / English), applied without restart and remembered.
+- **Automation:** `guitarcraft-cli mcp` read/write-root automation server (`docs/automation.md`).
+- **Branding:** harpy eagle app icon on every platform; brand colours (amber, ink, paper) in the UI.
+
+### Changed
+- Responsive layout for phones and tablets: side panels in landscape, palette as a bounded bottom panel in portrait, transport + toggles + track selector on one row on short screens.
+- Editing palette: abbreviated buttons show their full name as a tooltip (hover / long-press) and screen-reader label.
+- Bundled sample is our own arrangement of Greensleeves; test files are generated in code (no third-party song files in the tree).
+- Feature names reworded in our own words.
+- Compose 1.13 migration (`SliderState`, `TextFieldState`); CI runs the full local gate.
+
+### Fixed
+- Editor shortcuts no longer steal keys from focused text fields; range selection works without the palette; fretboard uses the track fret count; bar-width handles respond right after the mode is switched on; free-time first bar no longer forces a time signature.
+
 ## [2.1.0] - 2026-12-06
 
 ### Added
