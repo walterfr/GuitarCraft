@@ -124,7 +124,12 @@ data class Track(
     val effectChannel: Int = 2,
     val colorRgb: Int = 0,
     val bars: List<Bar> = emptyList(),
+    /** Lyrics lines (GP3-GP5 hold up to 5 for one track; GPIF per track). Syllables follow the track's non-rest beats from [LyricLine.startBar]. */
+    val lyrics: List<LyricLine> = emptyList(),
 )
+
+/** One lyrics line: [text] split into syllables (space or '-') attached to successive played beats starting at 0-based [startBar]. */
+data class LyricLine(val startBar: Int, val text: String)
 
 data class Bar(
     val masterBarIndex: Int,
