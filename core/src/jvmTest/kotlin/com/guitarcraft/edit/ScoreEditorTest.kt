@@ -11,6 +11,7 @@ import com.guitarcraft.model.Duration
 import com.guitarcraft.model.GraceNote
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.LeftHandFinger
+import com.guitarcraft.model.LyricLine
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.MidiChannel
 import com.guitarcraft.model.Note
@@ -1430,5 +1431,15 @@ class ScoreEditorTest {
         // re-entrant order is stored as given
         editor.updateCurrentTrack(strings = listOf(67, 64, 60, 69))
         assertEquals(listOf(67, 64, 60, 69), editor.score.tracks[0].strings)
+    }
+
+    @Test
+    fun setCurrentTrackLyricsIsUndoableAndDropsBlankLines() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore())
+        val before = editor.score
+        editor.setCurrentTrackLyrics(listOf(LyricLine(1, "la-la"), LyricLine(3, "  ")))
+        assertEquals(listOf(LyricLine(1, "la-la")), editor.score.tracks[0].lyrics)
+        assertTrue(editor.undo())
+        assertEquals(before, editor.score)
     }
 }

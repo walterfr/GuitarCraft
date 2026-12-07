@@ -335,6 +335,9 @@ class GpifReader {
                     fretCount = fretCount,
                     channel = channel,
                     colorRgb = colorRgb,
+                    lyrics = tEl.child("Lyrics")?.children("Line").orEmpty()
+                        .map { LyricLine(it.childText("Offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0, it.childText("Text").orEmpty()) }
+                        .filter { it.text.isNotBlank() },
                 ),
                 staffCount = staffCount,
                 program = program,

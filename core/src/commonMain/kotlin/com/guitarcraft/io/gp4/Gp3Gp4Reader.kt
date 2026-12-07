@@ -46,12 +46,11 @@ class Gp3Gp4Reader {
         val defaultTripletFeel = if (r.readBool()) TripletFeel.EIGHTH else TripletFeel.NONE
 
         // Lyrics (GP4 only: 1 track id + 5 lines)
+        var lyricTrack = 0 // 1-based, 0 = none
+        var lyricLines = emptyList<LyricLine>()
         if (isV4) {
-            r.readInt() // lyricTrack
-            repeat(5) {
-                r.readInt() // startBar
-                r.readIntSizeString()
-            }
+            lyricTrack = r.readInt()
+            lyricLines = List(5) { LyricLine(r.readInt() - 1, r.readIntSizeString()) }.filter { it.text.isNotBlank() }
         }
 
         val tempo = r.readInt()
@@ -93,7 +92,7 @@ class Gp3Gp4Reader {
         }
 
         val tracks = trackTemplates.mapIndexed { idx, tr ->
-            tr.copy(bars = trackBars[idx])
+            tr.copy(bars = trackBars[idx], lyrics = if (idx == lyricTrack - 1) lyricLines else emptyList())
         }
 
         // Standard GP3/GP4 files end with a 4-byte zero trailer (some third-party writers omit it).

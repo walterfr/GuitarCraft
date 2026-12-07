@@ -231,6 +231,16 @@ class GpifWriter {
                 sb.append("        </Items></Property>\n")
             }
             sb.append("      </Properties></Staff></Staves>\n")
+            if (track.lyrics.isNotEmpty()) {
+                sb.append("      <Lyrics dispatched=\"true\">\n")
+                for (line in track.lyrics) {
+                    sb.append("        <Line>\n")
+                    appendTag(sb, "          ", "Text", line.text)
+                    appendTag(sb, "          ", "Offset", line.startBar.toString())
+                    sb.append("        </Line>\n")
+                }
+                sb.append("      </Lyrics>\n")
+            }
             sb.append("    </Track>\n")
         }
         sb.append("  </Tracks>\n")

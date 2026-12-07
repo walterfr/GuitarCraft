@@ -54,6 +54,16 @@ class Gp7WriterTest {
     }
 
     @Test
+    fun roundTripsTrackLyrics() {
+        val base = buildRichSyntheticScore()
+        val lyrics = listOf(LyricLine(0, "Hel-lo <wor>ld & two"), LyricLine(2, "Verse two"))
+        val original = base.copy(tracks = base.tracks.mapIndexed { i, t -> if (i == 0) t.copy(lyrics = lyrics) else t })
+        val reloaded = ScoreLoader().read(Gp7Writer().write(original))
+        assertEquals(lyrics, reloaded.tracks[0].lyrics)
+        assertTrue(reloaded.tracks.drop(1).all { it.lyrics.isEmpty() })
+    }
+
+    @Test
     fun roundTripsReEntrantFourStringTunings() {
         val base = buildRichSyntheticScore()
         val guitar = base.tracks.first()

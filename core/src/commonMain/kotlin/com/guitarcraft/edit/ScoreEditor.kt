@@ -12,6 +12,7 @@ import com.guitarcraft.model.ForcedAccidental
 import com.guitarcraft.model.GraceNote
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.LeftHandFinger
+import com.guitarcraft.model.LyricLine
 import com.guitarcraft.model.Marker
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.MidiChannel
@@ -637,6 +638,16 @@ class ScoreEditor(
         val nextScore = score.copy(tracks = updatedTracks, midiChannels = updatedChannels)
         applyCommand("Update track ${updatedTrack.name}", nextScore)
         cursor = clampCursor(score, c)
+    }
+
+    /** Replaces the current track's lyrics (blank lines dropped); undoable. */
+    fun setCurrentTrackLyrics(lines: List<LyricLine>) {
+        val c = clampCursor(score, cursor)
+        val track = score.tracks.getOrNull(c.trackIndex) ?: return
+        val clean = lines.filter { it.text.isNotBlank() }.map { it.copy(startBar = it.startBar.coerceAtLeast(0)) }
+        if (clean == track.lyrics) return
+        val tracks = score.tracks.mapIndexed { i, t -> if (i == c.trackIndex) t.copy(lyrics = clean) else t }
+        applyCommand("Edit lyrics", score.copy(tracks = tracks))
     }
 
     /** Removes notes on strings above [max]; beats left without notes become rests. */

@@ -108,6 +108,7 @@ import com.guitarcraft.ui.EditingPalettePanel
 import com.guitarcraft.ui.FretboardPanel
 import com.guitarcraft.ui.GlobalViewPanel
 import com.guitarcraft.ui.GraceNoteDialog
+import com.guitarcraft.ui.LyricsEditorDialog
 import com.guitarcraft.ui.InspectorPanel
 import com.guitarcraft.ui.PianoKeyboardPanel
 import com.guitarcraft.ui.ScaleFinderDialog
@@ -177,6 +178,7 @@ fun GuitarCraftApp(
     var showWhammyDialog by remember { mutableStateOf(false) }
     var showAutomationDialog by remember { mutableStateOf(false) }
     var showGraceDialog by remember { mutableStateOf(false) }
+    var showLyricsDialog by remember { mutableStateOf(false) }
     var showSectionNavDialog by remember { mutableStateOf(false) }
     var showSoundFontDialog by remember { mutableStateOf(false) }
     var showCommandPalette by remember { mutableStateOf(false) }
@@ -632,6 +634,10 @@ fun GuitarCraftApp(
                             showGraceDialog = !showGraceDialog
                             true
                         }
+                        event.isCtrlPressed && event.key == Key.L -> {
+                            showLyricsDialog = !showLyricsDialog
+                            true
+                        }
                         event.isAltPressed && event.key == Key.DirectionLeft -> {
                             if (editor.jumpToPrevSection()) jumpToBarAndSeek(editor.cursor.barIndex)
                             true
@@ -964,6 +970,7 @@ fun GuitarCraftApp(
                     },
                     onOpenGraceDialog = { showGraceDialog = true },
                     onOpenSectionNavigator = { showSectionNavDialog = true },
+                    onOpenLyrics = { showLyricsDialog = true },
                     onPrevSection = {
                         if (editor.jumpToPrevSection()) jumpToBarAndSeek(editor.cursor.barIndex)
                     },
@@ -1740,6 +1747,22 @@ fun GuitarCraftApp(
                 )
             }
 
+            if (showLyricsDialog && score != null) {
+                val lyricTrack = score!!.tracks.getOrNull(editorCursor.trackIndex)
+                if (lyricTrack != null) {
+                    LyricsEditorDialog(
+                        trackName = lyricTrack.name,
+                        initial = lyricTrack.lyrics,
+                        onApply = { lines ->
+                            editor.setCurrentTrackLyrics(lines)
+                            syncFromEditor(true)
+                            showLyricsDialog = false
+                        },
+                        onDismiss = { showLyricsDialog = false },
+                    )
+                }
+            }
+
             if (showSectionNavDialog && score != null) {
                 val curScore = score!!
                 SectionNavigatorDialog(
@@ -1837,6 +1860,7 @@ fun GuitarCraftApp(
                     CommandAction("bar.nextsec", "Compasso", "Próxima Seção", "Alt+Right", enabled = hasScoreLoaded) {
                         if (editor.jumpToNextSection()) jumpToBarAndSeek(editor.cursor.barIndex)
                     },
+                    CommandAction("track.lyrics", "Faixa", "Letra da Faixa...", "Ctrl+L", enabled = hasScoreLoaded) { showLyricsDialog = true },
                     CommandAction("note.grace", "Nota", "Grace Note / Apogiatura...", "Ctrl+G", enabled = hasScoreLoaded) { showGraceDialog = true },
                     CommandAction("edit.cutsel", "Editar", "Recortar Seleção de Beats", "Ctrl+X", enabled = editorSelection != null) {
                         if (isPlaying) stopPlayback()
@@ -2128,6 +2152,7 @@ private fun TopMenuBar(
     onSetTuplet: (Tuplet?) -> Unit,
     onOpenGraceDialog: () -> Unit,
     onOpenSectionNavigator: () -> Unit,
+    onOpenLyrics: () -> Unit,
     onPrevSection: () -> Unit,
     onNextSection: () -> Unit,
     onToggleTie: () -> Unit,
@@ -2233,6 +2258,7 @@ private fun TopMenuBar(
             HorizontalDivider()
             MenuItem("Mover Faixa Acima", enabled = hasScore) { onOpenMenu(null); onMoveTrack(-1) }
             MenuItem("Mover Faixa Abaixo", enabled = hasScore) { onOpenMenu(null); onMoveTrack(1) }
+            MenuItem("Letra... (Ctrl+L)", enabled = hasScore) { onOpenMenu(null); onOpenLyrics() }
             HorizontalDivider()
             MenuItem("Propriedades da Faixa (Inspetor F5)") { onOpenMenu(null); if (!showInspector) onToggleInspector() }
         }

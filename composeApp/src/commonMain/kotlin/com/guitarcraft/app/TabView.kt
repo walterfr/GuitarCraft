@@ -69,6 +69,7 @@ import com.guitarcraft.layout.ScoreLayoutEngine
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.GraceNote
+import com.guitarcraft.model.lyricSyllablesByBeat
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.showsTimeSignatureAfter
 import com.guitarcraft.model.showsTimeSignatureAfter
@@ -222,6 +223,8 @@ fun TabView(
             map
         }
     }
+
+    val lyricMaps = remember(track) { track.lyrics.take(2).map { lyricSyllablesByBeat(track, it) } }
 
     val noteStyle = remember(lightPaperTheme, zoom) {
         TextStyle(
@@ -905,6 +908,9 @@ fun TabView(
                                     smallCache = smallCache,
                                     cueCache = cueCache,
                                 )
+                                if (isActiveTrack) {
+                                    drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + 14f * dp, lyricMaps, dp, palette, metaCache)
+                                }
                             }
                         } finally {
                             if (dimStrip) {
@@ -1173,6 +1179,7 @@ fun TabView(
                                 smallCache = smallCache,
                                 cueCache = cueCache,
                             )
+                            drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + 14f * dp, lyricMaps, dp, palette, metaCache)
                         }
                     }
                 }
@@ -2348,6 +2355,24 @@ private fun DrawScope.drawStandardRest(
                 drawCircle(palette.text, 1.7f * dp, Offset(hx - 2.5f * dp, hy + 0.5f * dp))
                 drawLine(palette.text, Offset(hx - 2.5f * dp, hy + 1f * dp), Offset(hx, hy), 1.2f * dp)
             }
+        }
+    }
+}
+
+/** Draws lyric syllables under the TAB of one bar. ponytail: first 2 lines only (fits the space below the staff), no collision avoidance. */
+private fun DrawScope.drawLyricsBar(
+    bar: BarLayout,
+    barOriginX: Float,
+    y: Float,
+    lyricMaps: List<Map<Pair<Int, Int>, String>>,
+    dp: Float,
+    palette: TabPalette,
+    cache: TextCache,
+) {
+    for ((line, map) in lyricMaps.withIndex()) {
+        for (bl in bar.beats) {
+            val syllable = map[bar.barIndex to bl.beatIndex] ?: continue
+            drawText(cache.measure(syllable), topLeft = Offset(barOriginX + bl.xInBar * dp, y + line * 11f * dp), color = palette.text)
         }
     }
 }

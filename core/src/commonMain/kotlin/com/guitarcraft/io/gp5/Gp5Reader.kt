@@ -40,11 +40,8 @@ class Gp5Reader {
         val notices = List(noticeCount) { r.readIntByteSizeString() }
 
         // Lyrics (1 track id + 5 lines)
-        r.readInt() // lyricTrack
-        repeat(5) {
-            r.readInt() // startBar
-            r.readIntSizeString()
-        }
+        val lyricTrack = r.readInt() // 1-based, 0 = none
+        val lyricLines = List(5) { LyricLine(r.readInt() - 1, r.readIntSizeString()) }.filter { it.text.isNotBlank() }
 
         // RSE Master Effect (v5.10+)
         if (isV510) {
@@ -114,7 +111,7 @@ class Gp5Reader {
         }
 
         val tracks = trackTemplates.mapIndexed { idx, tr ->
-            tr.copy(bars = trackBars[idx])
+            tr.copy(bars = trackBars[idx], lyrics = if (idx == lyricTrack - 1) lyricLines else emptyList())
         }
 
         val score = Score(
