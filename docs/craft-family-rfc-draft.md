@@ -46,7 +46,7 @@
 ## 6. What changes if accepted
 
 1. Done before this proposal: generated fixtures, our own sample, `ATTRIBUTION.md`, the translation layer, the automation entry point and the feature-name record.
-2. Still open: record the Bravura release version; run the trademark register search on our feature names.
+2. Still open: run the trademark register search on our feature names.
 3. Repository location (owner's decision): either move it to `storytold/guitarcraft`, or keep it at `walterfr/GuitarCraft` and list it as a family member. A maintainer for the app is named in `craft-app-team`.
 4. Translations: connect the English-keyed table to craft-i18n if maintainers want a non-Rust app to use it.
 

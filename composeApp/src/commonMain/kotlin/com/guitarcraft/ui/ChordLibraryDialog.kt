@@ -97,7 +97,7 @@ fun ChordLibraryDialog(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = tr("%1 chords", filteredChords.size),
+                        text = tr(if (filteredChords.size == 1) "%1 chord" else "%1 chords", filteredChords.size),
                         color = CHORD_MUTED,
                         fontSize = 11.sp,
                     )

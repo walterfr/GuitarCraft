@@ -132,7 +132,7 @@ fun SoundFontGuideDialog(
                     Text(
                         text = tr("1. Download an open .sf2 file compatible with General MIDI.\n") +
                             tr("2. Click \"Select .sf2 file...\" below to load it.\n") +
-                            tr("3. The chosen path is saved automatically for future runs."),
+                            tr("3. The chosen path is saved automatically for future sessions."),
                         color = SF_MUTED,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,

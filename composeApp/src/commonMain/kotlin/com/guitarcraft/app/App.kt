@@ -498,7 +498,7 @@ fun GuitarCraftApp(
                 }
             }
             .onFailure { err ->
-                statusMessage = tr("Backing error: %1", err.message)
+                statusMessage = tr("Backing track error: %1", err.message)
             }
     }
 
@@ -1849,7 +1849,7 @@ fun GuitarCraftApp(
                         savedSf2Path = null
                         soundFontLabel = null
                         onSoundFontPathChanged?.invoke(null)
-                        statusMessage = tr("SoundFont reset (default on next play)")
+                        statusMessage = tr("SoundFont reset (the default is used on next playback)")
                         showSoundFontDialog = false
                     },
                     onDismiss = { showSoundFontDialog = false },
@@ -1968,8 +1968,8 @@ fun GuitarCraftApp(
                         lightPaperTheme = !lightPaperTheme
                         onLightPaperChanged?.invoke(lightPaperTheme)
                     },
-                    CommandAction("view.multirest", tr("View"), tr("Toggle Multirests (Grouped Rests)")) { enableMultirests = !enableMultirests },
-                    CommandAction("view.focus", tr("View"), tr("Toggle Highlight Active Track (Focus)")) { focusActiveTrack = !focusActiveTrack },
+                    CommandAction("view.multirest", tr("View"), tr("Toggle Multi-bar Rests (Grouped)")) { enableMultirests = !enableMultirests },
+                    CommandAction("view.focus", tr("View"), tr("Toggle Active Track Highlight (Focus)")) { focusActiveTrack = !focusActiveTrack },
                     CommandAction("view.horizontal", tr("View"), tr("Toggle Continuous Horizontal Layout")) { horizontalLayout = !horizontalLayout },
                     CommandAction("view.design", tr("View"), tr("Adjust Bar Widths (drag handles)")) { designMode = !designMode },
                     CommandAction("view.fullscreen", tr("View"), tr("Toggle Fullscreen"), "F11", enabled = onToggleFullscreen != null) {
@@ -2397,7 +2397,7 @@ private fun TopMenuBar(
 
         MenuChip(tr("Sound"), TopMenu.SOUND, openMenu, onOpenMenu) {
             MenuItem(if (countInEnabled) "✓ " + tr("Count-in (1-2-3-4)") else tr("Count-in (1-2-3-4)")) { onOpenMenu(null); onToggleCountIn() }
-            MenuItem(if (playbackMetronome) "✓ " + tr("Metronome on Play") else tr("Metronome on Play")) { onOpenMenu(null); onToggleClick() }
+            MenuItem(if (playbackMetronome) "✓ " + tr("Metronome During Playback") else tr("Metronome During Playback")) { onOpenMenu(null); onToggleClick() }
             MenuItem(if (speedTrainerEnabled) "✓ " + tr("Practice Ramp (60→100%)") else tr("Practice Ramp (60→100%)")) { onOpenMenu(null); onToggleSpeedTrainer() }
             if (hasSoundFontPicker) {
                 HorizontalDivider()
@@ -2419,7 +2419,7 @@ private fun TopMenuBar(
                     MenuItem("Sync Backing -50ms (${backingOffsetMs}ms)") {
                         onOpenMenu(null); onAdjustBackingOffset(-50L)
                     }
-                    MenuItem(tr("Remove Backing (%1)", backingTrackName)) {
+                    MenuItem(tr("Remove Backing Track (%1)", backingTrackName)) {
                         onOpenMenu(null); onClearBackingTrack()
                     }
                 }
@@ -2459,7 +2459,7 @@ private fun TopMenuBar(
             MenuItem(if (showStandardNotation) "✓ " + tr("Standard Notation") else tr("Standard Notation")) { onOpenMenu(null); onToggleNotation() }
             MenuItem(if (showAllTracks) "✓ " + tr("Multitrack View (Score)") else tr("Multitrack View (Score)")) { onOpenMenu(null); onToggleAllTracks() }
             MenuItem(if (focusActiveTrack) "✓ " + tr("Highlight Active Track (Focus)") else tr("Highlight Active Track (Focus)")) { onOpenMenu(null); onToggleFocusTrack() }
-            MenuItem(if (enableMultirests) "✓ " + tr("Multirests (Grouped Rests)") else tr("Multirests (Grouped Rests)")) { onOpenMenu(null); onToggleMultirests() }
+            MenuItem(if (enableMultirests) "✓ " + tr("Multi-bar Rests (Grouped)") else tr("Multi-bar Rests (Grouped)")) { onOpenMenu(null); onToggleMultirests() }
             MenuItem(if (horizontalLayout) "✓ " + tr("Horizontal Layout (Continuous)") else tr("Horizontal Layout (Continuous)")) { onOpenMenu(null); onToggleHorizontalLayout() }
             MenuItem(if (showChordDiagrams) "✓ " + tr("Chord Diagrams") else tr("Chord Diagrams")) { onOpenMenu(null); onToggleChordDiagrams() }
             MenuItem(if (lightPaperTheme) "✓ " + tr("Light Paper") else tr("Light Paper")) { onOpenMenu(null); onTogglePaperTheme() }

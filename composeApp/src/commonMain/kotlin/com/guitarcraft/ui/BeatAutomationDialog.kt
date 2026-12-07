@@ -93,7 +93,7 @@ fun BeatAutomationDialog(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = tr("Turn on the changes applied from this beat onward"),
+                        text = tr("Enable the changes that apply from this beat onward"),
                         color = AUTO_MUTED,
                         fontSize = 11.sp,
                     )

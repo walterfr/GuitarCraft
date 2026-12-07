@@ -172,7 +172,7 @@ fun BendCurveEditorDialog(
 
                 Text(
                     text = if (selectedPoint != null) {
-                        tr("Selected point: %1% · %2  |  Tap the grid to add or drag a point", selectedPoint.position, formatShortBendValue(selectedPoint.value))
+                        tr("Selected point: %1% · %2  |  Tap the grid to add a point, or drag one", selectedPoint.position, formatShortBendValue(selectedPoint.value))
                     } else {
                         tr("Tap the grid to add points or pick a preset")
                     },

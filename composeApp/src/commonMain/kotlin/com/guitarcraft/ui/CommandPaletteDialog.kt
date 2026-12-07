@@ -177,7 +177,7 @@ fun CommandPaletteDialog(
                     onValueChange = { query = it },
                     placeholder = {
                         Text(
-                            text = tr("Search command or type >Am7, >bar 12, >#12..."),
+                            text = tr("Search commands, or type >Am7, >bar 12, >#12..."),
                             color = PALETTE_MUTED,
                             fontSize = 12.sp,
                         )

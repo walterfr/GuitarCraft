@@ -710,7 +710,7 @@ private fun TrackInspectorTab(
             ChipBtn(tr("+ string"), false, enabled = track.strings.size < 10) {
                 onUpdateTrack(null, track.strings + (track.strings.last() - 5).coerceAtLeast(0), null, null, null)
             }
-            Text(tr("%1 strings", track.strings.size), color = Color(0xFFE5E7EB), fontSize = 11.sp)
+            Text(tr(if (track.strings.size == 1) "%1 string" else "%1 strings", track.strings.size), color = Color(0xFFE5E7EB), fontSize = 11.sp)
         }
         track.strings.forEachIndexed { i, pitch ->
             Row(
@@ -743,7 +743,7 @@ private fun TrackInspectorTab(
             }
         }
         if (customTunings.isNotEmpty()) {
-            Text(tr("Delete custom:"), color = Color(0xFF9CA3AF), fontSize = 11.sp)
+            Text(tr("Delete custom tuning:"), color = Color(0xFF9CA3AF), fontSize = 11.sp)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

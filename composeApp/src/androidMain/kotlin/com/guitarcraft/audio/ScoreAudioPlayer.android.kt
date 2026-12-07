@@ -296,7 +296,7 @@ actual class ScoreAudioPlayer {
 
     actual fun loadSoundFont(path: String): Result<String> = Result.failure(
         UnsupportedOperationException(
-            tr("SoundFont .sf2 is available on Desktop; Android uses the built-in Karplus-Strong synthesizer."),
+            tr("SoundFont (.sf2) playback is available on desktop; Android uses the built-in Karplus-Strong synthesizer."),
         ),
     )
 

@@ -90,7 +90,7 @@ object DesktopScorePrinter {
 
         job.print()
         val pages = printable.pageCountFor(job.defaultPage())
-        tr("Sent %1 page(s) to printer", pages)
+        tr("Sent %1 page(s) to the printer", pages)
     }
 
     private data class PlacedSystem(

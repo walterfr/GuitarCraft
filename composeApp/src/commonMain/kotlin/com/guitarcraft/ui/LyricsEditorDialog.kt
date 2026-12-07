@@ -92,7 +92,7 @@ fun LyricsEditorDialog(
             ) {
                 Text(tr("Lyrics — %1", trackName), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    tr("Syllables separated by space or hyphen, one per note (rests are ignored), starting at the given bar."),
+                    tr("Syllables separated by spaces or hyphens, one per note (rests are ignored), starting at the given bar."),
                     color = LYR_MUTED,
                     fontSize = 11.sp,
                 )

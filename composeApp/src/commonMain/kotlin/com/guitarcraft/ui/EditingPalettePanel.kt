@@ -201,7 +201,7 @@ fun EditingPalettePanel(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = tr("Bar %1:Beat %2 · V%3 · String %4", cursor.barIndex + 1, cursor.beatIndex + 1, cursor.voiceIndex + 1, cursor.string),
+                        text = tr("Bar %1 · Beat %2 · V%3 · String %4", cursor.barIndex + 1, cursor.beatIndex + 1, cursor.voiceIndex + 1, cursor.string),
                         color = BORDER_AMBER,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -533,7 +533,7 @@ fun EditingPalettePanel(
                         }
                     }
 
-                    Text(tr("Pick / Technique"), color = MUTED_TEXT, fontSize = 10.sp)
+                    Text(tr("Picking / Technique"), color = MUTED_TEXT, fontSize = 10.sp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -706,7 +706,7 @@ fun EditingPalettePanel(
                 }
 
                 // Grace & Dedilhado
-                PaletteSection(tr("Grace & Fingering")) {
+                PaletteSection(tr("Grace Notes & Fingering")) {
                     val hasGrace = currentNote?.effects?.graceNote != null
                     Row(
                         modifier = Modifier.fillMaxWidth(),

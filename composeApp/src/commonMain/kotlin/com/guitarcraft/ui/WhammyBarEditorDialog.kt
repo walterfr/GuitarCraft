@@ -190,7 +190,7 @@ fun WhammyBarEditorDialog(
 
                 Text(
                     text = if (selectedPoint != null) {
-                        tr("Selected point: %1% · %2  |  Tap the grid to add or drag", selectedPoint.position, formatWhammyValue(selectedPoint.value))
+                        tr("Selected point: %1% · %2  |  Tap the grid to add a point, or drag one", selectedPoint.position, formatWhammyValue(selectedPoint.value))
                     } else {
                         tr("Tap the grid (-6 to +3) to add points or pick a preset")
                     },
