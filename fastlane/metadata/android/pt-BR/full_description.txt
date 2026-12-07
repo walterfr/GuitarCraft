@@ -1,0 +1,10 @@
+GuitarCRAFT é um editor e player de tablaturas e partituras de guitarra/violão, de código aberto, para Android e Windows.
+
+Abre: arquivos .gp3, .gp4, .gp5, .gpx e .gp, MusicXML (.musicxml, .xml, .mxl) e JSON de tablatura local.
+Exporta: .gp, MusicXML, MIDI, PDF, SVG, PNG, WAV e tablatura ASCII em texto.
+
+Recursos:
+- Visualização de partitura e tablatura com repetições, bends, slides, ligaduras, quiálteras e diagramas de acordes
+- Reprodução com controle de andamento, loop A-B, mudo/solo/volume por faixa e faixa de apoio sincronizada
+- Editor de tablatura com desfazer/refazer, entrada de casas pelo teclado, técnicas, appoggiaturas e ferramentas de compasso
+- Afinador cromático e metrônomo com tap tempo

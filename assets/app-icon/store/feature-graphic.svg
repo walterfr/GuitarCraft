@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 500" width="1024" height="500">
+  <rect width="1024" height="500" fill="#E8A23A"/>
+  <!-- PLACEHOLDER -->
+  <circle cx="300" cy="250" r="170" fill="#efe9dc" stroke="#0b0b0c" stroke-width="10"/>
+  <text x="520" y="280" font-family="Georgia,serif" font-size="90" fill="#0b0b0c">GuitarCRAFT</text>
+</svg>

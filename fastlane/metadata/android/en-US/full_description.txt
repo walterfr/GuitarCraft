@@ -1,0 +1,10 @@
+GuitarCRAFT is an open-source guitar tablature and score editor and player for Android and Windows.
+
+Open: .gp3, .gp4, .gp5, .gpx and .gp files, MusicXML (.musicxml, .xml, .mxl) and local tab JSON.
+Export: .gp, MusicXML, MIDI, PDF, SVG, PNG, WAV and plain-text ASCII tab.
+
+Features:
+- Notation and tablature view with repeats, bends, slides, ties, tuplets and chord diagrams
+- Playback with tempo control, A-B loop, per-track mute/solo/volume and a synchronized backing track
+- Tab editor with undo/redo, keyboard fret entry, techniques, grace notes and bar tools
+- Chromatic tuner and metronome with tap tempo

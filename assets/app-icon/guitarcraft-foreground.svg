@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 432 432" width="432" height="432">
+  <!-- PLACEHOLDER: figure inside the 66dp safe zone (r<=132 around 216,216) -->
+  <circle cx="216" cy="216" r="120" fill="#efe9dc" stroke="#0b0b0c" stroke-width="8"/>
+  <path d="M216 110v212M170 160h92M170 216h92M170 272h92" stroke="#0b0b0c" stroke-width="8" fill="none"/>
+</svg>

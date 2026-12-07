@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
@@ -29,11 +31,16 @@ fun main(args: Array<String>) = application {
         AppPreferences.addRecentFile(cliFile.name, cliFile.absolutePath)
     }
 
+    val windowIcon = remember {
+        Thread.currentThread().contextClassLoader.getResourceAsStream("icons/guitarcraft-256.png")
+            ?.use { BitmapPainter(loadImageBitmap(it)) }
+    }
     val windowState = rememberWindowState(width = 1180.dp, height = 780.dp)
     Window(
         onCloseRequest = ::exitApplication,
         state = windowState,
         title = "GuitarCRAFT",
+        icon = windowIcon,
     ) {
         var recentFiles by remember { mutableStateOf(AppPreferences.loadRecentFiles()) }
         val initialSf2 = remember { AppPreferences.getSavedSoundFontPath()?.takeIf { File(it).isFile } }
