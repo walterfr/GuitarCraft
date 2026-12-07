@@ -151,15 +151,16 @@ fun PianoKeyboardPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(PK_WELL_BG)
-                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
+                // Scroll inside the constraints scope: scrolling the BoxWithConstraints itself makes maxWidth infinite.
                 val minKeyboardWidth = 840.dp
-                val availableWidth = (maxWidth - 16.dp).coerceAtLeast(minKeyboardWidth)
+                val availableWidth = maxWidth.coerceAtLeast(minKeyboardWidth)
                 val canvasHeight = 136.dp
 
                 Canvas(
                     modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
                         .width(availableWidth)
                         .height(canvasHeight)
                         .pointerInput(Unit) {

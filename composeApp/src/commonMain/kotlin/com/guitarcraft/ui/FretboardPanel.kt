@@ -173,14 +173,12 @@ fun FretboardPanel(
 
             // Fretboard Canvas
             val canvasHeight = max(136, stringCount * 22 + 34).dp
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-            ) {
+            // Scroll inside the constraints scope: scrolling the BoxWithConstraints itself makes maxWidth infinite.
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val canvasWidth = if (maxWidth > 860.dp) maxWidth else 860.dp
                 Canvas(
                     modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
                         .width(canvasWidth)
                         .height(canvasHeight)
                         .pointerInput(stringCount, strings) {
