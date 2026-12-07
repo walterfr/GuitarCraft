@@ -1113,8 +1113,8 @@ internal object ScoreVectorRenderer {
 
             if (beat.isRest) {
                 drawStandardRest(canvas, beat.duration, cx, notationMid)
-                if (beat.isDotted) {
-                    canvas.drawCircle(cx + 5.5f, notationMid - NOTATION_STEP, 1.1f, fillColor = COLOR_TEXT)
+                for (dotIdx in 0 until beat.dotCount) {
+                    canvas.drawCircle(cx + 5.5f + dotIdx * 3f, notationMid - NOTATION_STEP, 1.1f, fillColor = COLOR_TEXT)
                 }
                 continue
             }
@@ -1153,6 +1153,7 @@ internal object ScoreVectorRenderer {
                 when (nl.stavePitch.accidental) {
                     1 -> canvas.drawText(cx - 8.5f, ny + 2.5f, "#", 7.5f, bold = true, color = noteColor)
                     -1 -> canvas.drawText(cx - 8.5f, ny + 2.5f, "b", 7.5f, bold = true, color = noteColor)
+                    2 -> canvas.drawText(cx - 8.5f, ny + 2.5f, "n", 7.5f, bold = true, color = noteColor)
                 }
 
                 if (nl.note.isDead) {
@@ -1181,9 +1182,9 @@ internal object ScoreVectorRenderer {
                     )
                 }
 
-                if (beat.isDotted) {
+                for (dotIdx in 0 until beat.dotCount) {
                     val dotY = if (step % 2 == 0) ny - NOTATION_STEP * 0.7f else ny
-                    canvas.drawCircle(nx + headRx + 2.5f, dotY, 1.1f, fillColor = noteColor)
+                    canvas.drawCircle(nx + headRx + 2.5f + dotIdx * 3f, dotY, 1.1f, fillColor = noteColor)
                 }
             }
 
@@ -1521,8 +1522,8 @@ internal object ScoreVectorRenderer {
                     val fy = stemBotY - i * 2.8f
                     canvas.drawLine(noteCenterX, fy, noteCenterX + 4.5f, fy - 3.0f, COLOR_TEXT, 1.1f)
                 }
-                if (beat.isDotted) {
-                    canvas.drawCircle(noteCenterX + 3.5f, stemBotY - 3f, 1.1f, fillColor = COLOR_TEXT)
+                for (dotIdx in 0 until beat.dotCount) {
+                    canvas.drawCircle(noteCenterX + 3.5f + dotIdx * 3f, stemBotY - 3f, 1.1f, fillColor = COLOR_TEXT)
                 }
             }
         }
@@ -1552,8 +1553,8 @@ internal object ScoreVectorRenderer {
             for (bl in beats) {
                 val sx = barOriginX + bl.xInBar * xScale + 4.5f * xScale
                 canvas.drawLine(sx, stemTopY, sx, beamY, COLOR_TEXT, 0.9f)
-                if (bl.beat.isDotted) {
-                    canvas.drawCircle(sx + 3.2f, beamY - 3.8f, 1.1f, fillColor = COLOR_TEXT)
+                for (dotIdx in 0 until bl.beat.dotCount) {
+                    canvas.drawCircle(sx + 3.2f + dotIdx * 3f, beamY - 3.8f, 1.1f, fillColor = COLOR_TEXT)
                 }
             }
 

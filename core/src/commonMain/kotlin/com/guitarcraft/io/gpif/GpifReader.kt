@@ -382,7 +382,8 @@ class GpifReader {
         val duration = mapNoteValue(rhythmEl?.childText("NoteValue"))
         val dotCount = rhythmEl?.child("AugmentationDot")?.attr("count")?.toIntOrNull()
             ?: if (rhythmEl?.child("AugmentationDot") != null) 1 else 0
-        val isDotted = dotCount >= 1
+        val isDotted = dotCount == 1
+        val isDoubleDotted = dotCount >= 2
         val tupletEl = rhythmEl?.child("PrimaryTuplet")
         val tuplet = if (tupletEl != null) {
             val num = tupletEl.attr("num")?.toIntOrNull()
@@ -450,6 +451,7 @@ class GpifReader {
         return Beat(
             duration = duration,
             isDotted = isDotted,
+            isDoubleDotted = isDoubleDotted,
             tuplet = tuplet,
             isRest = notes.isEmpty(),
             isEmpty = false,
@@ -649,6 +651,12 @@ class GpifReader {
             isGhost = isGhost,
             dynamic = beatDynamic,
             effects = effects,
+            forcedAccidental = when (nEl.childText("Accidental")?.trim()?.lowercase()) {
+                "sharp", "#" -> ForcedAccidental.SHARP
+                "flat", "b" -> ForcedAccidental.FLAT
+                "natural", "n" -> ForcedAccidental.NATURAL
+                else -> ForcedAccidental.NONE
+            },
         )
     }
 

@@ -8,7 +8,7 @@ import com.guitarcraft.model.*
 class GpifWriter {
     private data class RhythmKey(
         val duration: Duration,
-        val isDotted: Boolean,
+        val dots: Int,
         val tuplet: Tuplet?,
     )
 
@@ -54,7 +54,7 @@ class GpifWriter {
                             val beatId = nextBeatId++
                             beatIds.add(beatId)
                             val rhythmId = rhythms.getOrPut(
-                                RhythmKey(beat.duration, beat.isDotted, beat.tuplet),
+                                RhythmKey(beat.duration, beat.dotCount, beat.tuplet),
                             ) { rhythms.size }
 
                             val noteIds = if (!beat.isRest && beat.notes.isNotEmpty()) {
@@ -464,6 +464,12 @@ class GpifWriter {
         }
         sb.append("      </Properties>\n")
 
+        when (note.forcedAccidental) {
+            ForcedAccidental.SHARP -> sb.append("      <Accidental>Sharp</Accidental>\n")
+            ForcedAccidental.FLAT -> sb.append("      <Accidental>Flat</Accidental>\n")
+            ForcedAccidental.NATURAL -> sb.append("      <Accidental>Natural</Accidental>\n")
+            ForcedAccidental.NONE -> {}
+        }
         if (note.isTied) {
             sb.append("      <Tie destination=\"true\" />\n")
         }
@@ -497,8 +503,8 @@ class GpifWriter {
         for ((key, id) in rhythms) {
             sb.append("    <Rhythm id=\"").append(id).append("\">\n")
             sb.append("      <NoteValue>").append(mapDuration(key.duration)).append("</NoteValue>\n")
-            if (key.isDotted) {
-                sb.append("      <AugmentationDot count=\"1\" />\n")
+            if (key.dots > 0) {
+                sb.append("      <AugmentationDot count=\"").append(key.dots).append("\" />\n")
             }
             if (key.tuplet != null) {
                 sb.append("      <PrimaryTuplet num=\"").append(key.tuplet.enters)

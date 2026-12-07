@@ -4,6 +4,7 @@ import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
+import com.guitarcraft.model.ForcedAccidental
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.TimeSignature
@@ -14,7 +15,7 @@ import kotlin.math.max
 /**
  * Diatonic staff position and accidental for standard notation.
  * [staffStep] is relative to the middle staff line: B4 = 0 (treble) or D3 = 0 (bass).
- * [accidental] is 0 (natural), 1 (sharp), or -1 (flat).
+ * [accidental] is 0 (none), 1 (sharp), -1 (flat), or 2 (explicit natural sign).
  */
 data class StavePitch(
     val staffStep: Int,
@@ -201,7 +202,7 @@ class ScoreLayoutEngine(
                 val stavePitch = if (track.isPercussion) {
                     percussionMidiToStavePitch(midi)
                 } else {
-                    midiToStavePitch(midi, useBassClef, preferFlats)
+                    midiToStavePitch(midi, useBassClef, preferFlats, note.forcedAccidental)
                 }
                 NoteLayout(
                     note = note,
@@ -338,7 +339,7 @@ class ScoreLayoutEngine(
 
         fun computeBeatTicks(beat: Beat): Int {
             val baseTicks = WHOLE_TICKS / beat.duration.denominator.coerceAtLeast(1)
-            val dottedTicks = if (beat.isDotted) (baseTicks * 3) / 2 else baseTicks
+            val dottedTicks = beat.augment(baseTicks.toLong()).toInt()
             val tuplet = beat.tuplet
             return if (tuplet != null && tuplet.enters > 0 && tuplet.times > 0) {
                 max(1, (dottedTicks * tuplet.times) / tuplet.enters)
@@ -364,11 +365,34 @@ class ScoreLayoutEngine(
             midiPitch: Int,
             useBassClef: Boolean,
             preferFlats: Boolean = false,
+            forced: ForcedAccidental = ForcedAccidental.NONE,
         ): StavePitch {
             val m = midiPitch.coerceIn(0, 127)
             val octave = m / 12
             val pc = m % 12
-            val (stepInOctave, accidental) = if (preferFlats) {
+            val refStep = if (useBassClef) 29 else 41
+            // Forced spelling of a white key: B#/E# (sharp) or Cb/Fb (flat); other white keys stay natural.
+            val enharmonic = when (forced) {
+                ForcedAccidental.SHARP -> when (pc) {
+                    0 -> octave * 7 - 1 to 1
+                    5 -> octave * 7 + 2 to 1
+                    else -> null
+                }
+                ForcedAccidental.FLAT -> when (pc) {
+                    4 -> octave * 7 + 3 to -1
+                    11 -> octave * 7 + 7 to -1
+                    else -> null
+                }
+                else -> null
+            }
+            if (enharmonic != null) return StavePitch(enharmonic.first - refStep, enharmonic.second)
+            val flats = when (forced) {
+                ForcedAccidental.FLAT -> true
+                ForcedAccidental.SHARP -> false
+                else -> preferFlats
+            }
+            val isBlack = pc in intArrayOf(1, 3, 6, 8, 10)
+            val (stepInOctave, accidental) = if (flats) {
                 when (pc) {
                     0 -> 0 to 0
                     1 -> 1 to -1
@@ -401,8 +425,8 @@ class ScoreLayoutEngine(
             }
             val absStep = octave * 7 + stepInOctave
             // B4 (MIDI 71) = 5*7 + 6 = 41; D3 (MIDI 50) = 4*7 + 1 = 29
-            val refStep = if (useBassClef) 29 else 41
-            return StavePitch(staffStep = absStep - refStep, accidental = accidental)
+            val acc = if (forced == ForcedAccidental.NATURAL && !isBlack) 2 else accidental
+            return StavePitch(staffStep = absStep - refStep, accidental = acc)
         }
 
         fun percussionMidiToStavePitch(midiPitch: Int): StavePitch {

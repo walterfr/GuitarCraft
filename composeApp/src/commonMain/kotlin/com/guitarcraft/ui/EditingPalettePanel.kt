@@ -59,6 +59,7 @@ import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.LeftHandFinger
+import com.guitarcraft.model.ForcedAccidental
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.PickStroke
 import com.guitarcraft.model.RightHandFinger
@@ -324,6 +325,9 @@ fun EditingPalettePanel(
                         ) {
                             editor.toggleDot(); onMutated()
                         }
+                        PaletteBtn("..", selected = currentBeat?.isDoubleDotted == true, modifier = Modifier.weight(1f)) {
+                            editor.toggleDoubleDot(); onMutated()
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -422,6 +426,18 @@ fun EditingPalettePanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        PaletteBtn(
+                            label = when (currentNote?.forcedAccidental) {
+                                ForcedAccidental.SHARP -> "#"
+                                ForcedAccidental.FLAT -> "b"
+                                ForcedAccidental.NATURAL -> "n"
+                                else -> "Acc"
+                            },
+                            selected = currentNote != null && currentNote.forcedAccidental != ForcedAccidental.NONE,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            editor.cycleForcedAccidental(); onMutated()
+                        }
                         PaletteBtn("Tie", selected = currentNote?.isTied == true, modifier = Modifier.weight(1f)) {
                             editor.toggleTie(); onMutated()
                         }

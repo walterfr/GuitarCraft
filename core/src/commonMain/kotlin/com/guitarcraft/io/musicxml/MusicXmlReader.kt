@@ -433,7 +433,8 @@ class MusicXmlReader {
                     val isMeasureRest = child.child("rest")?.attr("measure")?.equals("yes", ignoreCase = true) == true
 
                     val tuplet = parseTuplet(child.child("time-modification"))
-                    val hasDot = child.children("dot").isNotEmpty()
+                    val dotElements = child.children("dot").size
+                    val hasDot = dotElements >= 1
                     val typeDuration = mapXmlType(child.childText("type"))
                         ?: inferDuration(durDiv, state.divisions, tuplet, state.timeSignature, isMeasureRest).first
                     val effectiveDot = if (child.childText("type") != null) {
@@ -489,7 +490,8 @@ class MusicXmlReader {
 
                         val beat = Beat(
                             duration = duration,
-                            isDotted = effectiveDot,
+                            isDotted = effectiveDot && dotElements < 2,
+                            isDoubleDotted = dotElements >= 2,
                             tuplet = tuplet,
                             isRest = isRest || notes.isEmpty(),
                             isEmpty = false,
@@ -824,6 +826,12 @@ class MusicXmlReader {
             isGhost = isGhost,
             dynamic = beatDynamic,
             effects = effects,
+            forcedAccidental = when (noteEl.childText("accidental")?.trim()) {
+                "sharp" -> ForcedAccidental.SHARP
+                "flat" -> ForcedAccidental.FLAT
+                "natural" -> ForcedAccidental.NATURAL
+                else -> ForcedAccidental.NONE
+            },
         )
     }
 

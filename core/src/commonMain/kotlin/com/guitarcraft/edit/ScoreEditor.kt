@@ -7,6 +7,7 @@ import com.guitarcraft.model.BeatAutomation
 import com.guitarcraft.model.BendPoint
 import com.guitarcraft.model.BrushDirection
 import com.guitarcraft.model.Duration
+import com.guitarcraft.model.ForcedAccidental
 import com.guitarcraft.model.GraceNote
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.LeftHandFinger
@@ -340,8 +341,20 @@ class ScoreEditor(
 
     fun toggleDot() {
         editCurrentBeat("Toggle dot") { beat ->
-            beat.copy(isDotted = !beat.isDotted)
+            beat.copy(isDotted = !beat.isDotted, isDoubleDotted = false)
         }
+    }
+
+    fun toggleDoubleDot() {
+        editCurrentBeat("Toggle double dot") { beat ->
+            beat.copy(isDoubleDotted = !beat.isDoubleDotted, isDotted = false)
+        }
+    }
+
+    /** Cycles forced accidental on the cursor note: none -> sharp -> flat -> natural -> none. */
+    fun cycleForcedAccidental() = editCurrentNote("Cycle accidental") { note ->
+        val all = ForcedAccidental.entries
+        note.copy(forcedAccidental = all[(note.forcedAccidental.ordinal + 1) % all.size])
     }
 
     fun toggleTriplet() {
@@ -1226,6 +1239,7 @@ class ScoreEditor(
             Beat(
                 duration = beat.duration,
                 isDotted = beat.isDotted,
+                isDoubleDotted = beat.isDoubleDotted,
                 tuplet = beat.tuplet,
                 isRest = true,
             )

@@ -1910,8 +1910,8 @@ private fun DrawScope.drawStandardNotationBar(
 
         if (beat.isRest) {
             drawStandardRest(beat.duration, cx, notationMid, notationStep, dp, palette, smuflCache)
-            if (beat.isDotted) {
-                drawCircle(palette.text, 1.5f * dp, Offset(cx + 7f * dp, notationMid - notationStep))
+            for (dotIdx in 0 until beat.dotCount) {
+                drawCircle(palette.text, 1.5f * dp, Offset(cx + 7f * dp + dotIdx * 3f * dp, notationMid - notationStep))
             }
             continue
         }
@@ -1955,6 +1955,7 @@ private fun DrawScope.drawStandardNotationBar(
                 val accGlyph = when (nl.stavePitch.accidental) {
                     1 -> SmuflGlyphs.SHARP
                     -1 -> SmuflGlyphs.FLAT
+                    2 -> SmuflGlyphs.NATURAL
                     else -> null
                 }
                 if (accGlyph != null) {
@@ -1973,6 +1974,10 @@ private fun DrawScope.drawStandardNotationBar(
                     }
                     -1 -> {
                         val accRes = smallCache.measure("b")
+                        drawText(accRes, topLeft = Offset(cx - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
+                    }
+                    2 -> {
+                        val accRes = smallCache.measure("n")
                         drawText(accRes, topLeft = Offset(cx - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
                     }
                 }
@@ -2015,9 +2020,9 @@ private fun DrawScope.drawStandardNotationBar(
                 }
             }
 
-            if (beat.isDotted) {
+            for (dotIdx in 0 until beat.dotCount) {
                 val dotY = if (step % 2 == 0) ny - notationStep * 0.7f else ny
-                drawCircle(headColor, 1.5f * dp, Offset(nx + effectiveHeadRx + 3.5f * dp, dotY))
+                drawCircle(headColor, 1.5f * dp, Offset(nx + effectiveHeadRx + 3.5f * dp + dotIdx * 3f * dp, dotY))
             }
 
             val grace = nl.note.effects.graceNote
@@ -2042,7 +2047,7 @@ private fun DrawScope.drawStandardNotationBar(
             val fingerLabel = formatFingeringLabel(nl.note)
             if (fingerLabel != null) {
                 val fRes = cueCache.measure(fingerLabel)
-                val fx = nx + effectiveHeadRx + (if (beat.isDotted) 6.5f else 2f) * dp
+                val fx = nx + effectiveHeadRx + (if (beat.dotCount > 0) 6.5f + (beat.dotCount - 1) * 3f else 2f) * dp
                 val fy = ny - fRes.size.height * 0.55f
                 drawText(fRes, topLeft = Offset(fx, fy), color = palette.articulation)
             }
@@ -2582,8 +2587,8 @@ private fun DrawScope.drawTabBar(
             if (flags > 0) {
                 drawTabFlags(noteCenterX, stemBotY, flags, dp, palette)
             }
-            if (beat.isDotted) {
-                drawCircle(palette.stem, 1.5f * dp, Offset(noteCenterX + 4.5f * dp, stemBotY - 4f * dp))
+            for (dotIdx in 0 until beat.dotCount) {
+                drawCircle(palette.stem, 1.5f * dp, Offset(noteCenterX + 4.5f * dp + dotIdx * 3f * dp, stemBotY - 4f * dp))
             }
         }
     }
@@ -2708,8 +2713,8 @@ private fun DrawScope.drawTabBeamGroups(
         for (bl in beats) {
             val sx = barOriginX + bl.xInBar * dp + 5f * dp
             drawLine(palette.stem, Offset(sx, stemTopY), Offset(sx, beamY), 1.2f * dp)
-            if (bl.beat.isDotted) {
-                drawCircle(palette.stem, 1.5f * dp, Offset(sx + 4.2f * dp, beamY - 5f * dp))
+            for (dotIdx in 0 until bl.beat.dotCount) {
+                drawCircle(palette.stem, 1.5f * dp, Offset(sx + 4.2f * dp + dotIdx * 3f * dp, beamY - 5f * dp))
             }
         }
 

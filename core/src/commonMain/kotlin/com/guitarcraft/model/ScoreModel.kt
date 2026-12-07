@@ -119,6 +119,8 @@ data class Voice(
 data class Beat(
     val duration: Duration = Duration.QUARTER,
     val isDotted: Boolean = false,
+    /** Double augmentation dot (x 7/4); mutually exclusive with [isDotted]. */
+    val isDoubleDotted: Boolean = false,
     val tuplet: Tuplet? = null,
     val isRest: Boolean = false,
     val isEmpty: Boolean = false,
@@ -128,7 +130,17 @@ data class Beat(
     val notes: List<Note> = emptyList(),
     val effects: BeatEffects = BeatEffects(),
     val automation: BeatAutomation? = null,
-)
+) {
+    /** Augmentation dots: 0, 1 or 2. */
+    val dotCount: Int get() = if (isDoubleDotted) 2 else if (isDotted) 1 else 0
+
+    /** Applies this beat's augmentation dots to [base] ticks (x3/2 or x7/4). */
+    fun augment(base: Long): Long = when (dotCount) {
+        2 -> base * 7L / 4L
+        1 -> base * 3L / 2L
+        else -> base
+    }
+}
 
 enum class Duration(val gpValue: Int, val denominator: Int) {
     WHOLE(-2, 1),
@@ -173,7 +185,11 @@ data class Note(
     val isGhost: Boolean = false,
     val dynamic: Int = 95,
     val effects: NoteEffects = NoteEffects(),
+    val forcedAccidental: ForcedAccidental = ForcedAccidental.NONE,
 )
+
+/** User-forced spelling of a note in standard notation. */
+enum class ForcedAccidental { NONE, SHARP, FLAT, NATURAL }
 
 data class GraceNote(
     val fret: Int,

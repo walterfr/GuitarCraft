@@ -753,9 +753,7 @@ class ScoreSequencer {
 
     internal fun computeBeatTicks(beat: Beat): Long {
         var ticks = (PPQ * 4L) / beat.duration.denominator.coerceAtLeast(1).toLong()
-        if (beat.isDotted) {
-            ticks = (ticks * 3L) / 2L
-        }
+        ticks = beat.augment(ticks)
         val tuplet = beat.tuplet
         if (tuplet != null && tuplet.enters > 0 && tuplet.times > 0) {
             ticks = (ticks * tuplet.times.toLong()) / tuplet.enters.toLong()

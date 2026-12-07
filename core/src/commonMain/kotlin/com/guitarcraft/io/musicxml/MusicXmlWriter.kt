@@ -377,9 +377,7 @@ class MusicXmlWriter {
         sb.append("        <duration>").append(beatTicks).append("</duration>\n")
         sb.append("        <voice>").append(voiceNumber).append("</voice>\n")
         sb.append("        <type>").append(mapDurationToXmlType(beat.duration)).append("</type>\n")
-        if (beat.isDotted) {
-            sb.append("        <dot />\n")
-        }
+        repeat(beat.dotCount) { sb.append("        <dot />\n") }
         val tuplet = beat.tuplet
         if (tuplet != null) {
             sb.append("        <time-modification>\n")
@@ -418,7 +416,7 @@ class MusicXmlWriter {
             } else {
                 (60 + note.fret).coerceIn(0, 127)
             }
-            val (step, alter, octave) = midiToPitch(midi)
+            val (step, alter, octave) = midiToPitch(midi, note.forcedAccidental)
             sb.append("        <pitch>\n")
             sb.append("          <step>").append(step).append("</step>\n")
             if (alter != 0) {
@@ -437,8 +435,9 @@ class MusicXmlWriter {
         }
         sb.append("        <voice>").append(voiceNumber).append("</voice>\n")
         sb.append("        <type>").append(mapDurationToXmlType(beat.duration)).append("</type>\n")
-        if (beat.isDotted) {
-            sb.append("        <dot />\n")
+        repeat(beat.dotCount) { sb.append("        <dot />\n") }
+        accidentalText(note.forcedAccidental, track.isPercussion)?.let {
+            sb.append("        <accidental>").append(it).append("</accidental>\n")
         }
         val tuplet = beat.tuplet
         if (tuplet != null) {
@@ -632,8 +631,10 @@ class MusicXmlWriter {
 
     private fun computeBeatTicks(beat: Beat): Int {
         var ticks = (DIVISIONS * 4) / beat.duration.denominator.coerceAtLeast(1)
-        if (beat.isDotted) {
-            ticks = (ticks * 3) / 2
+        ticks = when (beat.dotCount) {
+            2 -> ticks * 7 / 4
+            1 -> ticks * 3 / 2
+            else -> ticks
         }
         val tuplet = beat.tuplet
         if (tuplet != null && tuplet.enters > 0 && tuplet.times > 0) {
@@ -661,6 +662,29 @@ class MusicXmlWriter {
         dynamic <= 103 -> "f"
         dynamic <= 119 -> "ff"
         else -> "fff"
+    }
+
+    private fun accidentalText(forced: ForcedAccidental, isPercussion: Boolean): String? =
+        if (isPercussion) null else when (forced) {
+            ForcedAccidental.SHARP -> "sharp"
+            ForcedAccidental.FLAT -> "flat"
+            ForcedAccidental.NATURAL -> "natural"
+            ForcedAccidental.NONE -> null
+        }
+
+    private fun midiToPitch(midi: Int, forced: ForcedAccidental): Triple<String, Int, Int> {
+        val clamped = midi.coerceIn(0, 127)
+        val octave = (clamped / 12) - 1
+        val pc = clamped % 12
+        val flatSteps = mapOf(1 to "D", 3 to "E", 6 to "G", 8 to "A", 10 to "B")
+        return when {
+            forced == ForcedAccidental.SHARP && pc == 0 -> Triple("B", 1, octave - 1)
+            forced == ForcedAccidental.SHARP && pc == 5 -> Triple("E", 1, octave)
+            forced == ForcedAccidental.FLAT && pc == 4 -> Triple("F", -1, octave)
+            forced == ForcedAccidental.FLAT && pc == 11 -> Triple("C", -1, octave + 1)
+            forced == ForcedAccidental.FLAT && pc in flatSteps -> Triple(flatSteps.getValue(pc), -1, octave)
+            else -> midiToPitch(midi)
+        }
     }
 
     private fun midiToPitch(midi: Int): Triple<String, Int, Int> {

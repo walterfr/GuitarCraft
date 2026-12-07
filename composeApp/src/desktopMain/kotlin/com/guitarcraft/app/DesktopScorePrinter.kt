@@ -741,8 +741,8 @@ object DesktopScorePrinter {
 
             if (beat.isRest) {
                 drawStandardRest(g2, beat.duration, cx, notationMid)
-                if (beat.isDotted) {
-                    fillCircle(g2, cx + 5.5f, notationMid - NOTATION_STEP, 1.1f, COLOR_TEXT)
+                for (dotIdx in 0 until beat.dotCount) {
+                    fillCircle(g2, cx + 5.5f + dotIdx * 3f, notationMid - NOTATION_STEP, 1.1f, COLOR_TEXT)
                 }
                 continue
             }
@@ -793,6 +793,7 @@ object DesktopScorePrinter {
                 when (nl.stavePitch.accidental) {
                     1 -> drawText(g2, cx - 8.5f, ny + 2.5f, "#", FONT_SMALL_BOLD, noteColor)
                     -1 -> drawText(g2, cx - 8.5f, ny + 2.5f, "b", FONT_SMALL_BOLD, noteColor)
+                    2 -> drawText(g2, cx - 8.5f, ny + 2.5f, "n", FONT_SMALL_BOLD, noteColor)
                 }
 
                 if (piece != null) {
@@ -815,9 +816,9 @@ object DesktopScorePrinter {
                     )
                 }
 
-                if (beat.isDotted) {
+                for (dotIdx in 0 until beat.dotCount) {
                     val dotY = if (step % 2 == 0) ny - NOTATION_STEP * 0.7f else ny
-                    fillCircle(g2, nx + headRx + 2.5f, dotY, 1.1f, noteColor)
+                    fillCircle(g2, nx + headRx + 2.5f + dotIdx * 3f, dotY, 1.1f, noteColor)
                 }
             }
 
@@ -1225,8 +1226,8 @@ object DesktopScorePrinter {
                     val fy = stemBotY - i * 2.8f
                     drawLine(g2, noteCenterX, fy, noteCenterX + 4.5f, fy - 3.0f, COLOR_TEXT, 1.1f)
                 }
-                if (beat.isDotted) {
-                    fillCircle(g2, noteCenterX + 3.5f, stemBotY - 3f, 1.1f, COLOR_TEXT)
+                for (dotIdx in 0 until beat.dotCount) {
+                    fillCircle(g2, noteCenterX + 3.5f + dotIdx * 3f, stemBotY - 3f, 1.1f, COLOR_TEXT)
                 }
             }
         }
@@ -1256,8 +1257,8 @@ object DesktopScorePrinter {
             for (bl in beats) {
                 val sx = barOriginX + bl.xInBar * xScale + 4.5f * xScale
                 drawLine(g2, sx, stemTopY, sx, beamY, COLOR_TEXT, 0.9f)
-                if (bl.beat.isDotted) {
-                    fillCircle(g2, sx + 3.2f, beamY - 3.8f, 1.1f, COLOR_TEXT)
+                for (dotIdx in 0 until bl.beat.dotCount) {
+                    fillCircle(g2, sx + 3.2f + dotIdx * 3f, beamY - 3.8f, 1.1f, COLOR_TEXT)
                 }
             }
 

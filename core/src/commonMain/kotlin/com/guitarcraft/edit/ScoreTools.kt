@@ -45,9 +45,7 @@ object ScoreTools {
 
     fun beatTicks(beat: Beat): Long {
         var ticks = WHOLE_TICKS / beat.duration.denominator.coerceAtLeast(1).toLong()
-        if (beat.isDotted) {
-            ticks = (ticks * 3L) / 2L
-        }
+        ticks = beat.augment(ticks)
         val tuplet = beat.tuplet
         if (tuplet != null && tuplet.enters > 0 && tuplet.times > 0) {
             ticks = (ticks * tuplet.times.toLong()) / tuplet.enters.toLong()
@@ -389,11 +387,11 @@ object ScoreTools {
             if (beat.isRest || beat.isEmpty) {
                 Beat(duration = dur, isRest = beat.isRest, isEmpty = beat.isEmpty)
             } else if (idx == 0) {
-                beat.copy(duration = dur, isDotted = false, tuplet = null)
+                beat.copy(duration = dur, isDotted = false, isDoubleDotted = false, tuplet = null)
             } else {
                 beat.copy(
                     duration = dur,
-                    isDotted = false,
+                    isDotted = false, isDoubleDotted = false,
                     tuplet = null,
                     text = null,
                     chordName = null,
@@ -408,7 +406,7 @@ object ScoreTools {
             } else {
                 beat.copy(
                     duration = dur,
-                    isDotted = false,
+                    isDotted = false, isDoubleDotted = false,
                     tuplet = null,
                     text = null,
                     chordName = null,
