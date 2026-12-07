@@ -1254,6 +1254,7 @@ fun TabView(
                                 barEndX = barEndX,
                                 notationTop = notationTop,
                                 notationMid = notationMid,
+                                bassMid = bassMid,
                                 tabTop = tabTop,
                                 tabBottom = tabBottom,
                                 dp = dp,
@@ -3533,6 +3534,7 @@ private fun DrawScope.drawMultirestBar(
     barEndX: Float,
     notationTop: Float,
     notationMid: Float,
+    bassMid: Float?,
     tabTop: Float,
     tabBottom: Float,
     dp: Float,
@@ -3557,14 +3559,16 @@ private fun DrawScope.drawMultirestBar(
 
     if (showStandardNotation) {
         val capHalf = 5f * dp
-        drawLine(palette.text, Offset(hLeft, notationMid - capHalf), Offset(hLeft, notationMid + capHalf), 1.8f * dp)
-        drawLine(palette.text, Offset(hRight, notationMid - capHalf), Offset(hRight, notationMid + capHalf), 1.8f * dp)
-        drawLine(palette.text, Offset(hLeft, notationMid), Offset(hRight, notationMid), 4.6f * dp)
-        drawText(
-            textLayoutResult = countRes,
-            topLeft = Offset(hMidX - countRes.size.width / 2f, notationTop - countRes.size.height - 2f * dp),
-            color = palette.text,
-        )
+        for (mid in listOfNotNull(notationMid, bassMid)) {
+            drawLine(palette.text, Offset(hLeft, mid - capHalf), Offset(hLeft, mid + capHalf), 1.8f * dp)
+            drawLine(palette.text, Offset(hRight, mid - capHalf), Offset(hRight, mid + capHalf), 1.8f * dp)
+            drawLine(palette.text, Offset(hLeft, mid), Offset(hRight, mid), 4.6f * dp)
+            drawText(
+                textLayoutResult = countRes,
+                topLeft = Offset(hMidX - countRes.size.width / 2f, mid - (notationMid - notationTop) - countRes.size.height - 2f * dp),
+                color = palette.text,
+            )
+        }
     }
 
     val tabMidY = (tabTop + tabBottom) / 2f

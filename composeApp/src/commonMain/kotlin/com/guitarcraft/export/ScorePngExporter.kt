@@ -457,6 +457,7 @@ internal object ScorePngRenderer {
                     barEndX = barEndX,
                     notationTop = notationTop,
                     notationMid = notationMid,
+                    bassMid = bassMid,
                     tabTop = tabTop,
                     tabBottom = tabBottom,
                 )
@@ -908,6 +909,7 @@ internal object ScorePngRenderer {
         barEndX: Float,
         notationTop: Float,
         notationMid: Float,
+        bassMid: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
@@ -929,18 +931,20 @@ internal object ScorePngRenderer {
 
         if (showStandardNotation) {
             val capHalf = 4.5f
-            canvas.drawLine(hLeft, notationMid - capHalf, hLeft, notationMid + capHalf, COLOR_TEXT, 1.4f)
-            canvas.drawLine(hRight, notationMid - capHalf, hRight, notationMid + capHalf, COLOR_TEXT, 1.4f)
-            canvas.drawLine(hLeft, notationMid, hRight, notationMid, COLOR_TEXT, 3.6f)
-            canvas.drawText(
-                x = hMidX,
-                baselineY = notationTop - 3f,
-                text = countText,
-                fontSize = 8.5f,
-                bold = true,
-                color = COLOR_TEXT,
-                anchor = PngTextAnchor.CENTER,
-            )
+            for (mid in listOfNotNull(notationMid, bassMid)) {
+                canvas.drawLine(hLeft, mid - capHalf, hLeft, mid + capHalf, COLOR_TEXT, 1.4f)
+                canvas.drawLine(hRight, mid - capHalf, hRight, mid + capHalf, COLOR_TEXT, 1.4f)
+                canvas.drawLine(hLeft, mid, hRight, mid, COLOR_TEXT, 3.6f)
+                canvas.drawText(
+                    x = hMidX,
+                    baselineY = mid - (notationMid - notationTop) - 3f,
+                    text = countText,
+                    fontSize = 8.5f,
+                    bold = true,
+                    color = COLOR_TEXT,
+                    anchor = PngTextAnchor.CENTER,
+                )
+            }
         }
 
         val tabMidY = (tabTop + tabBottom) / 2f
