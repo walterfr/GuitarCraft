@@ -28,11 +28,11 @@
 | app-agents.md §11, Rust only | **Not met** | Kotlin Multiplatform + Compose Multiplatform. A Rust port is not planned (§5). |
 | egui / AccessKit UI, `egui_kittest` tests | **Not met** | The UI is Compose: semantics instead of AccessKit, and Compose UI tests (`runComposeUiTest`) instead of kittest. |
 | §9–10, shared code in `craft-libs` | **Not met** | Parsers are pure Kotlin in `:core`. Nothing is shared with Rust apps. |
-| §16, translations through `craft-i18n` | **Not met** | The UI text is pt-BR, hard-coded. A resource-based translation step would be needed first. |
-| §18, `<app>-cli mcp` automation roots | **Not met** | There is no automation entry point. |
-| naming.md / RFC-0029 | Met for current labels | Our own labels (for example "Larguras" for bar widths). File-format names stay as compatibility names. A rule 4 trademark check has not been run on each label. |
+| §16, translations through `craft-i18n` | Partly met | All UI text goes through `tr()` with English keys and a pt-BR table (`docs/translations.md`). Not yet wired to craft-i18n itself, which is Rust/Fluent-based. |
+| §18, `<app>-cli mcp` automation roots | Met | `guitarcraft-cli mcp --automation-read-root R --automation-write-root W` refuses to start without both roots and refuses paths outside them (`docs/automation.md`). |
+| naming.md / RFC-0029 | Met for current labels | Borrowed names were renamed (`docs/feature-names.md`). File-format names stay as compatibility names. The rule 4 register search has not been run yet. |
 | clean-room.md, code | Met | Specifications only. The commercial binary is never inspected. |
-| clean-room.md, fixtures | **Gap** | `fixtures/` contains real `.gp*` song tabs whose licence and source are not recorded. Under clean-room.md they would have to be replaced with generated or openly licensed files, or listed in a fetched manifest. |
+| clean-room.md, fixtures and assets | Met | Test files are generated in code; the bundled sample is our own arrangement of a public-domain tune; every asset is listed in `ATTRIBUTION.md`. Older commits still contain the removed third-party files. |
 | licences.md | Met for dependencies | Apache-2.0 / MIT / SIL OFL only. Each one must be checked against the family list. |
 | accessibility.md (goals) | Partly met | Keyboard paths, labels and contrast are followed. There is no screen-reader audit on Android TalkBack or Windows Narrator yet. |
 | testing.md, pull-requests.md | Met in spirit | Tests guard behaviour, and the full gate runs before every push. |
@@ -45,11 +45,10 @@
 
 ## 6. What changes if accepted
 
-1. Fixture clean-up (§4): replace unlicensed song files with generated fixtures, keeping the exact-EOF parser tests. This is done before the move.
-2. Add `ATTRIBUTION.md` rows for every asset (Bravura, icons) and fixture.
+1. Done before this proposal: generated fixtures, our own sample, `ATTRIBUTION.md`, the translation layer, the automation entry point and the feature-name record.
+2. Still open: record the Bravura release version; run the trademark register search on our feature names.
 3. Repository location (owner's decision): either move it to `storytold/guitarcraft`, or keep it at `walterfr/GuitarCraft` and list it as a family member. A maintainer for the app is named in `craft-app-team`.
-4. Translations: move UI text to resources with English keys, then follow craft-i18n. This is tracked as its own issue and is not a blocker.
-5. Automation entry point (§18): out of scope until someone needs it. It is listed as not met.
+4. Translations: connect the English-keyed table to craft-i18n if maintainers want a non-Rust app to use it.
 
 ## 7. Alternatives
 

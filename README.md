@@ -72,7 +72,7 @@ GuitarCRAFT/
 │       ├── desktopMain/   # JVM Window, AWT dialogs, DesktopScorePrinter, Gervill/.sf2, MSI/EXE
 │       └── androidMain/   # AudioTrack Karplus-Strong synth, MediaPlayer backing, mic tuner
 ├── androidApp/            # Dedicated AGP 9 Android application module (MainActivity, manifest, assets)
-├── fixtures/              # Checked-in .gp3, .gp4, .gp5, and .gpx test fixtures
+├── fixtures/              # README only: test files are generated in code (core/src/jvmTest/.../fixtures/)
 └── .github/workflows/     # CI (Linux + Windows MSI) & tagged Release automation
 ```
 

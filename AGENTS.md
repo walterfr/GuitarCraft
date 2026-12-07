@@ -40,7 +40,7 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature/sco
 .\gradlew.bat :androidApp:assembleDebug
 
 # Full verification gate (must pass before finishing any change)
-.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug
+.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug :cli:test
 ```
 
 ---
@@ -302,7 +302,7 @@ Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCR
 
 - **Minimal & surgical:** Keep code concise; no speculative abstractions or unused dependencies.
 - **Test-first for parsers:** Every new format reader must assert exact byte/XML consumption and structural invariants against generated fixtures (add the new dialect to `GpBinaryWriter` / the generator).
-- **Verify before handoff:** Always run `.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug` after code edits.
+- **Verify before handoff:** Always run `.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug :cli:test` after code edits.
 - **Parallel subagents, then audit (owner's standing rule):** Split independent backlog items across economical subagents (cheap model for mechanical work/device checks, mid-tier for code), each in its own git worktree on disjoint files, committing to its own branch without pushing (copy the gitignored `local.properties` into each worktree first). Then the lead agent audits every diff (behavior, invariants above, commit message accuracy), fixes errors, integrates into `main`, runs the full gate, and only pushes after owner approval. Delete worktrees afterwards (Windows long paths: `rd /s /q "\\?\<path>"`).
 
 ---

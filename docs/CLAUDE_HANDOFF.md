@@ -78,7 +78,7 @@ This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (
 
 ```powershell
 # Full verification gate (run after every code change)
-.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug
+.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug :cli:test
 
 # Run Windows Desktop app
 .\gradlew.bat :composeApp:run
@@ -126,6 +126,7 @@ Get-ChildItem "core\build\test-results\jvmTest\TEST-*.xml" | ForEach-Object { [x
    14. ~~Piano grand staff~~ **done**: `Track.grandStaff` (Inspector Faixa chip "Pauta dupla (piano)" + command palette, one undo step), split at middle C (`isBassStaffPitch`), brace + treble/bass clefs/keys/time sigs on screen, SVG and PDF; `.gp` `<GcGrandStaff/>`. Checked on AVD phone. Not done: PNG export and desktop print still draw one staff; multirest shows the rest on the treble staff only; GP7/8 two-staff piano import keeps only the first `<Staff>` (flag not auto-set); no MusicXML multi-staff; no cross-staff beams.
    15. ~~Fret position optimizer~~ **done**: `edit/FretOptimizer.kt` (Viterbi: chord span + high-fret penalty + hand movement), `ScoreEditor.optimizeFingering(selectionOnly)` one undo step, menu Faixa + command palette. Ties, hammer-on/pull-off and shift/legato slides stay on one string; notes with grace/trill/harmonic stay put. Pitch preserved on every fixture (`FretOptimizerTest`).
    16. ~~Per-track amp/pedalboard~~ **done**: `Track.fx` (3-band EQ, overdrive, reverb) in `TrackFxProcessor` (WAV export + Android live chain, folded to mono); desktop live playback applies reverb only (CC91), the Inspector says so. `.gp` `<GcTrackFx>`. Not listened to; Android reverb CPU cost unmeasured.
+   17. ~~Craft family readiness (non-Rust parts)~~ **done (2026-12-07)**: generated test fixtures (no third-party song files; `core/src/jvmTest/.../fixtures/`), bundled `sample.gp` = our Greensleeves arrangement (`SampleScoreTest` checks the bytes), `ATTRIBUTION.md`, `tr()` translation layer with English keys + pt-BR table (`docs/translations.md`; UI follows device language, non-pt shows English, not checked visually in English), `:cli` module with `guitarcraft-cli mcp` read/write-root automation server (`docs/automation.md`, not tried with a real MCP client), borrowed feature names renamed (`docs/feature-names.md`). Draft RFC: `docs/craft-family-rfc-draft.md` (not sent). Owner decisions: purge old song files from git history?; send the RFC?; record Bravura release version; trademark register search.
    - Owner-only (not code): Android signing keystore + 4 GitHub secrets; manual device checks (pinch zoom, audio quality, SAF save, mic tuner, tablet landscape).
 4. **Optional Wave 5 — Remaining GP8 Pro Feature Gaps & Tech Debt (detail):**
    - **Done post-`v2.1.0`:** double-dotted durations (`Beat.isDoubleDotted`, `Beat.augment` x7/4) and forced accidentals (`Note.forcedAccidental`, palette `..`/`Acc`), fretboard uses `track.fretCount`, mouse drag / Shift+click / touch long-press range selection on `TabView`. Open caveats: GPIF persists forced accidentals as `<Note><Accidental>` (element name is a best guess, not verified against GP-authored files); MusicXML import turns every `<accidental>` into a forced accidental; no keyboard shortcuts yet for `..`/`Acc`.
