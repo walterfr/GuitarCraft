@@ -52,7 +52,7 @@ class FretOptimizerTest {
     fun fixturesKeepPitchAndStayValid() {
         val loader = ScoreLoader()
         var worst = 0L
-        for (f in listOf("zero_agora_eu_sei.gp5", "californication.gpx", "abba_gimme.gp4", "acdc_jailbreak.gp3", "barao_vermelho_bete_balanco.gp5")) {
+        for (f in fixture("abba_gimme.gp4").parentFile.list()!!.filter { it.substringAfterLast(".") in setOf("gp3", "gp4", "gp5", "gpx", "gp") }.sorted()) {
             val score = loader.read(fixture(f).readBytes())
             for (t in score.tracks.filter { !it.isPercussion && it.strings.isNotEmpty() }) {
                 val t0 = System.nanoTime()
@@ -78,6 +78,25 @@ class FretOptimizerTest {
         assertTrue(movement(o) < movement(t), "${movement(o)} < ${movement(t)}")
         val frets = o.bars[0].voices[0].beats.flatMap { it.notes }.map { it.fret }
         assertTrue(frets.max() - frets.min() <= 5, "frets=$frets")
+    }
+
+    @Test
+    fun notesWithStringBoundEffectsStayPut() {
+        // Same far-flung run, but the 15th-fret note carries a grace note: it must keep string 5.
+        val grace = Note(5, 15, effects = com.guitarcraft.model.NoteEffects(graceNote = com.guitarcraft.model.GraceNote(fret = 13)))
+        val notes = listOf(Note(6, 12), grace, Note(4, 12), Note(2, 5), Note(1, 3))
+        val o = optimizeFretPositions(track(guitar, notes.map { beat(it) }))
+        assertEquals(grace, o.bars[0].voices[0].beats[1].notes.single())
+    }
+
+    @Test
+    fun hammerOnTargetStaysOnSourceString() {
+        // Far-flung run with a hammer-on 12h14 on string 5: both notes must stay on one string.
+        val src = Note(5, 12, effects = com.guitarcraft.model.NoteEffects(hammerOnPullOff = true))
+        val notes = listOf(Note(1, 3), src, Note(5, 14), Note(2, 5), Note(1, 3))
+        val o = optimizeFretPositions(track(guitar, notes.map { beat(it) }))
+        val beats = o.bars[0].voices[0].beats
+        assertEquals(beats[1].notes.single().string, beats[2].notes.single().string)
     }
 
     @Test

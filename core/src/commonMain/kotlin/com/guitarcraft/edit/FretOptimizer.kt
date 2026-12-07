@@ -2,6 +2,7 @@ package com.guitarcraft.edit
 
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.Note
+import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.Track
 import kotlin.math.abs
 import kotlin.math.max
@@ -68,11 +69,16 @@ private fun optimizeVoice(
     val inRange = seq.map { it.bar in range }
     val pitches = seq.map { p -> p.notes.map(::pitch) }
 
-    // link[i][k] = index of predecessor note in seq[i-1] that note k of seq[i] ties from, or -1
+    // link[i][k] = index of the note in seq[i-1] that note k of seq[i] must share a string with
+    // (tie, hammer-on/pull-off or shift/legato slide into it), or -1
     val link = seq.mapIndexed { i, p ->
         IntArray(p.notes.size) { k ->
             val note = p.notes[k]
-            if (i == 0 || !note.isTied) -1 else seq[i - 1].notes.indexOfFirst { it.string == note.string }
+            val j = if (i == 0) -1 else seq[i - 1].notes.indexOfFirst { it.string == note.string }
+            val legatoFrom = j >= 0 && seq[i - 1].notes[j].effects.let {
+                it.hammerOnPullOff || SlideType.SHIFT in it.slideTypes || SlideType.LEGATO in it.slideTypes
+            }
+            if (note.isTied || legatoFrom) j else -1
         }
     }
 
@@ -91,6 +97,8 @@ private fun optimizeVoice(
                     link[i][k] >= 0 && i > first -> 2
                     pitches[i][k] < 0 -> 1
                     notes[k].isTied -> 1
+                    // Grace/trill frets and harmonics are tied to the note's current string.
+                    notes[k].effects.let { it.graceNote != null || it.trillFret != null || it.harmonic != null } -> 1
                     else -> 0
                 }
             }

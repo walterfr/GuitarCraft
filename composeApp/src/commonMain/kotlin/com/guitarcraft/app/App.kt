@@ -971,6 +971,12 @@ fun GuitarCraftApp(
                     onOpenGraceDialog = { showGraceDialog = true },
                     onOpenSectionNavigator = { showSectionNavDialog = true },
                     onOpenLyrics = { showLyricsDialog = true },
+                    onOptimizeFingering = {
+                        if (isPlaying) stopPlayback()
+                        editor.optimizeFingering(selectionOnly = editorSelection != null)
+                        syncFromEditor(true)
+                        statusMessage = "Dedilhado otimizado"
+                    },
                     onPrevSection = {
                         if (editor.jumpToPrevSection()) jumpToBarAndSeek(editor.cursor.barIndex)
                     },
@@ -1861,6 +1867,12 @@ fun GuitarCraftApp(
                         if (editor.jumpToNextSection()) jumpToBarAndSeek(editor.cursor.barIndex)
                     },
                     CommandAction("track.lyrics", "Faixa", "Letra da Faixa...", "Ctrl+L", enabled = hasScoreLoaded) { showLyricsDialog = true },
+                    CommandAction("track.fingering", "Faixa", "Otimizar Dedilhado (faixa ou seleção)", "", enabled = hasScoreLoaded) {
+                        if (isPlaying) stopPlayback()
+                        editor.optimizeFingering(selectionOnly = editorSelection != null)
+                        syncFromEditor(true)
+                        statusMessage = "Dedilhado otimizado"
+                    },
                     CommandAction("note.grace", "Nota", "Grace Note / Apogiatura...", "Ctrl+G", enabled = hasScoreLoaded) { showGraceDialog = true },
                     CommandAction("edit.cutsel", "Editar", "Recortar Seleção de Beats", "Ctrl+X", enabled = editorSelection != null) {
                         if (isPlaying) stopPlayback()
@@ -2153,6 +2165,7 @@ private fun TopMenuBar(
     onOpenGraceDialog: () -> Unit,
     onOpenSectionNavigator: () -> Unit,
     onOpenLyrics: () -> Unit,
+    onOptimizeFingering: () -> Unit,
     onPrevSection: () -> Unit,
     onNextSection: () -> Unit,
     onToggleTie: () -> Unit,
@@ -2259,6 +2272,7 @@ private fun TopMenuBar(
             MenuItem("Mover Faixa Acima", enabled = hasScore) { onOpenMenu(null); onMoveTrack(-1) }
             MenuItem("Mover Faixa Abaixo", enabled = hasScore) { onOpenMenu(null); onMoveTrack(1) }
             MenuItem("Letra... (Ctrl+L)", enabled = hasScore) { onOpenMenu(null); onOpenLyrics() }
+            MenuItem("Otimizar Dedilhado", enabled = hasScore) { onOpenMenu(null); onOptimizeFingering() }
             HorizontalDivider()
             MenuItem("Propriedades da Faixa (Inspetor F5)") { onOpenMenu(null); if (!showInspector) onToggleInspector() }
         }
