@@ -106,6 +106,16 @@ class MusicXmlWriter {
         var prevKey: Int? = null
         var prevTime: TimeSignature? = null
         var prevFree = false
+        // (syllabic, text) per beat per lyric line; a syllable after a hyphen-ended one continues the word
+        val lyricMaps = track.lyrics.map { line ->
+            var inWord = false
+            lyricSyllablesByBeat(track, line).mapValues { (_, syl) ->
+                val begins = syl.endsWith("-")
+                val syllabic = if (inWord) (if (begins) "middle" else "end") else (if (begins) "begin" else "single")
+                inWord = begins
+                syllabic to syl.removeSuffix("-")
+            }
+        }
 
         for (mbIdx in 0 until measureCount) {
             val mb = score.masterBars.getOrNull(mbIdx) ?: MasterBar(index = mbIdx)
@@ -230,6 +240,7 @@ class MusicXmlWriter {
                                     beatTicks = beatTicks,
                                     voiceNumber = vIdx + 1,
                                     isTieStart = isTieStart,
+                                    lyrics = if (nIdx == 0 && vIdx == 0) lyricMaps.map { it[mbIdx to bIdx] } else emptyList(),
                                 )
                             }
                         }
@@ -409,6 +420,7 @@ class MusicXmlWriter {
         beatTicks: Int,
         voiceNumber: Int,
         isTieStart: Boolean,
+        lyrics: List<Pair<String, String>?>,
     ) {
         val isTieStop = note.isTied
         val fx = note.effects
@@ -520,6 +532,13 @@ class MusicXmlWriter {
             sb.append("          <dynamics><").append(dynTag).append(" /></dynamics>\n")
         }
         sb.append("        </notations>\n")
+        for ((i, syl) in lyrics.withIndex()) {
+            val (syllabic, text) = syl ?: continue
+            sb.append("        <lyric number=\"").append(i + 1).append("\">\n")
+            sb.append("          <syllabic>").append(syllabic).append("</syllabic>\n")
+            sb.append("          <text>").append(escapeXml(text)).append("</text>\n")
+            sb.append("        </lyric>\n")
+        }
         sb.append("      </note>\n")
     }
 
