@@ -135,7 +135,7 @@ internal fun BinaryReader.readFingering(): Pair<LeftHandFinger?, RightHandFinger
 
 /** Reads a grace note: fret, dynamic, transition, duration (+ flags byte in GP5). */
 internal fun BinaryReader.readGraceNote(hasFlags: Boolean): GraceNote {
-    val fret = readByte().toInt()
+    val fret = readByte().toInt().coerceAtLeast(0) // -1 = dead grace note
     readByte() // dynamic
     val transition = readByte().toInt()
     val duration = when (readByte().toInt()) {
