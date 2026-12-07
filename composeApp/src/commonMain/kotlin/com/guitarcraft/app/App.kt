@@ -705,7 +705,7 @@ fun GuitarCraftApp(
                             }
                             true
                         }
-                        showPalette -> handleEditKey(
+                        showPalette && !event.isCtrlPressed && !event.isAltPressed -> handleEditKey(
                             key = event.key,
                             editor = editor,
                             fretBuffer = fretBuffer,
@@ -922,6 +922,16 @@ fun GuitarCraftApp(
                     onToggleDot = {
                         if (isPlaying) stopPlayback()
                         editor.toggleDot()
+                        syncFromEditor(true)
+                    },
+                    onToggleDoubleDot = {
+                        if (isPlaying) stopPlayback()
+                        editor.toggleDoubleDot()
+                        syncFromEditor(true)
+                    },
+                    onCycleAccidental = {
+                        if (isPlaying) stopPlayback()
+                        editor.cycleForcedAccidental()
                         syncFromEditor(true)
                     },
                     onToggleTriplet = {
@@ -1442,7 +1452,7 @@ fun GuitarCraftApp(
                                                 },
                                                 onRequestMicPermission = onRequestMicPermission,
                                                 onCloseDock = { bottomDock = BottomDock.NONE },
-                                                modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                                                modifier = Modifier.fillMaxWidth().heightIn(max = if (showPalette) this@BoxWithConstraints.maxHeight * 0.3f else 260.dp),
                                             )
                                         }
                                         showInspector -> {
@@ -1505,48 +1515,7 @@ fun GuitarCraftApp(
                                                     syncFromEditor(true)
                                                 },
                                                 onClose = { showInspector = false },
-                                                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
-                                            )
-                                        }
-                                        showPalette -> {
-                                            EditingPalettePanel(
-                                                editor = editor,
-                                                cursor = editorCursor,
-                                                currentBeat = activeBeat,
-                                                currentNote = activeNote,
-                                                copiedBeatAvailable = copiedBeat != null,
-                                                copiedBarAvailable = copiedBar != null,
-                                                onMutated = {
-                                                    if (isPlaying) stopPlayback()
-                                                    fretBuffer.reset()
-                                                    syncFromEditor(true)
-                                                },
-                                                onNavigated = {
-                                                    fretBuffer.reset()
-                                                    editorCursor = editor.cursor
-                                                    selectedTrackIndex = editor.cursor.trackIndex
-                                                },
-                                                onOpenChordDialog = { showChordDialog = true },
-                                                onOpenBendEditor = { showBendCurveDialog = true },
-                                                onCopyBeat = { copiedBeat = editor.copyCurrentBeat(); statusMessage = "Beat copiado" },
-                                                onPasteBeat = {
-                                                    copiedBeat?.let {
-                                                        if (isPlaying) stopPlayback()
-                                                        editor.pasteBeat(it)
-                                                        syncFromEditor(true)
-                                                    }
-                                                },
-                                                onCopyBar = { copiedBar = editor.copyCurrentBar(); statusMessage = "Compasso copiado" },
-                                                onPasteBar = {
-                                                    copiedBar?.let {
-                                                        if (isPlaying) stopPlayback()
-                                                        editor.pasteBar(it)
-                                                        syncFromEditor(true)
-                                                    }
-                                                },
-                                                onClose = { showPalette = false },
-                                                onOpenGraceDialog = { showGraceDialog = true },
-                                                modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                                                modifier = Modifier.fillMaxWidth().heightIn(max = if (showPalette) this@BoxWithConstraints.maxHeight * 0.3f else 280.dp),
                                             )
                                         }
                                     }
@@ -1603,6 +1572,48 @@ fun GuitarCraftApp(
                                             }
                                         },
                                     )
+                                    if (showPalette) {
+                                    EditingPalettePanel(
+                                        editor = editor,
+                                        cursor = editorCursor,
+                                        currentBeat = activeBeat,
+                                        currentNote = activeNote,
+                                        copiedBeatAvailable = copiedBeat != null,
+                                        copiedBarAvailable = copiedBar != null,
+                                        onMutated = {
+                                            if (isPlaying) stopPlayback()
+                                            fretBuffer.reset()
+                                            syncFromEditor(true)
+                                        },
+                                        onNavigated = {
+                                            fretBuffer.reset()
+                                            editorCursor = editor.cursor
+                                            selectedTrackIndex = editor.cursor.trackIndex
+                                        },
+                                        onOpenChordDialog = { showChordDialog = true },
+                                        onOpenBendEditor = { showBendCurveDialog = true },
+                                        onCopyBeat = { copiedBeat = editor.copyCurrentBeat(); statusMessage = "Beat copiado" },
+                                        onPasteBeat = {
+                                            copiedBeat?.let {
+                                                if (isPlaying) stopPlayback()
+                                                editor.pasteBeat(it)
+                                                syncFromEditor(true)
+                                            }
+                                        },
+                                        onCopyBar = { copiedBar = editor.copyCurrentBar(); statusMessage = "Compasso copiado" },
+                                        onPasteBar = {
+                                            copiedBar?.let {
+                                                if (isPlaying) stopPlayback()
+                                                editor.pasteBar(it)
+                                                syncFromEditor(true)
+                                            }
+                                        },
+                                        onClose = { showPalette = false },
+                                        onOpenGraceDialog = { showGraceDialog = true },
+                                        // Bounded bottom panel (own vertical scroll): score stays visible and tappable.
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * 0.45f),
+                                    )
+                                    }
                                 }
                             }
                         }
@@ -2073,6 +2084,8 @@ private fun TopMenuBar(
     onSetDuration: (Duration) -> Unit,
     onToggleRest: () -> Unit,
     onToggleDot: () -> Unit,
+    onToggleDoubleDot: () -> Unit,
+    onCycleAccidental: () -> Unit,
     onToggleTriplet: () -> Unit,
     onSetTuplet: (Tuplet?) -> Unit,
     onOpenGraceDialog: () -> Unit,
@@ -2213,7 +2226,9 @@ private fun TopMenuBar(
             MenuItem("Colcheia (1/8)", enabled = hasScore) { onOpenMenu(null); onSetDuration(Duration.EIGHTH) }
             MenuItem("Semicolcheia (1/16)", enabled = hasScore) { onOpenMenu(null); onSetDuration(Duration.SIXTEENTH) }
             HorizontalDivider()
-            MenuItem("Ponto", enabled = hasScore) { onOpenMenu(null); onToggleDot() }
+            MenuItem("Ponto (.)", enabled = hasScore) { onOpenMenu(null); onToggleDot() }
+            MenuItem("Ponto duplo (,)", enabled = hasScore) { onOpenMenu(null); onToggleDoubleDot() }
+            MenuItem("Acidente forçado (A)", enabled = hasScore) { onOpenMenu(null); onCycleAccidental() }
             MenuItem("Tercina", enabled = hasScore) { onOpenMenu(null); onToggleTriplet() }
             MenuItem("Quiáltera 3:2", enabled = hasScore) { onOpenMenu(null); onSetTuplet(Tuplet(3, 2)) }
             MenuItem("Quiáltera 5:4", enabled = hasScore) { onOpenMenu(null); onSetTuplet(Tuplet(5, 4)) }
@@ -2689,6 +2704,9 @@ private fun handleEditKey(
         Key.DirectionUp -> { fretBuffer.reset(); editor.moveUp(); onNavigated(); return true }
         Key.DirectionDown -> { fretBuffer.reset(); editor.moveDown(); onNavigated(); return true }
         Key.Delete, Key.Backspace -> { fretBuffer.reset(); editor.deleteNote(); onMutated(); return true }
+        Key.Period -> { fretBuffer.reset(); editor.toggleDot(); onMutated(); return true }
+        Key.Comma -> { fretBuffer.reset(); editor.toggleDoubleDot(); onMutated(); return true }
+        Key.A -> { fretBuffer.reset(); editor.cycleForcedAccidental(); onMutated(); return true }
         Key.Equals, Key.NumPadAdd -> {
             fretBuffer.reset()
             val curBeat = currentBeatAt(editor.score, editor.cursor)
