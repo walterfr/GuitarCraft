@@ -82,6 +82,7 @@ class MusicXmlReader {
         val isDoubleBar: Boolean,
         val marker: Marker?,
         val initialTempo: Int?,
+        val directions: Set<BarDirection> = emptySet(),
     )
 
     private data class ParsedPart(
@@ -160,6 +161,7 @@ class MusicXmlReader {
             var isDoubleBar = false
             var marker: Marker? = null
             var foundTimeOrKey = false
+            val directions = linkedSetOf<BarDirection>()
 
             for (part in parsedParts) {
                 val meta = part.measureMetas.getOrNull(mbIdx) ?: continue
@@ -172,6 +174,7 @@ class MusicXmlReader {
                 if (meta.repeatCount > repeatCount) repeatCount = meta.repeatCount
                 altMask = altMask or meta.alternateEndingMask
                 if (meta.isDoubleBar) isDoubleBar = true
+                directions.addAll(meta.directions)
                 if (marker == null && meta.marker != null) marker = meta.marker
                 if (detectedTempo == null && meta.initialTempo != null) {
                     detectedTempo = meta.initialTempo
@@ -188,6 +191,7 @@ class MusicXmlReader {
                     alternateEndingMask = altMask,
                     isDoubleBar = isDoubleBar,
                     marker = marker,
+                    directions = directions,
                 ),
             )
         }
@@ -329,6 +333,10 @@ class MusicXmlReader {
         var firstTempo: Int? = null
         var pendingBeatText: String? = null
         var pendingChordName: String? = null
+        val barDirections = linkedSetOf<BarDirection>()
+        // Grace notes wait here for the next principal beat; resolved per beat at end of measure.
+        var pendingGraces = mutableListOf<Pair<Int, GraceNote>>()
+        val beatGraces = mutableMapOf<Pair<String, Int>, List<Pair<Int, GraceNote>>>()
 
         var tickCursor = 0
         val voices = LinkedHashMap<String, VoiceAccumulator>()
@@ -346,6 +354,7 @@ class MusicXmlReader {
                     if (dirResult.rehearsal != null && marker == null) {
                         marker = Marker(title = dirResult.rehearsal, colorRgb = 0x60A5FA)
                     }
+                    dirResult.barDirection?.let { barDirections.add(it) }
                     if (dirResult.words != null) {
                         pendingBeatText = dirResult.words
                     }
@@ -395,13 +404,31 @@ class MusicXmlReader {
                     tickCursor += dur.coerceAtLeast(0)
                 }
                 "note" -> {
-                    val isGrace = child.child("grace") != null
+                    val graceEl = child.child("grace")
+                    if (graceEl != null) {
+                        val gType = mapXmlType(child.childText("type")) ?: Duration.THIRTY_SECOND
+                        val gNote = parseNoteElement(child, state, state.currentDynamic, emptySet())
+                        if (gNote != null && !state.isPercussion) {
+                            val gNotations = child.child("notations")
+                            pendingGraces.add(
+                                gNote.string to GraceNote(
+                                    fret = gNote.fret,
+                                    duration = gType,
+                                    onBeat = !graceEl.attr("slash").equals("yes", ignoreCase = true),
+                                    isSlide = hasStartOrUnspec(gNotations?.children("slide")) ||
+                                        hasStartOrUnspec(gNotations?.children("glissando")),
+                                    isHopo = gNote.effects.hammerOnPullOff,
+                                ),
+                            )
+                        }
+                        continue
+                    }
                     val isChord = child.child("chord") != null
                     val voiceKey = child.childText("voice")?.trim()?.takeIf { it.isNotEmpty() } ?: lastVoiceKey
                     lastVoiceKey = voiceKey
                     val acc = voices.getOrPut(voiceKey) { VoiceAccumulator() }
 
-                    val durDiv = if (isGrace) 0 else (child.childText("duration")?.trim()?.toIntOrNull() ?: 0)
+                    val durDiv = child.childText("duration")?.trim()?.toIntOrNull() ?: 0
                     val isRest = child.child("rest") != null
                     val isMeasureRest = child.child("rest")?.attr("measure")?.equals("yes", ignoreCase = true) == true
 
@@ -414,7 +441,7 @@ class MusicXmlReader {
                     } else {
                         hasDot || inferDuration(durDiv, state.divisions, tuplet, state.timeSignature, isMeasureRest).second
                     }
-                    val duration = if (isGrace && child.childText("type") == null) Duration.THIRTY_SECOND else typeDuration
+                    val duration = typeDuration
 
                     val notationsEl = child.child("notations")
                     val noteDyn = parseDynamicsElement(notationsEl?.child("dynamics"))
@@ -439,7 +466,7 @@ class MusicXmlReader {
                             }
                         }
                     } else {
-                        if (!isGrace && tickCursor > acc.endTick) {
+                        if (tickCursor > acc.endTick) {
                             val gap = tickCursor - acc.endTick
                             acc.beats.addAll(buildGapRests(gap, state.divisions))
                             acc.endTick = tickCursor
@@ -475,14 +502,29 @@ class MusicXmlReader {
                         pendingBeatText = null
                         pendingChordName = null
 
-                        acc.beats.add(beat)
-                        if (!isGrace) {
-                            tickCursor += durDiv
-                            acc.endTick = tickCursor
+                        if (pendingGraces.isNotEmpty()) {
+                            beatGraces[voiceKey to acc.beats.size] = pendingGraces
+                            pendingGraces = mutableListOf()
                         }
+                        acc.beats.add(beat)
+                        tickCursor += durDiv
+                        acc.endTick = tickCursor
                     }
                 }
             }
+        }
+
+        // Attach graces: same string first, else first note of the beat; rest beats drop them.
+        for ((key, graces) in beatGraces) {
+            val acc = voices[key.first] ?: continue
+            val beat = acc.beats[key.second]
+            if (beat.notes.isEmpty()) continue
+            val notes = beat.notes.toMutableList()
+            for ((str, g) in graces) {
+                val idx = notes.indexOfFirst { it.string == str }.takeIf { it >= 0 } ?: 0
+                notes[idx] = notes[idx].copy(effects = notes[idx].effects.copy(graceNote = g))
+            }
+            acc.beats[key.second] = beat.copy(notes = notes)
         }
 
         if (endingStoppedInMeasure) {
@@ -504,6 +546,7 @@ class MusicXmlReader {
             isDoubleBar = isDoubleBar,
             marker = marker,
             initialTempo = firstTempo,
+            directions = barDirections,
         )
         return bar to meta
     }
@@ -566,12 +609,27 @@ class MusicXmlReader {
         val tempo: Int? = null,
         val rehearsal: String? = null,
         val words: String? = null,
+        val barDirection: BarDirection? = null,
     )
+
+    private fun wordsToBarDirection(text: String): BarDirection? =
+        when (text.trim().lowercase().replace(Regex("\\s+"), " ")) {
+            "to coda" -> BarDirection.TO_CODA
+            "d.c.", "da capo" -> BarDirection.DC
+            "d.c. al fine", "da capo al fine" -> BarDirection.DC_AL_FINE
+            "d.s.", "dal segno" -> BarDirection.DS
+            "d.s. al coda", "dal segno al coda" -> BarDirection.DS_AL_CODA
+            "d.s. al fine", "dal segno al fine" -> BarDirection.DS_AL_FINE
+            "fine" -> BarDirection.FINE
+            else -> null
+        }
 
     private fun parseDirection(dirEl: XmlElement, state: PartState): DirectionResult {
         var tempo: Int? = dirEl.child("sound")?.attr("tempo")?.trim()?.toDoubleOrNull()?.roundToInt()
         var rehearsal: String? = null
         var words: String? = null
+        var barDirection: BarDirection? = null
+        val sound = dirEl.child("sound")
 
         for (dt in dirEl.children("direction-type")) {
             val metEl = dt.child("metronome")
@@ -595,14 +653,30 @@ class MusicXmlReader {
             }
             val wordsText = dt.childText("words")?.trim()?.takeIf { it.isNotEmpty() }
             if (wordsText != null && words == null && metEl == null) {
-                words = wordsText
+                val mapped = wordsToBarDirection(wordsText)
+                if (mapped != null) barDirection = barDirection ?: mapped else words = wordsText
+            }
+            if (barDirection == null) {
+                if (dt.child("segno") != null) barDirection = BarDirection.SEGNO
+                else if (dt.child("coda") != null) barDirection = BarDirection.CODA
             }
             val dyn = parseDynamicsElement(dt.child("dynamics"))
             if (dyn != null) {
                 state.currentDynamic = dyn
             }
         }
-        return DirectionResult(tempo = tempo, rehearsal = rehearsal, words = words)
+        if (barDirection == null && sound != null) {
+            barDirection = when {
+                sound.attr("tocoda") != null -> BarDirection.TO_CODA
+                sound.attr("dacapo").equals("yes", ignoreCase = true) -> BarDirection.DC
+                sound.attr("dalsegno") != null -> BarDirection.DS
+                sound.attr("fine") != null -> BarDirection.FINE
+                sound.attr("segno") != null -> BarDirection.SEGNO
+                sound.attr("coda") != null -> BarDirection.CODA
+                else -> null
+            }
+        }
+        return DirectionResult(tempo = tempo, rehearsal = rehearsal, words = words, barDirection = barDirection)
     }
 
     private fun parseHarmony(harmonyEl: XmlElement): String? {
@@ -734,6 +808,12 @@ class MusicXmlReader {
             staccato = staccato,
             accent = accent,
             heavyAccent = heavyAccent,
+            leftFinger = techEl?.childText("fingering")?.trim()?.let { f ->
+                LeftHandFinger.entries.firstOrNull { it.symbol.equals(f, ignoreCase = true) }
+            },
+            rightFinger = techEl?.childText("pluck")?.trim()?.let { f ->
+                RightHandFinger.entries.firstOrNull { it.symbol.equals(f, ignoreCase = true) }
+            },
         )
 
         return Note(

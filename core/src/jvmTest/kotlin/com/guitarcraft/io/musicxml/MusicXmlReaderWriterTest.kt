@@ -410,6 +410,100 @@ class MusicXmlReaderWriterTest {
     }
 
     @Test
+    fun roundTripsDirectionsGraceNotesAndFingerings() {
+        val allDirs = BarDirection.entries
+        fun beat(vararg notes: Note) = Beat(duration = Duration.WHOLE, notes = notes.toList())
+        val graceA = GraceNote(fret = 5, duration = Duration.THIRTY_SECOND, onBeat = false, isSlide = true)
+        val graceB = GraceNote(fret = 2, duration = Duration.SIXTEENTH, onBeat = true, isHopo = true)
+        val bars = listOf(
+            Bar(0, listOf(Voice(listOf(beat(Note(2, 7, effects = NoteEffects(
+                graceNote = graceA, leftFinger = LeftHandFinger.RING, rightFinger = RightHandFinger.M,
+            ))))))),
+            Bar(1, listOf(Voice(listOf(beat(
+                Note(1, 3, effects = NoteEffects(leftFinger = LeftHandFinger.THUMB, rightFinger = RightHandFinger.P)),
+                Note(3, 4, effects = NoteEffects(graceNote = graceB, leftFinger = LeftHandFinger.PINKY)),
+            ))))),
+        ) + allDirs.indices.map { Bar(it + 2, listOf(Voice(listOf(beat(Note(1, 0)))))) }
+        val score = Score(
+            title = "rt",
+            masterBars = listOf(MasterBar(0), MasterBar(1)) + allDirs.mapIndexed { i, d ->
+                MasterBar(index = i + 2, directions = setOf(d))
+            } + MasterBar(index = allDirs.size + 2, directions = setOf(BarDirection.SEGNO, BarDirection.FINE)),
+            tracks = listOf(
+                Track(0, "Gtr", false, listOf(64, 59, 55, 50, 45, 40),
+                    bars = bars + Bar(allDirs.size + 2, listOf(Voice(listOf(beat(Note(1, 0))))))),
+            ),
+        )
+
+        val loaded = MusicXmlReader().read(MusicXmlWriter().write(score))
+
+        for (i in allDirs.indices) {
+            assertEquals(setOf(allDirs[i]), loaded.masterBars[i + 2].directions, "direction ${allDirs[i]}")
+        }
+        assertEquals(setOf(BarDirection.SEGNO, BarDirection.FINE), loaded.masterBars[allDirs.size + 2].directions)
+        assertTrue(loaded.masterBars[0].directions.isEmpty())
+
+        val b0 = loaded.tracks[0].bars[0].voices[0].beats
+        assertEquals(1, b0.size, "grace must not become a beat")
+        assertEquals(graceA, b0[0].notes[0].effects.graceNote)
+        assertEquals(LeftHandFinger.RING, b0[0].notes[0].effects.leftFinger)
+        assertEquals(RightHandFinger.M, b0[0].notes[0].effects.rightFinger)
+
+        val b1 = loaded.tracks[0].bars[1].voices[0].beats
+        assertEquals(1, b1.size)
+        assertEquals(2, b1[0].notes.size)
+        val n1 = b1[0].notes.first { it.string == 1 }
+        val n3 = b1[0].notes.first { it.string == 3 }
+        assertEquals(null, n1.effects.graceNote)
+        assertEquals(LeftHandFinger.THUMB, n1.effects.leftFinger)
+        assertEquals(RightHandFinger.P, n1.effects.rightFinger)
+        assertEquals(graceB, n3.effects.graceNote)
+        assertEquals(LeftHandFinger.PINKY, n3.effects.leftFinger)
+    }
+
+    @Test
+    fun parsesHandWrittenDirectionsGraceAndFingeringSnippet() {
+        val xml = """
+            <score-partwise version="4.0">
+              <part-list><score-part id="P1"><part-name>G</part-name></score-part></part-list>
+              <part id="P1">
+                <measure number="1">
+                  <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+                  <direction><direction-type><segno/></direction-type><sound segno="s1"/></direction>
+                  <note><grace slash="yes"/><pitch><step>A</step><octave>3</octave></pitch><voice>1</voice><type>eighth</type>
+                    <notations><technical><string>6</string><fret>5</fret></technical></notations></note>
+                  <note><pitch><step>B</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type>
+                    <notations><technical><string>5</string><fret>2</fret><fingering>2</fingering><pluck>i</pluck></technical></notations></note>
+                </measure>
+                <measure number="2">
+                  <direction><direction-type><coda/></direction-type><sound coda="c1"/></direction>
+                  <direction><direction-type><words>D.S. al Coda</words></direction-type><sound dalsegno="s1"/></direction>
+                  <note><pitch><step>E</step><octave>2</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type>
+                    <notations><technical><fingering>x</fingering><pluck>z</pluck></technical></notations></note>
+                </measure>
+              </part>
+            </score-partwise>
+        """.trimIndent()
+        val score = MusicXmlReader().read(xml.encodeToByteArray())
+
+        assertEquals(setOf(BarDirection.SEGNO), score.masterBars[0].directions)
+        assertEquals(setOf(BarDirection.CODA, BarDirection.DS_AL_CODA), score.masterBars[1].directions)
+
+        val beats = score.tracks[0].bars[0].voices[0].beats
+        assertEquals(1, beats.size)
+        val n = beats[0].notes.single()
+        assertEquals(5, n.string)
+        assertEquals(LeftHandFinger.MIDDLE, n.effects.leftFinger)
+        assertEquals(RightHandFinger.I, n.effects.rightFinger)
+        // Grace is on string 6, principal on string 5: falls back to first note of the beat.
+        assertEquals(GraceNote(fret = 5, duration = Duration.EIGHTH, onBeat = false), n.effects.graceNote)
+
+        val unknown = score.tracks[0].bars[1].voices[0].beats.single().notes.single()
+        assertEquals(null, unknown.effects.leftFinger)
+        assertEquals(null, unknown.effects.rightFinger)
+    }
+
+    @Test
     fun roundTripsRealFixturesAcrossGp4Gp5AndGpx() {
         val loader = ScoreLoader()
         val writer = MusicXmlWriter()

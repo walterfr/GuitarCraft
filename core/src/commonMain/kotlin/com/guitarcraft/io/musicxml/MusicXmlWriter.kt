@@ -146,6 +146,10 @@ class MusicXmlWriter {
                 sb.append("      </direction>\n")
             }
 
+            if (trackIdx == 0) {
+                for (d in mb.directions) writeBarDirection(sb, d)
+            }
+
             val nonEmptyVoices = bar?.voices.orEmpty().mapIndexedNotNull { vIdx, voice ->
                 if (vIdx > 0 && voice.beats.all { it.isEmpty }) null else (vIdx to voice)
             }
@@ -197,6 +201,12 @@ class MusicXmlWriter {
                         if (beat.isRest || beat.notes.isEmpty()) {
                             writeRestNote(sb, beat, beatTicks, vIdx + 1)
                         } else {
+                            if (!track.isPercussion) {
+                                for (note in beat.notes) {
+                                    val g = note.effects.graceNote ?: continue
+                                    writeGraceNote(sb, track, note, g, vIdx + 1)
+                                }
+                            }
                             for ((nIdx, note) in beat.notes.withIndex()) {
                                 val isTieStart = hasNextTiedNote(
                                     track = track,
@@ -476,6 +486,8 @@ class MusicXmlWriter {
         sb.append("          <technical>\n")
         sb.append("            <string>").append(note.string).append("</string>\n")
         sb.append("            <fret>").append(note.fret).append("</fret>\n")
+        fx.leftFinger?.let { sb.append("            <fingering>").append(it.symbol).append("</fingering>\n") }
+        fx.rightFinger?.let { sb.append("            <pluck>").append(it.symbol).append("</pluck>\n") }
         if (fx.bendPoints.isNotEmpty()) {
             writeBend(sb, fx.bendPoints)
         }
@@ -496,6 +508,48 @@ class MusicXmlWriter {
             val dynTag = mapDynamicTag(if (note.dynamic > 0) note.dynamic else beat.dynamic)
             sb.append("          <dynamics><").append(dynTag).append(" /></dynamics>\n")
         }
+        sb.append("        </notations>\n")
+        sb.append("      </note>\n")
+    }
+
+    /** Direction words are what the reader keys on; `<sound>` attributes follow the MusicXML spec. */
+    private fun writeBarDirection(sb: StringBuilder, d: BarDirection) {
+        val (type, sound) = when (d) {
+            BarDirection.SEGNO -> "<segno />" to "segno=\"segno\""
+            BarDirection.CODA -> "<coda />" to "coda=\"coda\""
+            BarDirection.TO_CODA -> "<words>To Coda</words>" to "tocoda=\"coda\""
+            BarDirection.DC -> "<words>D.C.</words>" to "dacapo=\"yes\""
+            BarDirection.DC_AL_FINE -> "<words>D.C. al Fine</words>" to "dacapo=\"yes\""
+            BarDirection.DS -> "<words>D.S.</words>" to "dalsegno=\"segno\""
+            BarDirection.DS_AL_CODA -> "<words>D.S. al Coda</words>" to "dalsegno=\"segno\""
+            BarDirection.DS_AL_FINE -> "<words>D.S. al Fine</words>" to "dalsegno=\"segno\""
+            BarDirection.FINE -> "<words>Fine</words>" to "fine=\"yes\""
+        }
+        sb.append("      <direction placement=\"above\">\n")
+        sb.append("        <direction-type>").append(type).append("</direction-type>\n")
+        sb.append("        <sound ").append(sound).append(" />\n")
+        sb.append("      </direction>\n")
+    }
+
+    private fun writeGraceNote(sb: StringBuilder, track: Track, note: Note, g: GraceNote, voiceNumber: Int) {
+        val base = if (note.string in 1..track.strings.size) track.strings[note.string - 1] + track.capo else 60
+        val (step, alter, octave) = midiToPitch((base + g.fret).coerceIn(0, 127))
+        sb.append("      <note>\n")
+        sb.append("        <grace").append(if (g.onBeat) "" else " slash=\"yes\"").append(" />\n")
+        sb.append("        <pitch>\n")
+        sb.append("          <step>").append(step).append("</step>\n")
+        if (alter != 0) sb.append("          <alter>").append(alter).append("</alter>\n")
+        sb.append("          <octave>").append(octave).append("</octave>\n")
+        sb.append("        </pitch>\n")
+        sb.append("        <voice>").append(voiceNumber).append("</voice>\n")
+        sb.append("        <type>").append(mapDurationToXmlType(g.duration)).append("</type>\n")
+        sb.append("        <notations>\n")
+        if (g.isSlide) sb.append("          <slide type=\"start\" />\n")
+        sb.append("          <technical>\n")
+        sb.append("            <string>").append(note.string).append("</string>\n")
+        sb.append("            <fret>").append(g.fret).append("</fret>\n")
+        if (g.isHopo) sb.append("            <hammer-on type=\"start\">H</hammer-on>\n")
+        sb.append("          </technical>\n")
         sb.append("        </notations>\n")
         sb.append("      </note>\n")
     }
