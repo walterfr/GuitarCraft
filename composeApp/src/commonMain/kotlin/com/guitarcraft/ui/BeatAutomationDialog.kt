@@ -15,7 +15,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -290,7 +289,7 @@ private fun AutomationParamCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Slider(
+                ValueSlider(
                     value = value.coerceIn(valueRange.first, valueRange.last).toFloat(),
                     onValueChange = { onSliderChange(it.roundToInt().coerceIn(valueRange.first, valueRange.last)) },
                     valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),

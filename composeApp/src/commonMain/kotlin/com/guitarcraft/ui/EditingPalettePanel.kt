@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedButton
@@ -28,7 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -163,7 +165,8 @@ fun EditingPalettePanel(
     val smuflFont = rememberSmuflFontFamily()
     val activeBend = inferBendPreset(currentNote?.effects?.bendPoints.orEmpty())
     val activeDynamicLabel = currentBeat?.dynamic?.let(::dynamicLabelFor)
-    var beatText by remember { mutableStateOf(currentBeat?.text.orEmpty()) }
+    val beatTextState = rememberTextFieldState(currentBeat?.text.orEmpty())
+    val beatText = beatTextState.text.toString()
 
     LaunchedEffect(
         cursor.trackIndex,
@@ -172,7 +175,7 @@ fun EditingPalettePanel(
         cursor.beatIndex,
         currentBeat?.text,
     ) {
-        beatText = currentBeat?.text.orEmpty()
+        beatTextState.setTextAndPlaceCursorAtEnd(currentBeat?.text.orEmpty())
     }
 
     Surface(
@@ -825,21 +828,18 @@ fun EditingPalettePanel(
                                 )
                             }
                             BasicTextField(
-                                value = beatText,
-                                onValueChange = { beatText = it },
-                                singleLine = true,
+                                state = beatTextState,
+                                lineLimits = TextFieldLineLimits.SingleLine,
                                 textStyle = TextStyle(
                                     color = Color(0xFFE5E7EB),
                                     fontSize = 11.sp,
                                 ),
                                 cursorBrush = SolidColor(BORDER_BLUE),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(
-                                    onDone = {
-                                        editor.setBeatText(beatText)
-                                        onMutated()
-                                    },
-                                ),
+                                onKeyboardAction = {
+                                    editor.setBeatText(beatTextState.text.toString())
+                                    onMutated()
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -861,7 +861,7 @@ fun EditingPalettePanel(
                             enabled = currentBeat != null && (!currentBeat.text.isNullOrBlank() || beatText.isNotEmpty()),
                             modifier = Modifier.weight(1f),
                         ) {
-                            beatText = ""
+                            beatTextState.clearText()
                             editor.setBeatText(null)
                             onMutated()
                         }

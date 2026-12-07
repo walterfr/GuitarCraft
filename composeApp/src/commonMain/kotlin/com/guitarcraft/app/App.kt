@@ -32,7 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
+import com.guitarcraft.ui.ValueSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -2620,7 +2620,7 @@ private fun TransportAndLcdBar(
                         )
                     }
                     if (totalTicks > 0L) {
-                        Slider(
+                        ValueSlider(
                             value = (currentTick.toFloat() / totalTicks.toFloat()).coerceIn(0f, 1f),
                             onValueChange = { frac ->
                                 onSeekTick((frac * totalTicks).roundToLong())

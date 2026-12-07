@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -199,7 +198,7 @@ fun GlobalViewPanel(
                                 onMixChange(mixState.copy(soloTracks = next))
                             }
 
-                            Slider(
+                            ValueSlider(
                                 value = vol,
                                 onValueChange = { nextVol ->
                                     onMixChange(

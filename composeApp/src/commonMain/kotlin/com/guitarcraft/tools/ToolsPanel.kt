@@ -22,7 +22,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
+import com.guitarcraft.ui.ValueSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -401,7 +401,7 @@ fun ToolsPanel(
                         }
                     }
 
-                    Slider(
+                    ValueSlider(
                         value = bpm.toFloat(),
                         onValueChange = { value ->
                             val next = value.roundToInt().coerceIn(40, 240)
