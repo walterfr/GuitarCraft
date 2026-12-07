@@ -1942,7 +1942,7 @@ fun GuitarCraftApp(
                     CommandAction("view.multirest", "Exibir", "Alternar Multirests (Pausas Agrupadas)") { enableMultirests = !enableMultirests },
                     CommandAction("view.focus", "Exibir", "Alternar Destacar Faixa Ativa (Focus)") { focusActiveTrack = !focusActiveTrack },
                     CommandAction("view.horizontal", "Exibir", "Alternar Layout Horizontal Contínuo") { horizontalLayout = !horizontalLayout },
-                    CommandAction("view.design", "Exibir", "Alternar Modo Design (largura dos compassos)") { designMode = !designMode },
+                    CommandAction("view.design", "Exibir", "Ajustar Largura dos Compassos (arrastar barras)") { designMode = !designMode },
                     CommandAction("view.fullscreen", "Exibir", "Alternar Tela Cheia", "F11", enabled = onToggleFullscreen != null) {
                         onToggleFullscreen?.invoke()
                     },
@@ -2725,7 +2725,7 @@ private fun TransportAndLcdBar(
                 FilterChip(
                     selected = designMode,
                     onClick = onToggleDesign,
-                    label = { Text("Design", fontSize = 11.sp) },
+                    label = { Text("Larguras", fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = showPalette,

@@ -1287,7 +1287,7 @@ fun TabView(
                     .height(totalHeightDp)
                     .semantics {
                         contentDescription =
-                            "Modo Design: arraste a alça no fim de cada compasso para mudar a largura, ou use Largura do compasso no Inspetor"
+                            "Ajuste de larguras: arraste a alça no fim de cada compasso para mudar a largura, ou use Largura do compasso no Inspetor"
                     },
             ) {
                 val dp = 1.dp.toPx() * zoom
