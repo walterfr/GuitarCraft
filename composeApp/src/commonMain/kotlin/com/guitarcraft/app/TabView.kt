@@ -619,7 +619,9 @@ fun TabView(
             }
             return out
         }
-        val handlesProvider by rememberUpdatedState(::designHandles)
+        // Computed each composition: a remembered reference to the local fun would be memoized
+        // by the Compose compiler and keep the first composition's (designMode=false) handles.
+        val currentHandles by rememberUpdatedState(designHandles(density.density * zoom))
         val barWidthCallback by rememberUpdatedState(onBarWidthScale)
 
         val canvasModifier = Modifier
@@ -711,7 +713,7 @@ fun TabView(
                             if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
                             val dpPx = density.density * zoom
                             val slop = (if (down.type == PointerType.Touch) 16f else 6f) * dpPx
-                            val handle = handlesProvider(dpPx).firstOrNull { h ->
+                            val handle = currentHandles.firstOrNull { h ->
                                 abs(down.position.x - h.rect.center.x) <= slop && down.position.y in h.rect.top..h.rect.bottom
                             } ?: return@awaitEachGesture
                             down.consume()
