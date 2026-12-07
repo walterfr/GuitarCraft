@@ -1,9 +1,9 @@
 package com.guitarcraft.io.musicxml
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.gp7.writeZipEntries
 import com.guitarcraft.model.*
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -11,12 +11,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class MusicXmlReaderWriterTest {
-
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(File("../fixtures/$name"), File("fixtures/$name"))
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
 
     @Test
     fun parsesSyntheticScorePartwiseWithTabTechnicalsAndPitchFallback() {
@@ -504,18 +498,18 @@ class MusicXmlReaderWriterTest {
     }
 
     @Test
-    fun roundTripsRealFixturesAcrossGp4Gp5AndGpx() {
+    fun roundTripsGeneratedFixturesAcrossGp4Gp5AndGpx() {
         val loader = ScoreLoader()
         val writer = MusicXmlWriter()
         val reader = MusicXmlReader()
         val fixtureNames = listOf(
-            "In_My_Life_Harpsichord_Solo.gp5",
-            "californication.gpx",
-            "abba_gimme.gp4",
+            GeneratedFixtures.SOLO_GP5,
+            GeneratedFixtures.BAND_GPX,
+            GeneratedFixtures.BAND_GP4,
         )
 
         for (name in fixtureNames) {
-            val original = loader.read(resolveFixture(name).readBytes())
+            val original = loader.read(GeneratedFixtures.bytes(name))
             val xmlBytes = writer.write(original)
             assertTrue(xmlBytes.isNotEmpty(), "$name: empty MusicXML output")
 

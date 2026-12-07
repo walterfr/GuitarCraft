@@ -229,16 +229,7 @@ fun main(args: Array<String>) = application {
     }
 }
 
-private fun findDefaultFixture(): LoadedScoreFile? {
-    val candidates = listOf(
-        File("fixtures/In_My_Life_Harpsichord_Solo.gp5"),
-        File("../fixtures/In_My_Life_Harpsichord_Solo.gp5"),
-    )
-    val file = candidates.firstOrNull { it.exists() }
-    if (file != null) {
-        return LoadedScoreFile(file.name, file.readBytes())
-    }
-    return Thread.currentThread().contextClassLoader
+private fun findDefaultFixture(): LoadedScoreFile? =
+    Thread.currentThread().contextClassLoader
         ?.getResourceAsStream("sample.gp")
         ?.use { LoadedScoreFile("sample.gp", it.readBytes()) }
-}

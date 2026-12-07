@@ -1,5 +1,6 @@
 package com.guitarcraft.audio
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
@@ -14,7 +15,6 @@ import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
 import com.guitarcraft.model.Voice
 import java.io.ByteArrayInputStream
-import java.io.File
 import javax.sound.midi.MidiSystem
 import javax.sound.midi.Sequence
 import kotlin.test.Test
@@ -26,12 +26,6 @@ import kotlin.test.assertTrue
 class MidiWriterTest {
     private val writer = MidiWriter()
     private val sequencer = ScoreSequencer()
-
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(File("../fixtures/$name"), File("fixtures/$name"))
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
 
     @Test
     fun writesValidSmfFormat1ForSyntheticScore() {
@@ -127,16 +121,16 @@ class MidiWriterTest {
     }
 
     @Test
-    fun writesValidSmfFormat1ForRealFixtures() {
+    fun writesValidSmfFormat1ForGeneratedFixtures() {
         val loader = ScoreLoader()
         val fixtures = listOf(
-            "In_My_Life_Harpsichord_Solo.gp5",
-            "californication.gpx",
-            "abba_gimme.gp4",
+            GeneratedFixtures.SOLO_GP5,
+            GeneratedFixtures.BAND_GPX,
+            GeneratedFixtures.BAND_GP4,
         )
 
         for (name in fixtures) {
-            val score = loader.read(resolveFixture(name).readBytes())
+            val score = loader.read(GeneratedFixtures.bytes(name))
             val bytes = writer.write(score)
             assertEquals("MThd", String(bytes, 0, 4, Charsets.US_ASCII), "$name: missing MThd magic")
 

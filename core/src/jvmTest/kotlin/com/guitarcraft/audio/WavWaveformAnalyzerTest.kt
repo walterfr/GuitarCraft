@@ -1,19 +1,13 @@
 package com.guitarcraft.audio
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.edit.ScoreEditor
 import com.guitarcraft.io.ScoreLoader
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class WavWaveformAnalyzerTest {
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(File("../fixtures/$name"), File("fixtures/$name"))
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
-
     @Test
     fun invalidAndEmptyBytesReturnEmptyList() {
         assertTrue(WavWaveformAnalyzer.extractPeaks(byteArrayOf()).isEmpty())
@@ -32,8 +26,8 @@ class WavWaveformAnalyzerTest {
     }
 
     @Test
-    fun extractsNormalizedPeaksFromRenderedFixture() {
-        val bytes = resolveFixture("In_My_Life_Harpsichord_Solo.gp5").readBytes()
+    fun extractsNormalizedPeaksFromRenderedGeneratedFixture() {
+        val bytes = GeneratedFixtures.bytes(GeneratedFixtures.SOLO_GP5)
         val score = ScoreLoader().read(bytes)
         val wavBytes = WavAudioRenderer().render(score, sampleRate = 44100)
 

@@ -1,5 +1,6 @@
 package com.guitarcraft.audio
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.BarDirection
@@ -18,19 +19,12 @@ import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
 import com.guitarcraft.model.Tuplet
 import com.guitarcraft.model.Voice
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ScoreSequencerTest {
     private val sequencer = ScoreSequencer()
-
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(File("../fixtures/$name"), File("fixtures/$name"))
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
 
     @Test
     fun tickMathHandlesStandardDottedAndTripletDurations() {
@@ -261,16 +255,16 @@ class ScoreSequencerTest {
     }
 
     @Test
-    fun sequencesRealFixturesWithMonotonicTicksAndBalancedNoteEvents() {
+    fun sequencesGeneratedFixturesWithMonotonicTicksAndBalancedNoteEvents() {
         val loader = ScoreLoader()
         val fixtures = listOf(
-            "In_My_Life_Harpsichord_Solo.gp5",
-            "zero_agora_eu_sei.gp5",
-            "californication.gpx",
+            GeneratedFixtures.SOLO_GP5,
+            GeneratedFixtures.BAND_GP5_V500,
+            GeneratedFixtures.BAND_GPX,
         )
 
         for (name in fixtures) {
-            val score = loader.read(resolveFixture(name).readBytes())
+            val score = loader.read(GeneratedFixtures.bytes(name))
             val seq = sequencer.sequence(score)
 
             assertTrue(seq.totalTicks > 0L, "$name: expected totalTicks > 0")

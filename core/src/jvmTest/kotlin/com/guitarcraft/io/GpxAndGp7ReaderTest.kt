@@ -1,21 +1,26 @@
 package com.guitarcraft.io
 
+import com.guitarcraft.fixtures.GeneratedFixtures
+import com.guitarcraft.fixtures.GpxContainerWriter
 import com.guitarcraft.io.gp7.Gp7Reader
 import com.guitarcraft.io.gpx.GpxReader
+import com.guitarcraft.model.BendPoint
+import com.guitarcraft.model.Score
+import com.guitarcraft.model.SlideType
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class GpxAndGp7ReaderTest {
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(File("../fixtures/$name"), File("fixtures/$name"))
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
+    /** What a GPIF round trip keeps: GPIF has no MIDI port/channel table, track colours or per-note velocity. */
+    private fun Score.gpifView() = copy(
+        midiChannels = emptyList(),
+        tracks = tracks.map { it.copy(port = 0, channel = 0, effectChannel = 0, colorRgb = 0) },
+    )
 
     private fun zipSingleEntry(entryName: String, content: ByteArray): ByteArray {
         val baos = ByteArrayOutputStream()
@@ -27,54 +32,130 @@ class GpxAndGp7ReaderTest {
         return baos.toByteArray()
     }
 
+    private val expectedFiles = setOf("score.gpif", "misc.xml", "BinaryStylesheet", "PartConfiguration", "LayoutConfiguration")
+
     @Test
-    fun parsesBothRealGpxFixtures() {
-        val reader = GpxReader()
-        val expectedFiles = setOf(
-            "score.gpif",
-            "misc.xml",
-            "BinaryStylesheet",
-            "PartConfiguration",
-            "LayoutConfiguration",
-        )
+    fun parsesEveryGeneratedGpxIncludingUncompressedBcfs() {
+        val gpx = GeneratedFixtures.withExtension("gpx")
+        assertEquals(3, gpx.size)
+        assertTrue(gpx.any { it.bytes.decodeToString(0, 4) == "BCFS" } && gpx.any { it.bytes.decodeToString(0, 4) == "BCFZ" })
+        for (f in gpx) {
+            val res = GpxReader().readWithDiagnostics(f.bytes)
+            assertEquals(expectedFiles, res.files, f.name)
+            assertEquals("6000", res.gpRevision, f.name)
+            assertEquals(f.generated.gpifView(), res.score.gpifView(), "score read back from ${f.name}")
+        }
+    }
 
-        val agoraRes = reader.readWithDiagnostics(resolveFixture("agora_so_falta_voce.gpx").readBytes())
-        assertEquals(expectedFiles, agoraRes.files)
-        val agora = agoraRes.score
-        assertEquals("Agora só falta você", agora.title)
-        assertEquals("Rita Lee & Tutti Frutti", agora.artist)
-        assertEquals(120, agora.tempo)
-        assertEquals(1, agora.tracks.size)
-        assertEquals(26, agora.masterBars.size)
-        assertEquals(listOf(64, 59, 55, 50, 45, 40), agora.tracks[0].strings)
-        val agoraNotes = agora.tracks.flatMap { it.bars }.flatMap { it.voices }.flatMap { it.beats }.flatMap { it.notes }
-        assertTrue(agoraNotes.isNotEmpty(), "Expected notes in agora_so_falta_voce.gpx")
-        assertTrue(agoraNotes.all { it.string in 1..6 }, "String out of 1..6 bounds")
+    @Test
+    fun generatedBandGpxExercisesTheFeaturesTheOldRealFilesCovered() {
+        val f = GeneratedFixtures.fixture(GeneratedFixtures.BAND_GPX)
+        val score = GpxReader().read(f.bytes)
+        assertEquals(97, score.tempo)
+        assertEquals(4, score.tracks.size)
+        assertEquals(15, score.masterBars.size)
+        assertTrue(score.tracks.any { it.isPercussion && it.name == "Drums" }, "Expected Drums percussion track")
+        assertEquals(4, score.tracks.first { it.name == "Bass" }.strings.size)
+        assertEquals(listOf(64, 59, 55, 50, 45, 40), score.tracks[0].strings)
+        val beats = score.tracks.flatMap { it.bars }.flatMap { it.voices }.flatMap { it.beats }
+        val notes = beats.flatMap { it.notes }
+        assertTrue(notes.any { it.effects.bendPoints.isNotEmpty() }, "Expected bend")
+        assertTrue(notes.any { it.effects.slideTypes.isNotEmpty() }, "Expected slide")
+        assertTrue(notes.any { it.isTied }, "Expected tie")
+        assertTrue(notes.any { it.isDead }, "Expected dead note")
+        assertTrue(notes.all { it.string in 1..7 })
+        assertTrue(beats.any { it.tuplet != null } && beats.any { it.isDotted } && beats.any { it.isRest })
+        assertTrue(beats.any { it.automation?.tempoBpm == 140 }, "Expected tempo automation")
+        assertTrue(score.masterBars.any { it.marker != null } && score.masterBars.any { it.isRepeatStart })
+        assertTrue(score.tracks[0].lyrics.isNotEmpty())
+    }
 
-        val califRes = reader.readWithDiagnostics(resolveFixture("californication.gpx").readBytes())
-        assertEquals(expectedFiles, califRes.files)
-        val calif = califRes.score
-        assertEquals("Californication", calif.title)
-        assertEquals("Red Hot Chili Peppers", calif.artist)
-        assertEquals(97, calif.tempo)
-        assertEquals(7, calif.tracks.size)
-        assertEquals(132, calif.masterBars.size)
-        assertTrue(calif.tracks.any { it.isPercussion && it.name == "Drums" }, "Expected Drums percussion track")
-        val bassTrack = calif.tracks.firstOrNull { it.name == "Bass" }
-        assertTrue(bassTrack != null && bassTrack.strings.size == 4, "Expected 4-string Bass track")
+    @Test
+    fun bcfzCompressionRoundTripsAndActuallyUsesBackReferences() {
+        val files = linkedMapOf("score.gpif" to GpxContainerWriter.gp6Gpif(GeneratedFixtures.fixture(GeneratedFixtures.BAND_GPX).generated)) +
+            GpxContainerWriter.companionFiles()
+        val bcfs = GpxContainerWriter.bcfs(files)
+        val bcfz = GpxContainerWriter.bcfz(bcfs)
+        assertTrue(bcfz.size < bcfs.size / 2, "repetitive XML must compress (${bcfz.size} vs ${bcfs.size})")
+        assertTrue(GpxReader.decompressBcfz(bcfz).contentEquals(bcfs))
+        val back = GpxReader.readBcfsFiles(bcfs)
+        assertEquals(files.keys, back.keys)
+        for ((k, v) in files) assertTrue(v.contentEquals(back.getValue(k)), k)
+        // A back-reference that points before the start of the output is rejected.
+        assertFailsWith<IllegalStateException> {
+            GpxReader.decompressBcfz("BCFZ".encodeToByteArray() + byteArrayOf(16, 0, 0, 0) + byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))
+        }
+    }
 
-        val califBeats = calif.tracks.flatMap { it.bars }.flatMap { it.voices }.flatMap { it.beats }
-        val califNotes = califBeats.flatMap { it.notes }
-        assertTrue(califNotes.isNotEmpty(), "Expected notes in californication.gpx")
-        assertTrue(califNotes.any { it.effects.bendPoints.isNotEmpty() }, "Expected bend note in californication.gpx")
-        assertTrue(califNotes.any { it.effects.slideTypes.isNotEmpty() }, "Expected slide note in californication.gpx")
-        assertTrue(califNotes.any { it.isTied }, "Expected tied note in californication.gpx")
-        assertTrue(calif.masterBars.any { it.marker != null }, "Expected section marker in californication.gpx")
+    @Test
+    fun readsHandWrittenGp6StyleGpif() {
+        // Independent of GpifWriter: track properties directly under <Track>, tie/bend/slide/mute as GP6 spells them.
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <GPIF>
+              <GPRevision>6000</GPRevision>
+              <Score><Title>Hand written</Title><Artist>Nobody</Artist></Score>
+              <MasterTrack><Tracks>0</Tracks>
+                <Automations><Automation><Type>Tempo</Type><Bar>0</Bar><Position>0</Position><Value>90 2</Value></Automation></Automations>
+              </MasterTrack>
+              <Tracks>
+                <Track id="0"><Name>Gtr</Name>
+                  <GeneralMidi><Program>29</Program><PrimaryChannel>0</PrimaryChannel></GeneralMidi>
+                  <Properties>
+                    <Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property>
+                    <Property name="CapoFret"><Fret>1</Fret></Property>
+                  </Properties>
+                </Track>
+              </Tracks>
+              <MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars>
+              <Bars><Bar id="0"><Voices>0</Voices></Bar></Bars>
+              <Voices><Voice id="0"><Beats>0 1 2 3</Beats></Voice></Voices>
+              <Beats>
+                <Beat id="0"><Dynamic>F</Dynamic><Rhythm ref="0"/><Notes>0</Notes></Beat>
+                <Beat id="1"><Dynamic>F</Dynamic><Rhythm ref="0"/><Notes>1</Notes></Beat>
+                <Beat id="2"><Dynamic>F</Dynamic><Rhythm ref="0"/><Notes>2</Notes></Beat>
+                <Beat id="3"><Dynamic>F</Dynamic><Rhythm ref="0"/><Notes>3</Notes></Beat>
+              </Beats>
+              <Notes>
+                <Note id="0"><Properties>
+                  <Property name="String"><String>5</String></Property><Property name="Fret"><Fret>7</Fret></Property>
+                  <Property name="Bended"><Enable/></Property>
+                  <Property name="BendOriginValue"><Float>0</Float></Property>
+                  <Property name="BendDestinationValue"><Float>4</Float></Property>
+                </Properties></Note>
+                <Note id="1"><Tie origin="false" destination="true"/><Properties>
+                  <Property name="String"><String>5</String></Property><Property name="Fret"><Fret>7</Fret></Property>
+                </Properties></Note>
+                <Note id="2"><Properties>
+                  <Property name="String"><String>4</String></Property><Property name="Fret"><Fret>5</Fret></Property>
+                  <Property name="Slide"><Flags>2</Flags></Property>
+                </Properties></Note>
+                <Note id="3"><Properties>
+                  <Property name="String"><String>0</String></Property><Property name="Fret"><Fret>0</Fret></Property>
+                  <Property name="Muted"><Enable/></Property>
+                </Properties></Note>
+              </Notes>
+              <Rhythms><Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms>
+            </GPIF>
+        """.trimIndent().encodeToByteArray()
+        val files = linkedMapOf("score.gpif" to xml) + GpxContainerWriter.companionFiles()
+        val score = GpxReader().read(GpxContainerWriter.bcfz(GpxContainerWriter.bcfs(files)))
+        assertEquals("Hand written", score.title)
+        assertEquals(90, score.tempo)
+        val t = score.tracks.single()
+        assertEquals(listOf(64, 59, 55, 50, 45, 40), t.strings)
+        assertEquals(1, t.capo)
+        val notes = t.bars.single().voices.single().beats.map { it.notes.single() }
+        assertEquals(listOf(1, 1, 2, 6), notes.map { it.string })
+        assertEquals(listOf(BendPoint(0, 0), BendPoint(100, 4)), notes[0].effects.bendPoints)
+        assertTrue(notes[1].isTied)
+        assertEquals(setOf(SlideType.LEGATO), notes[2].effects.slideTypes)
+        assertTrue(notes[3].isDead)
     }
 
     @Test
     fun parsesGp7ZipContainerAndGp7StavesSchema() {
-        val gpxBytes = resolveFixture("californication.gpx").readBytes()
+        val gpxBytes = GeneratedFixtures.bytes(GeneratedFixtures.BAND_GPX)
         val bcfsBytes = GpxReader.decompressBcfz(gpxBytes)
         val gpifBytes = GpxReader.readBcfsFiles(bcfsBytes)["score.gpif"]
             ?: error("Missing score.gpif")
@@ -171,12 +252,15 @@ class GpxAndGp7ReaderTest {
     @Test
     fun scoreLoaderAutoDetectsGp5GpxAndGp() {
         val loader = ScoreLoader()
-        val gp5Score = loader.read(resolveFixture("In_My_Life_Harpsichord_Solo.gp5").readBytes())
+        val solo = GeneratedFixtures.fixture(GeneratedFixtures.SOLO_GP5)
+        val gp5Score = loader.read(solo.bytes)
+        assertEquals(solo.generated, gp5Score)
         assertEquals(110, gp5Score.tempo)
 
-        val gpxBytes = resolveFixture("agora_so_falta_voce.gpx").readBytes()
+        val gpx = GeneratedFixtures.fixture("gpx_solo.gpx")
+        val gpxBytes = gpx.bytes
         val gpxScore = loader.read(gpxBytes)
-        assertEquals("Agora só falta você", gpxScore.title)
+        assertEquals(gpx.generated.title, gpxScore.title)
 
         val gpifBytes = GpxReader.readBcfsFiles(GpxReader.decompressBcfz(gpxBytes))["score.gpif"]!!
         val gpScore = loader.read(zipSingleEntry("Content/score.gpif", gpifBytes))
