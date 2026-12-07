@@ -118,8 +118,8 @@ Get-ChildItem "core\build\test-results\jvmTest\TEST-*.xml" | ForEach-Object { [x
    7. ~~Free Tuning Editor~~ **done**: Inspector per-string pitch, 1–10 strings, saved custom tunings (`AppPreferences`); shrinking string count drops notes on removed strings in one undo step.
    8. ~~Multi-voice copy/paste~~ **done** (tests only; bar/range copy already carried all voices). Editor still exposes V1–V2 only; V3/V4 editing is a wider change.
    8b. ~~Brand UI + responsiveness~~ **done**: icon palette (amber `#E8A23A`, ink `#0B0B0C`, paper `#EFE9DC`) as Material3 dark scheme + accent; paper theme uses brand paper/ink. Layout: side panels in any landscape ≥600 dp, Palette/Inspector mutually exclusive below 960 dp, transport+toggles merged into one row when height < 520 dp, track strip hidden for single-track scores, dock capped at 50% height. Verified on AVD at 360×640, 640×360, 800×1280, 1280×800 dp.
-   9. Lyrics Editor panel.
-   10. GP5 binary grace notes & fingerings (must keep `remainingBytes == 0` on all fixtures).
+   9. ~~Lyrics~~ **done**: `Track.lyrics` (`LyricLine`), import GP4/GP5 header + GPIF `<Lyrics>`, `.gp` export, `LyricsEditorDialog` (`Ctrl+L`, Faixa menu, command palette), TAB rendering of the first 2 lines under the rhythm marks (active track). Only `californication.gpx` has real lyrics; on-screen rendering not yet checked visually. MusicXML lyrics not done.
+   10. ~~GP3/GP4/GP5 grace notes & fingerings~~ **done** (reader only; no binary writer exists). No fixture contains them: decoding covered by `GraceFingeringBytesTest` (hand-built bytes); GP3 byte order follows the public spec, unverified on a real file.
    11. Compose 1.13 `Slider`/`BasicTextField` state-API migration (behavior-sensitive, needs device check).
    12. Compose UI instrumented tests (infra).
    13. Design Mode manual bar widths.
