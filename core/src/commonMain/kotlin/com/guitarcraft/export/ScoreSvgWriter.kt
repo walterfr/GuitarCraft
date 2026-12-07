@@ -5,6 +5,7 @@ import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.layout.onStaff
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
@@ -418,6 +419,8 @@ internal data class ScoreVectorDocument(
     val tabStringCount: Int,
     val showStandardNotation: Boolean,
     val pages: List<ScorePagePlan>,
+    /** Piano grand staff: a second (bass) notation staff below the treble one. */
+    val grandStaff: Boolean = false,
 )
 
 internal object ScoreVectorRenderer {
@@ -434,6 +437,7 @@ internal object ScoreVectorRenderer {
     private const val NOTATION_STEP = 3.2f
     private const val NOTATION_HEIGHT = NOTATION_STEP * 8f
     private const val NOTATION_TO_TAB_GAP = 22f
+    private const val GRAND_STAFF_GAP = 16f
     private const val TAB_LINE_SPACING = 8.5f
     private const val BELOW_SPACE = 34f
     private const val FOOTER_BOTTOM_PAD = 36f
@@ -465,6 +469,7 @@ internal object ScoreVectorRenderer {
             null
         }
 
+        val grandStaff = showStandard && scoreLayout?.grandStaff == true
         val systems = scoreLayout?.systems.orEmpty()
         val firstPageStartY = if (artist.isNotEmpty()) 96f else 84f
         val nextPageStartY = 44f
@@ -477,7 +482,11 @@ internal object ScoreVectorRenderer {
             var currentSystems = mutableListOf<PlacedSystem>()
             var cursorY = firstPageStartY
             val tabHeight = (tabStringCount - 1) * TAB_LINE_SPACING
-            val notationBlock = if (showStandard) NOTATION_HEIGHT + NOTATION_TO_TAB_GAP else 0f
+            val notationBlock = when {
+                !showStandard -> 0f
+                grandStaff -> 2 * NOTATION_HEIGHT + GRAND_STAFF_GAP + NOTATION_TO_TAB_GAP
+                else -> NOTATION_HEIGHT + NOTATION_TO_TAB_GAP
+            }
 
             for (sys in systems) {
                 val hasDirectionsOrTempo = sys.bars.any { bar ->
@@ -537,6 +546,7 @@ internal object ScoreVectorRenderer {
             tabStringCount = tabStringCount,
             showStandardNotation = showStandard,
             pages = pages,
+            grandStaff = grandStaff,
         )
     }
 
@@ -621,7 +631,8 @@ internal object ScoreVectorRenderer {
                 val staffTop = sys.yTop + sys.aboveSpace
                 val notationTop = staffTop
                 val notationMid = notationTop + 4f * NOTATION_STEP
-                val notationBottom = notationTop + NOTATION_HEIGHT
+                val bassTop = if (doc.grandStaff) notationTop + NOTATION_HEIGHT + GRAND_STAFF_GAP else null
+                val notationBottom = (bassTop ?: notationTop) + NOTATION_HEIGHT
                 val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP else staffTop
                 val tabBottom = tabTop + tabHeight
 
@@ -633,6 +644,7 @@ internal object ScoreVectorRenderer {
                     staffTop = staffTop,
                     notationTop = notationTop,
                     notationMid = notationMid,
+                    bassTop = bassTop,
                     tabTop = tabTop,
                     tabBottom = tabBottom,
                 )
@@ -658,6 +670,7 @@ internal object ScoreVectorRenderer {
         staffTop: Float,
         notationTop: Float,
         notationMid: Float,
+        bassTop: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
@@ -665,10 +678,13 @@ internal object ScoreVectorRenderer {
         val showStd = doc.showStandardNotation
 
         if (showStd) {
-            for (line in 0 until 5) {
-                val y = notationTop + line * (NOTATION_STEP * 2f)
-                canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, 0.7f)
+            for (top in listOfNotNull(notationTop, bassTop)) {
+                for (line in 0 until 5) {
+                    val y = top + line * (NOTATION_STEP * 2f)
+                    canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, 0.7f)
+                }
             }
+            if (bassTop != null) drawBrace(canvas, MARGIN_X - 3f, notationTop, bassTop + NOTATION_HEIGHT)
         }
 
         for (s in 0 until doc.tabStringCount) {
@@ -686,6 +702,7 @@ internal object ScoreVectorRenderer {
             showStandardNotation = showStd,
             xScale = sys.xScale,
             notationMid = notationMid,
+            bassMid = bassTop?.let { it + 4f * NOTATION_STEP },
             tabTop = tabTop,
             tabBottom = tabBottom,
         )
@@ -710,6 +727,7 @@ internal object ScoreVectorRenderer {
                 staffTop = staffTop,
                 notationTop = notationTop,
                 notationMid = notationMid,
+                bassTop = bassTop,
                 tabTop = tabTop,
                 tabBottom = tabBottom,
             )
@@ -723,18 +741,18 @@ internal object ScoreVectorRenderer {
                 barEndX = barEndX,
                 staffTop = staffTop,
                 notationMid = notationMid,
+                bassMid = bassTop?.let { it + 4f * NOTATION_STEP },
                 tabTop = tabTop,
                 tabBottom = tabBottom,
             )
 
             if (showStd) {
-                drawStandardNotationBar(
-                    canvas = canvas,
-                    bar = bar,
-                    barOriginX = barX,
-                    xScale = sys.xScale,
-                    notationMid = notationMid,
-                )
+                if (bassTop == null) {
+                    drawStandardNotationBar(canvas, bar, barX, sys.xScale, notationMid)
+                } else {
+                    drawStandardNotationBar(canvas, bar.onStaff(bass = false), barX, sys.xScale, notationMid)
+                    drawStandardNotationBar(canvas, bar.onStaff(bass = true), barX, sys.xScale, bassTop + 4f * NOTATION_STEP)
+                }
             }
 
             drawTabBar(
@@ -758,6 +776,7 @@ internal object ScoreVectorRenderer {
         showStandardNotation: Boolean,
         xScale: Float,
         notationMid: Float,
+        bassMid: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
@@ -768,16 +787,19 @@ internal object ScoreVectorRenderer {
             } else {
                 drawTrebleClef(canvas, clefX, notationMid)
             }
+            if (bassMid != null) drawBassClef(canvas, clefX, bassMid)
 
             if (firstBar != null && firstBar.masterBar.keySignature != 0) {
-                drawKeySignature(
-                    canvas = canvas,
-                    keySignature = firstBar.masterBar.keySignature,
-                    useBassClef = scoreLayout.useBassClef,
-                    startX = MARGIN_X + 21f * xScale,
-                    notationMid = notationMid,
-                    stepX = 5.8f * xScale,
-                )
+                for ((mid, bass) in listOfNotNull(notationMid to scoreLayout.useBassClef, bassMid?.let { it to true })) {
+                    drawKeySignature(
+                        canvas = canvas,
+                        keySignature = firstBar.masterBar.keySignature,
+                        useBassClef = bass,
+                        startX = MARGIN_X + 21f * xScale,
+                        notationMid = mid,
+                        stepX = 5.8f * xScale,
+                    )
+                }
             }
         }
 
@@ -921,6 +943,7 @@ internal object ScoreVectorRenderer {
         staffTop: Float,
         notationTop: Float,
         notationMid: Float,
+        bassTop: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
@@ -1004,14 +1027,16 @@ internal object ScoreVectorRenderer {
         val keyAccCount = abs(bar.masterBar.keySignature).coerceAtMost(7)
 
         if (!isFirstInSystem && keyChanged && showStandardNotation && keyAccCount > 0) {
-            drawKeySignature(
-                canvas = canvas,
-                keySignature = bar.masterBar.keySignature,
-                useBassClef = useBassClef,
-                startX = barX + 5f * xScale,
-                notationMid = notationMid,
-                stepX = 5.8f * xScale,
-            )
+            for ((mid, bass) in listOfNotNull(notationMid to useBassClef, bassTop?.let { it + 4f * NOTATION_STEP to true })) {
+                drawKeySignature(
+                    canvas = canvas,
+                    keySignature = bar.masterBar.keySignature,
+                    useBassClef = bass,
+                    startX = barX + 5f * xScale,
+                    notationMid = mid,
+                    stepX = 5.8f * xScale,
+                )
+            }
         }
 
         if (tsChanged) {
@@ -1030,6 +1055,34 @@ internal object ScoreVectorRenderer {
                 tabBottom = tabBottom,
                 showStandardNotation = showStandardNotation,
             )
+            if (bassTop != null) {
+                drawTimeSignature(
+                    canvas = canvas,
+                    ts = bar.masterBar.timeSignature,
+                    x = tsX,
+                    notationTop = bassTop,
+                    notationMid = bassTop + 4f * NOTATION_STEP,
+                    tabTop = tabTop,
+                    tabBottom = tabBottom,
+                    showStandardNotation = true,
+                )
+            }
+        }
+    }
+
+    /** Piano brace: two mirrored S-curves meeting at a point on the left, spanning [top]..[bottom]. */
+    private fun drawBrace(canvas: ScoreCanvas, x: Float, top: Float, bottom: Float) {
+        val mid = (top + bottom) / 2f
+        val w = 5f
+        for ((from, to) in listOf(top to mid, bottom to mid)) {
+            canvas.drawCubicCurve(
+                x0 = x + w, y0 = from,
+                c1x = x - w * 0.2f, c1y = from + (to - from) * 0.25f,
+                c2x = x + w, c2y = from + (to - from) * 0.55f,
+                x1 = x - w, y1 = to,
+                color = COLOR_TEXT,
+                strokeWidth = 1.6f,
+            )
         }
     }
 
@@ -1042,17 +1095,21 @@ internal object ScoreVectorRenderer {
         barEndX: Float,
         staffTop: Float,
         notationMid: Float,
+        bassMid: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
+        val notationMids = listOfNotNull(notationMid, bassMid)
         if (masterBar.isRepeatStart) {
             val rx = if (isFirstInSystem) barX + 2f else barX
             canvas.drawLine(rx, staffTop, rx, tabBottom, COLOR_TEXT, 2.2f)
             canvas.drawLine(rx + 3.5f, staffTop, rx + 3.5f, tabBottom, COLOR_BARLINE, 0.8f)
             val dotX = rx + 6.5f
             if (showStandardNotation) {
-                canvas.drawCircle(dotX, notationMid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
-                canvas.drawCircle(dotX, notationMid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+                for (mid in notationMids) {
+                    canvas.drawCircle(dotX, mid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+                    canvas.drawCircle(dotX, mid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+                }
             }
             val tabMid = (tabTop + tabBottom) / 2f
             canvas.drawCircle(dotX, tabMid - 4.5f, 1.3f, fillColor = COLOR_TEXT)
@@ -1064,8 +1121,10 @@ internal object ScoreVectorRenderer {
             canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_TEXT, 2.2f)
             val dotX = barEndX - 6.5f
             if (showStandardNotation) {
-                canvas.drawCircle(dotX, notationMid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
-                canvas.drawCircle(dotX, notationMid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+                for (mid in notationMids) {
+                    canvas.drawCircle(dotX, mid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+                    canvas.drawCircle(dotX, mid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+                }
             }
             val tabMid = (tabTop + tabBottom) / 2f
             canvas.drawCircle(dotX, tabMid - 4.5f, 1.3f, fillColor = COLOR_TEXT)
@@ -1114,9 +1173,10 @@ internal object ScoreVectorRenderer {
 
         val beamedBeatIndices = HashSet<Int>()
         for (group in bar.beamGroups) {
-            for (i in group.startBeatIndex..group.endBeatIndex) {
-                beamedBeatIndices.add(i)
-            }
+            val drawn = (group.startBeatIndex..group.endBeatIndex)
+                .filter { i -> bar.beats.getOrNull(i)?.let { it.notes.isNotEmpty() && !it.beat.isRest } == true }
+            // a group drawn with <2 notated beats (grand staff split) keeps plain stems/flags
+            if (drawn.size >= 2) beamedBeatIndices.addAll(group.startBeatIndex..group.endBeatIndex)
         }
 
         val headRx = 3.2f

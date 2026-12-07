@@ -202,7 +202,8 @@ internal object ScorePngRenderer {
         }
 
         val rawLayout = if (track != null) {
-            ScoreLayoutEngine(maxSystemWidth = CONTENT_WIDTH).layout(score, track)
+            // ponytail: PNG draws a single notation staff; grand staff is screen/SVG/PDF only
+            ScoreLayoutEngine(maxSystemWidth = CONTENT_WIDTH).layout(score, track.copy(grandStaff = false))
         } else {
             null
         }

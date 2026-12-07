@@ -105,6 +105,8 @@ fun InspectorPanel(
     onBarNotation: ((Boolean?, Boolean?, BarlineStyle?) -> Unit)? = null,
     /** Optional manual bar width scale setter (1 = automatic); null hides the control. */
     onBarWidthScale: ((Float) -> Unit)? = null,
+    /** Optional grand staff (treble + bass) toggle for the current track; null hides the chip. */
+    onGrandStaff: ((Boolean) -> Unit)? = null,
 ) {
     var selectedTab by remember { mutableStateOf(0) } // 0 = Música, 1 = Faixa
 
@@ -186,6 +188,7 @@ fun InspectorPanel(
                         onTransposeTrack = onTransposeTrack,
                         onUpdateFx = onUpdateFx,
                         fxNote = fxNote,
+                        onGrandStaff = onGrandStaff,
                     )
                 }
             }
@@ -535,6 +538,7 @@ private fun TrackInspectorTab(
     onTransposeTrack: (Int) -> Unit,
     onUpdateFx: ((TrackFx) -> Unit)?,
     fxNote: String?,
+    onGrandStaff: ((Boolean) -> Unit)?,
 ) {
     var trackName by remember(track.index) { mutableStateOf(track.name) }
     LaunchedEffect(track.index, track.name) {
@@ -608,6 +612,17 @@ private fun TrackInspectorTab(
                     onUpdateTrack(null, null, null, checked, null)
                 },
             )
+        }
+
+        if (onGrandStaff != null) {
+            ChipBtn(
+                label = "Pauta dupla (piano)",
+                selected = track.grandStaff,
+                enabled = !track.isPercussion,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                onGrandStaff(!track.grandStaff)
+            }
         }
     }
 

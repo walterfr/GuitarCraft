@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.guitarcraft.edit.BeatSelection
 import com.guitarcraft.edit.ScoreCursor
 import com.guitarcraft.layout.BarLayout
+import com.guitarcraft.layout.onStaff
 import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
 import com.guitarcraft.layout.MultirestGroup
@@ -340,7 +341,7 @@ fun TabView(
     // Lyrics sit below the rhythm stems/tuplets, one 12dp row per shown line.
     val belowTabSpaceDp = 44f + track.lyrics.take(2).size * LYRIC_ROW_DP
     val systemStepDp = aboveSpaceDp +
-        (if (showStandardNotation) notationHeightDp + notationToTabGapDp else 0f) +
+        (if (showStandardNotation) notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) + notationToTabGapDp else 0f) +
         tabHeightDp +
         belowTabSpaceDp
 
@@ -541,7 +542,7 @@ fun TabView(
 
                 val staffTop = (sys.yOffsetDp + strip.yOffsetInSystemDp + strip.aboveSpaceDp) * dp
                 val tabTop = if (showStandardNotation) {
-                    staffTop + notationHeight + notationToTabGap
+                    staffTop + notationBlockHeightDp(notationHeightDp, strip.scoreLayout.grandStaff) * dp + notationToTabGap
                 } else {
                     staffTop
                 }
@@ -570,7 +571,7 @@ fun TabView(
 
                 val staffTop = topMargin + system.systemIndex * systemStep
                 val tabTop = if (showStandardNotation) {
-                    staffTop + notationHeight + notationToTabGap
+                    staffTop + notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) * dp + notationToTabGap
                 } else {
                     staffTop
                 }
@@ -610,7 +611,7 @@ fun TabView(
                 for (sys in scoreLayout.systems) {
                     val staffTop = topMarginDp * dp + sys.systemIndex * systemStepDp * dp
                     val tabTop = if (showStandardNotation) {
-                        staffTop + (notationHeightDp + notationToTabGapDp) * dp
+                        staffTop + (notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) + notationToTabGapDp) * dp
                     } else {
                         staffTop
                     }
@@ -754,7 +755,8 @@ fun TabView(
                     val topTrackStaffTop = sysTopPx + (firstStrip.yOffsetInSystemDp + firstStrip.aboveSpaceDp) * dp
                     val bottomTrackStaffTop = sysTopPx + (lastStrip.yOffsetInSystemDp + lastStrip.aboveSpaceDp) * dp
                     val bottomTrackTabTop = if (showStandardNotation) {
-                        bottomTrackStaffTop + notationHeight + notationToTabGap
+                        bottomTrackStaffTop +
+                            notationBlockHeightDp(notationHeightDp, lastStrip.scoreLayout.grandStaff) * dp + notationToTabGap
                     } else {
                         bottomTrackStaffTop
                     }
@@ -814,7 +816,9 @@ fun TabView(
                         val staffTop = sysTopPx + (strip.yOffsetInSystemDp + strip.aboveSpaceDp) * dp
                         val notationTop = staffTop
                         val notationMid = notationTop + 4f * notationStep
-                        val notationBottom = notationTop + notationHeight
+                        val grand = showStandardNotation && stripLayout.grandStaff
+                        val bassMid = if (grand) notationTop + grandBassOffsetDp(notationHeightDp) * dp + 4f * notationStep else null
+                        val notationBottom = notationTop + notationBlockHeightDp(notationHeightDp, grand) * dp
                         val tabTop = if (showStandardNotation) notationBottom + notationToTabGap else staffTop
                         val tabHeight = strip.tabHeightDp * dp
                         val tabBottom = tabTop + tabHeight
@@ -855,6 +859,9 @@ fun TabView(
                                         strokeWidth = 0.9f * dp,
                                     )
                                 }
+                                if (bassMid != null) {
+                                    drawBassStaffAndBrace(notationTop, bassMid - 4f * notationStep, leftMargin, sysWidth, notationStep, dp, palette)
+                                }
                             }
 
                             for (s in 0 until stripLayout.stringCount) {
@@ -880,6 +887,7 @@ fun TabView(
                                 palette = palette,
                                 smallCache = smallCache,
                                 smuflCache = smuflCache,
+                                bassMid = bassMid,
                             )
 
                             var lastDiagramRightX = Float.NEGATIVE_INFINITY
@@ -913,6 +921,7 @@ fun TabView(
                                     smallCache = smallCache,
                                     timeSigCache = timeSigCache,
                                     smuflCache = smuflCache,
+                                    bassMid = bassMid,
                                 )
 
                                 if (selection != null && selection.trackIndex == strip.track.index) {
@@ -969,20 +978,23 @@ fun TabView(
                                     dp = dp,
                                     palette = palette,
                                     smallCache = smallCache,
+                                    bassMid = bassMid,
                                 )
 
                                 if (showStandardNotation) {
-                                    drawStandardNotationBar(
-                                        bar = bar,
-                                        barOriginX = leftMargin + bar.x * dp,
-                                        notationMid = notationMid,
-                                        notationStep = notationStep,
-                                        dp = dp,
-                                        palette = palette,
-                                        smallCache = smallCache,
-                                        cueCache = cueCache,
-                                        smuflCache = smuflCache,
-                                    )
+                                    for ((staffBar, mid) in grandStaffViews(bar, notationMid, bassMid)) {
+                                        drawStandardNotationBar(
+                                            bar = staffBar,
+                                            barOriginX = leftMargin + bar.x * dp,
+                                            notationMid = mid,
+                                            notationStep = notationStep,
+                                            dp = dp,
+                                            palette = palette,
+                                            smallCache = smallCache,
+                                            cueCache = cueCache,
+                                            smuflCache = smuflCache,
+                                        )
+                                    }
                                 }
 
                                 lastDiagramRightX = drawTabBar(
@@ -1026,7 +1038,9 @@ fun TabView(
                     val staffTop = topMargin + system.systemIndex * systemStep
                     val notationTop = staffTop
                     val notationMid = notationTop + 4f * notationStep
-                    val notationBottom = notationTop + notationHeight
+                    val grand = showStandardNotation && scoreLayout.grandStaff
+                    val bassMid = if (grand) notationTop + grandBassOffsetDp(notationHeightDp) * dp + 4f * notationStep else null
+                    val notationBottom = notationTop + notationBlockHeightDp(notationHeightDp, grand) * dp
                     val tabTop = if (showStandardNotation) notationBottom + notationToTabGap else staffTop
                     val tabBottom = tabTop + tabHeight
                     val sysWidth = system.width * dp
@@ -1041,6 +1055,9 @@ fun TabView(
                                 end = Offset(leftMargin + sysWidth, y),
                                 strokeWidth = 0.9f * dp,
                             )
+                        }
+                        if (bassMid != null) {
+                            drawBassStaffAndBrace(notationTop, bassMid - 4f * notationStep, leftMargin, sysWidth, notationStep, dp, palette)
                         }
                     }
 
@@ -1076,6 +1093,7 @@ fun TabView(
                         palette = palette,
                         smallCache = smallCache,
                         smuflCache = smuflCache,
+                        bassMid = bassMid,
                     )
 
                     var lastDiagramRightX = Float.NEGATIVE_INFINITY
@@ -1132,6 +1150,7 @@ fun TabView(
                             smallCache = smallCache,
                             timeSigCache = timeSigCache,
                             smuflCache = smuflCache,
+                            bassMid = bassMid,
                         )
 
                         // Beat range selection highlight (behind standard notation & TAB)
@@ -1220,6 +1239,7 @@ fun TabView(
                             dp = dp,
                             palette = palette,
                             smallCache = smallCache,
+                            bassMid = bassMid,
                         )
 
                         if (multirestGroup != null) {
@@ -1242,17 +1262,19 @@ fun TabView(
                         } else {
                             // Standard Notation notes, rests, beams, stems
                             if (showStandardNotation) {
-                                drawStandardNotationBar(
-                                    bar = bar,
-                                    barOriginX = leftMargin + bar.x * dp,
-                                    notationMid = notationMid,
-                                    notationStep = notationStep,
-                                    dp = dp,
-                                    palette = palette,
-                                    smallCache = smallCache,
-                                    cueCache = cueCache,
-                                    smuflCache = smuflCache,
-                                )
+                                for ((staffBar, mid) in grandStaffViews(bar, notationMid, bassMid)) {
+                                    drawStandardNotationBar(
+                                        bar = staffBar,
+                                        barOriginX = leftMargin + bar.x * dp,
+                                        notationMid = mid,
+                                        notationStep = notationStep,
+                                        dp = dp,
+                                        palette = palette,
+                                        smallCache = smallCache,
+                                        cueCache = cueCache,
+                                        smuflCache = smuflCache,
+                                    )
+                                }
                             }
 
                             // TAB frets, stems, beams, tuplets, articulations, chord diagrams
@@ -1477,7 +1499,6 @@ private fun buildMultiTrackSystems(
         groups.add(current)
     }
 
-    val notationBlockDp = if (showStandardNotation) notationHeightDp + notationToTabGapDp else 0f
     val result = ArrayList<MultiTrackSystem>(groups.size)
     var systemYOffsetDp = 8f
 
@@ -1560,7 +1581,12 @@ private fun buildMultiTrackSystems(
             }
             val tabHeight = (tl.stringCount - 1) * tabLineSpacingDp
             val belowSpace = (if (tIdx == score.tracks.lastIndex) 44f else 36f) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP
-            val stripHeight = aboveSpace + notationBlockDp + tabHeight + belowSpace
+            val trackNotationBlockDp = if (showStandardNotation) {
+                notationBlockHeightDp(notationHeightDp, tl.grandStaff) + notationToTabGapDp
+            } else {
+                0f
+            }
+            val stripHeight = aboveSpace + trackNotationBlockDp + tabHeight + belowSpace
 
             strips.add(
                 TrackStripInSystem(
@@ -1590,6 +1616,46 @@ private fun buildMultiTrackSystems(
     }
 
     return result
+}
+
+private const val GRAND_STAFF_GAP_DP = 14f
+
+/** Height of the notation area: one staff, or treble + gap + bass for a grand staff. */
+private fun notationBlockHeightDp(staffHeightDp: Float, grand: Boolean) =
+    if (grand) 2f * staffHeightDp + GRAND_STAFF_GAP_DP else staffHeightDp
+
+/** Offset of the bass staff top from the treble staff top. */
+private fun grandBassOffsetDp(staffHeightDp: Float) = staffHeightDp + GRAND_STAFF_GAP_DP
+
+/** Single staff: the bar as is. Grand staff: the treble view then the bass view, each with its staff's middle line. */
+private fun grandStaffViews(bar: BarLayout, trebleMid: Float, bassMid: Float?): List<Pair<BarLayout, Float>> =
+    if (bassMid == null) listOf(bar to trebleMid) else listOf(bar.onStaff(false) to trebleMid, bar.onStaff(true) to bassMid)
+
+/** Lower staff lines of a grand staff plus the joining brace at the system's left edge. */
+private fun DrawScope.drawBassStaffAndBrace(
+    trebleTop: Float,
+    bassTop: Float,
+    x: Float,
+    width: Float,
+    notationStep: Float,
+    dp: Float,
+    palette: TabPalette,
+) {
+    for (line in 0 until 5) {
+        val y = bassTop + line * (notationStep * 2f)
+        drawLine(palette.notationLine, Offset(x, y), Offset(x + width, y), 0.9f * dp)
+    }
+    val bottom = bassTop + 8f * notationStep
+    val mid = (trebleTop + bottom) / 2f
+    val bx = x - 5f * dp
+    val w = 5f * dp
+    for (from in listOf(trebleTop, bottom)) {
+        val brace = Path().apply {
+            moveTo(bx + w, from)
+            cubicTo(bx - w * 0.2f, from + (mid - from) * 0.25f, bx + w, from + (mid - from) * 0.55f, bx - w, mid)
+        }
+        drawPath(brace, palette.text, style = Stroke(width = 2f * dp))
+    }
 }
 
 private fun DrawScope.drawTrackStripLabel(
@@ -1640,6 +1706,7 @@ private fun DrawScope.drawSystemClefAndTabLabel(
     palette: TabPalette,
     smallCache: TextCache,
     smuflCache: TextCache?,
+    bassMid: Float? = null,
 ) {
     if (showStandardNotation) {
         val clefX = x + 12f * dp
@@ -1675,18 +1742,29 @@ private fun DrawScope.drawSystemClefAndTabLabel(
             }
         }
 
+        if (bassMid != null) {
+            if (smuflCache != null) {
+                val res = smuflCache.measure(SmuflGlyphs.F_CLEF)
+                drawText(res, topLeft = Offset(clefX - res.size.width / 2f, bassMid - 2f * notationStep - res.firstBaseline), color = palette.text)
+            } else {
+                drawBassClef(clefX - 2f * dp, bassMid, notationStep, dp, palette)
+            }
+        }
+
         if (firstBar != null && firstBar.masterBar.keySignature != 0) {
-            drawKeySignature(
-                keySignature = firstBar.masterBar.keySignature,
-                useBassClef = scoreLayout.useBassClef,
-                startX = x + 26f * dp,
-                notationMid = notationMid,
-                notationStep = notationStep,
-                smallCache = smallCache,
-                smuflCache = smuflCache,
-                dp = dp,
-                palette = palette,
-            )
+            for ((mid, bass) in listOfNotNull(notationMid to scoreLayout.useBassClef, bassMid?.let { it to true })) {
+                drawKeySignature(
+                    keySignature = firstBar.masterBar.keySignature,
+                    useBassClef = bass,
+                    startX = x + 26f * dp,
+                    notationMid = mid,
+                    notationStep = notationStep,
+                    smallCache = smallCache,
+                    smuflCache = smuflCache,
+                    dp = dp,
+                    palette = palette,
+                )
+            }
         }
     }
 
@@ -1854,6 +1932,7 @@ private fun DrawScope.drawBarHeader(
     smallCache: TextCache,
     timeSigCache: TextCache,
     smuflCache: TextCache?,
+    bassMid: Float? = null,
 ) {
     if (drawBarNumberAndMarkers) {
         val numRes = metaCache.measure("${bar.barIndex + 1}")
@@ -1924,17 +2003,19 @@ private fun DrawScope.drawBarHeader(
     val keyAccCount = abs(bar.masterBar.keySignature).coerceAtMost(7)
 
     if (!isFirstInSystem && keyChanged && showStandardNotation && keyAccCount > 0) {
-        drawKeySignature(
-            keySignature = bar.masterBar.keySignature,
-            useBassClef = useBassClef,
-            startX = barX + 6f * dp,
-            notationMid = notationMid,
-            notationStep = notationStep,
-            smallCache = smallCache,
-            smuflCache = smuflCache,
-            dp = dp,
-            palette = palette,
-        )
+        for ((mid, bass) in listOfNotNull(notationMid to useBassClef, bassMid?.let { it to true })) {
+            drawKeySignature(
+                keySignature = bar.masterBar.keySignature,
+                useBassClef = bass,
+                startX = barX + 6f * dp,
+                notationMid = mid,
+                notationStep = notationStep,
+                smallCache = smallCache,
+                smuflCache = smuflCache,
+                dp = dp,
+                palette = palette,
+            )
+        }
     }
 
     if (tsChanged) {
@@ -1953,6 +2034,18 @@ private fun DrawScope.drawBarHeader(
             showStandardNotation = showStandardNotation,
             timeSigCache = timeSigCache,
         )
+        if (bassMid != null) {
+            drawTimeSignature(
+                ts = bar.masterBar.timeSignature,
+                x = tsX,
+                notationTop = bassMid - 4f * notationStep,
+                notationMid = bassMid,
+                tabTop = tabTop,
+                tabBottom = tabBottom,
+                showStandardNotation = true,
+                timeSigCache = timeSigCache,
+            )
+        }
     }
 }
 
@@ -1971,6 +2064,7 @@ private fun DrawScope.drawBarlines(
     dp: Float,
     palette: TabPalette,
     smallCache: TextCache,
+    bassMid: Float? = null,
 ) {
     if (masterBar.isRepeatStart) {
         val rx = if (isFirstInSystem) barX + 2f * dp else barX
@@ -1978,8 +2072,10 @@ private fun DrawScope.drawBarlines(
         drawLine(palette.barLine, Offset(rx + 4.5f * dp, staffTop), Offset(rx + 4.5f * dp, tabBottom), 1f * dp)
         val dotX = rx + 8f * dp
         if (showStandardNotation) {
-            drawCircle(palette.text, 1.6f * dp, Offset(dotX, notationMid - notationStep))
-            drawCircle(palette.text, 1.6f * dp, Offset(dotX, notationMid + notationStep))
+            for (mid in listOfNotNull(notationMid, bassMid)) {
+                drawCircle(palette.text, 1.6f * dp, Offset(dotX, mid - notationStep))
+                drawCircle(palette.text, 1.6f * dp, Offset(dotX, mid + notationStep))
+            }
         }
         val tabMid = (tabTop + tabBottom) / 2f
         drawCircle(palette.text, 1.6f * dp, Offset(dotX, tabMid - 6f * dp))
@@ -1991,8 +2087,10 @@ private fun DrawScope.drawBarlines(
         drawLine(palette.text, Offset(barEndX, staffTop), Offset(barEndX, tabBottom), 2.8f * dp)
         val dotX = barEndX - 8f * dp
         if (showStandardNotation) {
-            drawCircle(palette.text, 1.6f * dp, Offset(dotX, notationMid - notationStep))
-            drawCircle(palette.text, 1.6f * dp, Offset(dotX, notationMid + notationStep))
+            for (mid in listOfNotNull(notationMid, bassMid)) {
+                drawCircle(palette.text, 1.6f * dp, Offset(dotX, mid - notationStep))
+                drawCircle(palette.text, 1.6f * dp, Offset(dotX, mid + notationStep))
+            }
         }
         val tabMid = (tabTop + tabBottom) / 2f
         drawCircle(palette.text, 1.6f * dp, Offset(dotX, tabMid - 6f * dp))
@@ -2038,7 +2136,10 @@ private fun DrawScope.drawStandardNotationBar(
 
     val beamedBeatIndices = HashSet<Int>()
     for (group in bar.beamGroups) {
-        for (i in group.startBeatIndex..group.endBeatIndex) beamedBeatIndices.add(i)
+        val drawn = (group.startBeatIndex..group.endBeatIndex)
+            .count { i -> bar.beats.getOrNull(i)?.let { it.notes.isNotEmpty() && !it.beat.isRest } == true }
+        // a group left with <2 notated beats (grand staff split) keeps plain stems/flags
+        if (drawn >= 2) for (i in group.startBeatIndex..group.endBeatIndex) beamedBeatIndices.add(i)
     }
 
     val headRx = 4.2f * dp

@@ -1378,6 +1378,11 @@ fun GuitarCraftApp(
                                                     syncFromEditor(true)
                                                 },
                                                 fxNote = player.trackFxLiveNote,
+                                                onGrandStaff = { on ->
+                                                    if (isPlaying) stopPlayback()
+                                                    editor.setCurrentTrackGrandStaff(on)
+                                                    syncFromEditor(true)
+                                                },
                                                 onUpdateTrack = { nm, strs, capo, perc, prog ->
                                                     if (isPlaying) stopPlayback()
                                                     editor.updateCurrentTrack(
@@ -1562,6 +1567,11 @@ fun GuitarCraftApp(
                                                     syncFromEditor(true)
                                                 },
                                                 fxNote = player.trackFxLiveNote,
+                                                onGrandStaff = { on ->
+                                                    if (isPlaying) stopPlayback()
+                                                    editor.setCurrentTrackGrandStaff(on)
+                                                    syncFromEditor(true)
+                                                },
                                                 onUpdateTrack = { nm, strs, capo, perc, prog ->
                                                     if (isPlaying) stopPlayback()
                                                     editor.updateCurrentTrack(
@@ -1902,6 +1912,12 @@ fun GuitarCraftApp(
                         if (editor.jumpToNextSection()) jumpToBarAndSeek(editor.cursor.barIndex)
                     },
                     CommandAction("track.lyrics", "Faixa", "Letra da Faixa...", "Ctrl+L", enabled = hasScoreLoaded) { showLyricsDialog = true },
+                    CommandAction("track.grandstaff", "Faixa", "Pauta dupla (piano)", "", enabled = hasScoreLoaded) {
+                        if (isPlaying) stopPlayback()
+                        val on = editor.score.tracks.getOrNull(editor.cursor.trackIndex)?.grandStaff == true
+                        editor.setCurrentTrackGrandStaff(!on)
+                        syncFromEditor(true)
+                    },
                     CommandAction("track.fingering", "Faixa", "Otimizar Dedilhado (faixa ou seleção)", "", enabled = hasScoreLoaded) {
                         if (isPlaying) stopPlayback()
                         editor.optimizeFingering(selectionOnly = editorSelection != null)

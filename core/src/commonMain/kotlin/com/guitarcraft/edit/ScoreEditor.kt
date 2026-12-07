@@ -664,6 +664,15 @@ class ScoreEditor(
         applyCommand("Track effects", score.copy(tracks = tracks))
     }
 
+    /** Shows the current track's standard notation on a treble + bass grand staff (or back to one staff); undoable. */
+    fun setCurrentTrackGrandStaff(on: Boolean) {
+        val c = clampCursor(score, cursor)
+        val track = score.tracks.getOrNull(c.trackIndex) ?: return
+        if (on == track.grandStaff) return
+        val tracks = score.tracks.mapIndexed { i, t -> if (i == c.trackIndex) t.copy(grandStaff = on) else t }
+        applyCommand("Grand staff", score.copy(tracks = tracks))
+    }
+
     /** Replaces the current track's lyrics (blank lines dropped); undoable. */
     fun setCurrentTrackLyrics(lines: List<LyricLine>) {
         val c = clampCursor(score, cursor)

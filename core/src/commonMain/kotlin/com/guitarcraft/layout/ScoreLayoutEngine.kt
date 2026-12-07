@@ -28,7 +28,19 @@ data class NoteLayout(
     val midiPitch: Int,
     val stavePitch: StavePitch,
     val isPercussion: Boolean,
+    /** Grand staff only: true when the note sits on the lower (bass clef) staff; [stavePitch] is relative to that staff. */
+    val onBassStaff: Boolean = false,
 )
+
+/** Grand-staff split rule: middle C (MIDI 60) and above go to the treble staff, everything below to the bass staff. */
+fun isBassStaffPitch(midiPitch: Int): Boolean = midiPitch < 60
+
+/**
+ * View of this bar for one staff of a grand staff: notes of other staff are dropped (beats stay, so x positions
+ * and beam groups are unchanged); rest beats are kept so both staves show the silence.
+ */
+fun BarLayout.onStaff(bass: Boolean): BarLayout =
+    copy(beats = beats.map { bl -> if (bl.beat.isRest) bl else bl.copy(notes = bl.notes.filter { it.onBassStaff == bass }) })
 
 data class BeatLayout(
     val beatIndex: Int,
@@ -74,6 +86,8 @@ data class ScoreLayout(
     val useBassClef: Boolean,
     val systems: List<SystemLayout>,
     val totalWidth: Float,
+    /** Two notation staves (treble over bass); [useBassClef] is false then. */
+    val grandStaff: Boolean = false,
 )
 
 /**
@@ -91,7 +105,8 @@ class ScoreLayoutEngine(
 
     fun layout(score: Score, track: Track): ScoreLayout {
         val stringCount = max(1, track.strings.size)
-        val useBassClef = !track.isPercussion &&
+        val grandStaff = track.grandStaff && !track.isPercussion
+        val useBassClef = !grandStaff && !track.isPercussion &&
             track.strings.isNotEmpty() &&
             (track.strings.sum().toDouble() / track.strings.size) <= BASS_CLEF_MAX_AVG_MIDI
 
@@ -103,6 +118,7 @@ class ScoreLayoutEngine(
                 useBassClef = useBassClef,
                 systems = emptyList(),
                 totalWidth = 0f,
+                grandStaff = grandStaff,
             )
         }
 
@@ -124,6 +140,7 @@ class ScoreLayoutEngine(
                 prevMasterBar = prevMasterBar,
                 track = track,
                 useBassClef = useBassClef,
+                grandStaff = grandStaff,
             )
         }
 
@@ -137,6 +154,7 @@ class ScoreLayoutEngine(
             useBassClef = useBassClef,
             systems = packed,
             totalWidth = totalWidth,
+            grandStaff = grandStaff,
         )
     }
 
@@ -159,6 +177,7 @@ class ScoreLayoutEngine(
         prevMasterBar: MasterBar?,
         track: Track,
         useBassClef: Boolean,
+        grandStaff: Boolean,
     ): RawBar {
         val beats = bar.voices.firstOrNull()?.beats.orEmpty()
         val hasTimeChange = masterBar.showsTimeSignatureAfter(prevMasterBar)
@@ -203,16 +222,18 @@ class ScoreLayoutEngine(
             val width = computeBeatWidth(ticks) * widthScale
             val noteLayouts = beat.notes.map { note ->
                 val midi = computeMidiPitch(track, note)
+                val onBass = grandStaff && isBassStaffPitch(midi)
                 val stavePitch = if (track.isPercussion) {
                     percussionMidiToStavePitch(midi)
                 } else {
-                    midiToStavePitch(midi, useBassClef, preferFlats, note.forcedAccidental)
+                    midiToStavePitch(midi, useBassClef || onBass, preferFlats, note.forcedAccidental)
                 }
                 NoteLayout(
                     note = note,
                     midiPitch = midi,
                     stavePitch = stavePitch,
                     isPercussion = track.isPercussion,
+                    onBassStaff = onBass,
                 )
             }
             beatLayouts.add(

@@ -190,7 +190,8 @@ object DesktopScorePrinter {
         }
 
         val scoreLayout = if (track != null) {
-            ScoreLayoutEngine(maxSystemWidth = contentWidth).layout(score, track)
+            // ponytail: printing draws a single notation staff; grand staff is screen/SVG/PDF only
+            ScoreLayoutEngine(maxSystemWidth = contentWidth).layout(score, track.copy(grandStaff = false))
         } else {
             null
         }
