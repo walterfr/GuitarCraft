@@ -341,6 +341,10 @@ class GpifReader {
                     lyrics = tEl.child("Lyrics")?.children("Line").orEmpty()
                         .map { LyricLine(it.childText("Offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0, it.childText("Text").orEmpty()) }
                         .filter { it.text.isNotBlank() },
+                    fx = tEl.child("GcTrackFx")?.let { f ->
+                        fun v(n: String) = f.attr(n)?.toFloatOrNull() ?: 0f
+                        TrackFx(v("low"), v("mid"), v("high"), v("drive"), v("reverb"))
+                    } ?: TrackFx(),
                 ),
                 staffCount = staffCount,
                 program = program,

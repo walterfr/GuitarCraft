@@ -73,6 +73,16 @@ class Gp7WriterTest {
     }
 
     @Test
+    fun roundTripsTrackFx() {
+        val base = buildRichSyntheticScore()
+        val fx = TrackFx(lowDb = -3.5f, midDb = 2f, highDb = 12f, drive = 0.4f, reverb = 0.25f)
+        val original = base.copy(tracks = base.tracks.mapIndexed { i, t -> if (i == 0) t.copy(fx = fx) else t })
+        val reloaded = ScoreLoader().read(Gp7Writer().write(original))
+        assertEquals(fx, reloaded.tracks[0].fx)
+        assertTrue(reloaded.tracks.drop(1).all { it.fx.isBypass })
+    }
+
+    @Test
     fun roundTripsReEntrantFourStringTunings() {
         val base = buildRichSyntheticScore()
         val guitar = base.tracks.first()

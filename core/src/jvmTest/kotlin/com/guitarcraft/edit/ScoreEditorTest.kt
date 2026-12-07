@@ -1442,4 +1442,14 @@ class ScoreEditorTest {
         assertTrue(editor.undo())
         assertEquals(before, editor.score)
     }
+
+    @Test
+    fun setCurrentTrackFxIsUndoableAndClamped() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore())
+        val before = editor.score
+        editor.setCurrentTrackFx(com.guitarcraft.model.TrackFx(highDb = 30f, drive = 0.5f))
+        assertEquals(12f, editor.score.tracks[0].fx.highDb)
+        assertTrue(editor.undo())
+        assertEquals(before, editor.score)
+    }
 }

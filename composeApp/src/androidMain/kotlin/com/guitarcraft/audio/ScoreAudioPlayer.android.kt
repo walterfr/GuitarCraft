@@ -19,6 +19,11 @@ actual class ScoreAudioPlayer {
     actual val loadedSoundFontName: String?
         get() = null
 
+    /** Per-track fx (EQ/drive/reverb) run in the synth's mix loop, mono after the chain. */
+    actual val trackFxLiveNote: String? = null
+    private var fxProcessors: Map<Int, TrackFxProcessor> = emptyMap()
+    private val fxSum = HashMap<Int, DoubleArray>()
+
     @Volatile
     private var tempoScale: Float = 1.0f
 
@@ -94,6 +99,9 @@ actual class ScoreAudioPlayer {
         stop()
         synchronized(lock) {
             this.sequence = sequence
+            this.fxProcessors = sequence.trackFx.mapValues { TrackFxProcessor(it.value, SAMPLE_RATE) }
+            this.fxSum.clear()
+            for (k in fxProcessors.keys) fxSum[k] = DoubleArray(1)
             this.loopRangeTicks = computeLoopRangeTicks(sequence, loopStartBar, loopEndBar)
             this.eventCursor = 0
             this.currentTick = 0.0
@@ -685,7 +693,8 @@ actual class ScoreAudioPlayer {
             val sample = if (v.isPercussion) renderPercussion(v) else renderPitched(v)
             val mixGain = mixState.effectiveGain(v.trackIndex).toDouble()
             if (mixGain > 0.0) {
-                sum += sample * mixGain
+                val acc = if (fxProcessors.isEmpty()) null else fxSum[v.trackIndex]
+                if (acc != null) acc[0] += sample * mixGain else sum += sample * mixGain
             }
             v.ageSamples++
             if (v.releasing) {
@@ -694,6 +703,12 @@ actual class ScoreAudioPlayer {
                     v.active = false
                 }
             }
+        }
+        for ((trackIdx, proc) in fxProcessors) {
+            val acc = fxSum.getValue(trackIdx)
+            proc.processFrame(acc[0].toFloat(), acc[0].toFloat())
+            sum += (proc.outL + proc.outR) * 0.5
+            acc[0] = 0.0
         }
         return sum
     }

@@ -66,7 +66,9 @@ class WavAudioRenderer {
         }
         val tailTicks = (effectiveTotalTicks - curTick).coerceAtLeast(0L)
         val endEffBpm = (activeBpm * clampedScale.toDouble()).coerceIn(10.0, 600.0)
-        val totalDurationSec = curSec + (tailTicks.toDouble() / ((endEffBpm / 60.0) * ppq)) + TAIL_SECONDS
+        val hasReverb = sequence.trackFx.values.any { it.reverb > 0f }
+        val totalDurationSec = curSec + (tailTicks.toDouble() / ((endEffBpm / 60.0) * ppq)) + TAIL_SECONDS +
+            (if (hasReverb) REVERB_EXTRA_TAIL_SECONDS else 0.0)
         val totalSamples = (totalDurationSec * safeRate).roundToInt().coerceAtLeast(safeRate)
         val eventSampleIndices = IntArray(sortedEvents.size) { i ->
             (eventTimesSec[i] * safeRate).roundToLong().coerceIn(0L, (totalSamples - 1).toLong()).toInt()
@@ -82,6 +84,10 @@ class WavAudioRenderer {
         val channelPitchBends = IntArray(16) { 8192 }
         val voices = Array(MAX_VOICES) { SynthVoice(maxDelaySamples) }
         val rng = XorShiftRng()
+        // Tracks with effects are summed separately, run through their chain, then added to the dry sum.
+        val fxProcessors = sequence.trackFx.mapValues { TrackFxProcessor(it.value, safeRate) }
+        val fxSumL = HashMap<Int, DoubleArray>()
+        for (k in fxProcessors.keys) fxSumL[k] = DoubleArray(2)
 
         val dataSize = totalSamples * NUM_CHANNELS * BYTES_PER_SAMPLE
         val wav = ByteArray(WAV_HEADER_BYTES + dataSize)
@@ -119,6 +125,7 @@ class WavAudioRenderer {
 
             var leftSum = 0.0
             var rightSum = 0.0
+            for (acc in fxSumL.values) acc.fill(0.0)
 
             for (v in voices) {
                 if (!v.active) continue
@@ -138,8 +145,14 @@ class WavAudioRenderer {
                 val mixGain = mixState.effectiveGain(v.trackIndex).toDouble()
                 if (mixGain > 0.0) {
                     val scaled = monoSample * mixGain
-                    leftSum += scaled * v.panLeft
-                    rightSum += scaled * v.panRight
+                    val acc = if (fxSumL.isEmpty()) null else fxSumL[v.trackIndex]
+                    if (acc != null) {
+                        acc[0] += scaled * v.panLeft
+                        acc[1] += scaled * v.panRight
+                    } else {
+                        leftSum += scaled * v.panLeft
+                        rightSum += scaled * v.panRight
+                    }
                 }
                 v.ageSamples++
                 if (v.releasing) {
@@ -148,6 +161,13 @@ class WavAudioRenderer {
                         v.active = false
                     }
                 }
+            }
+
+            for ((trackIdx, proc) in fxProcessors) {
+                val acc = fxSumL.getValue(trackIdx)
+                proc.processFrame(acc[0].toFloat(), acc[1].toFloat())
+                leftSum += proc.outL
+                rightSum += proc.outR
             }
 
             val outL = tanh(leftSum).coerceIn(-1.0, 1.0)
@@ -583,6 +603,7 @@ class WavAudioRenderer {
         const val BYTES_PER_SAMPLE = BITS_PER_SAMPLE / 8
         const val WAV_HEADER_BYTES = 44
         const val TAIL_SECONDS = 1.0
+        const val REVERB_EXTRA_TAIL_SECONDS = 2.0
         const val MAX_VOICES = 48
         const val TWO_PI = 2.0 * PI
 

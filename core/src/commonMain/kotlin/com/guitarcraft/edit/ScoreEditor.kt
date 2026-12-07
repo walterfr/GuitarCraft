@@ -23,6 +23,7 @@ import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
+import com.guitarcraft.model.TrackFx
 import com.guitarcraft.model.TripletFeel
 import com.guitarcraft.model.Tuplet
 import com.guitarcraft.model.Voice
@@ -648,6 +649,19 @@ class ScoreEditor(
         val nextScore = score.copy(tracks = updatedTracks, midiChannels = updatedChannels)
         applyCommand("Update track ${updatedTrack.name}", nextScore)
         cursor = clampCursor(score, c)
+    }
+
+    /** Sets the current track's amp/pedalboard effects (values clamped); one undoable command. */
+    fun setCurrentTrackFx(fx: TrackFx) {
+        val c = clampCursor(score, cursor)
+        val track = score.tracks.getOrNull(c.trackIndex) ?: return
+        val clean = TrackFx(
+            fx.lowDb.coerceIn(-12f, 12f), fx.midDb.coerceIn(-12f, 12f), fx.highDb.coerceIn(-12f, 12f),
+            fx.drive.coerceIn(0f, 1f), fx.reverb.coerceIn(0f, 1f),
+        )
+        if (clean == track.fx) return
+        val tracks = score.tracks.mapIndexed { i, t -> if (i == c.trackIndex) t.copy(fx = clean) else t }
+        applyCommand("Track effects", score.copy(tracks = tracks))
     }
 
     /** Replaces the current track's lyrics (blank lines dropped); undoable. */

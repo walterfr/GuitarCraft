@@ -7,6 +7,7 @@ import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.Track
+import com.guitarcraft.model.TrackFx
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -80,6 +81,8 @@ data class SequencedScore(
     val totalTicks: Long,
     val events: List<MidiEvent>,
     val barTickRanges: List<BarTickRange> = emptyList(),
+    /** Non-bypass per-track effects by track index. */
+    val trackFx: Map<Int, TrackFx> = emptyMap(),
 ) {
     fun tickForPosition(barIndex: Int, beatIndex: Int = 0): Long {
         val exact = events.firstOrNull {
@@ -294,6 +297,7 @@ class ScoreSequencer {
             totalTicks = totalTicks,
             events = sorted,
             barTickRanges = barTickRanges,
+            trackFx = score.tracks.filter { !it.fx.isBypass }.associate { it.index to it.fx },
         )
     }
 

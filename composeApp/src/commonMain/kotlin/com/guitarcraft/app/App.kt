@@ -1372,6 +1372,12 @@ fun GuitarCraftApp(
                                                     if (isPlaying) stopPlayback()
                                                     if (editor.deleteCurrentTrack()) syncFromEditor(true)
                                                 },
+                                                onUpdateFx = { fx ->
+                                                    if (isPlaying) stopPlayback()
+                                                    editor.setCurrentTrackFx(fx)
+                                                    syncFromEditor(true)
+                                                },
+                                                fxNote = player.trackFxLiveNote,
                                                 onUpdateTrack = { nm, strs, capo, perc, prog ->
                                                     if (isPlaying) stopPlayback()
                                                     editor.updateCurrentTrack(
@@ -1550,6 +1556,12 @@ fun GuitarCraftApp(
                                                     if (isPlaying) stopPlayback()
                                                     if (editor.deleteCurrentTrack()) syncFromEditor(true)
                                                 },
+                                                onUpdateFx = { fx ->
+                                                    if (isPlaying) stopPlayback()
+                                                    editor.setCurrentTrackFx(fx)
+                                                    syncFromEditor(true)
+                                                },
+                                                fxNote = player.trackFxLiveNote,
                                                 onUpdateTrack = { nm, strs, capo, perc, prog ->
                                                     if (isPlaying) stopPlayback()
                                                     editor.updateCurrentTrack(

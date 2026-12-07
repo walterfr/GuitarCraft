@@ -45,11 +45,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitarcraft.edit.ScoreCursor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.roundToInt
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
+import com.guitarcraft.model.TrackFx
 import com.guitarcraft.theory.MusicTheory
 
 private val INSP_BG = Color(0xFF1A1E25)
@@ -94,6 +98,9 @@ fun InspectorPanel(
     onTransposeScore: (Int) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Optional per-track amp/pedalboard setter; null hides the section. [fxNote] states what live playback leaves out. */
+    onUpdateFx: ((TrackFx) -> Unit)? = null,
+    fxNote: String? = null,
     /** Optional (freeTime, anacrusis, barline) setter; null hides the controls. */
     onBarNotation: ((Boolean?, Boolean?, BarlineStyle?) -> Unit)? = null,
     /** Optional manual bar width scale setter (1 = automatic); null hides the control. */
@@ -177,6 +184,8 @@ fun InspectorPanel(
                         onDeleteTrack = onDeleteTrack,
                         onUpdateTrack = onUpdateTrack,
                         onTransposeTrack = onTransposeTrack,
+                        onUpdateFx = onUpdateFx,
+                        fxNote = fxNote,
                     )
                 }
             }
@@ -524,6 +533,8 @@ private fun TrackInspectorTab(
     onDeleteTrack: () -> Unit,
     onUpdateTrack: (name: String?, strings: List<Int>?, capo: Int?, isPercussion: Boolean?, program: Int?) -> Unit,
     onTransposeTrack: (Int) -> Unit,
+    onUpdateFx: ((TrackFx) -> Unit)?,
+    fxNote: String?,
 ) {
     var trackName by remember(track.index) { mutableStateOf(track.name) }
     LaunchedEffect(track.index, track.name) {
@@ -639,6 +650,12 @@ private fun TrackInspectorTab(
         }
     }
 
+    if (onUpdateFx != null) {
+        InspectorSection("Efeitos da faixa (amp)") {
+            TrackFxControls(track.index, track.fx, fxNote, onUpdateFx)
+        }
+    }
+
     InspectorSection("Afinação") {
         val currentTuningLabel = track.strings.asReversed().joinToString(" ") { midiToNoteLabel(it) }
         Text("Atual: $currentTuningLabel", color = INSP_AMBER, fontSize = 11.sp)
@@ -739,6 +756,66 @@ private fun TrackInspectorTab(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TrackFxControls(trackIndex: Int, fx: TrackFx, note: String?, onChange: (TrackFx) -> Unit) {
+    // Local draft so dragging a slider makes one undoable edit (committed on release), not one per tick.
+    var draft by remember(trackIndex, fx) { mutableStateOf(fx) }
+    FxRow("Graves", "graves", draft.lowDb, -12f..12f, 0.5f, ::dbLabel, { draft = draft.copy(lowDb = it) }, { onChange(draft.copy(lowDb = it)) }) { onChange(draft) }
+    FxRow("Médios", "médios", draft.midDb, -12f..12f, 0.5f, ::dbLabel, { draft = draft.copy(midDb = it) }, { onChange(draft.copy(midDb = it)) }) { onChange(draft) }
+    FxRow("Agudos", "agudos", draft.highDb, -12f..12f, 0.5f, ::dbLabel, { draft = draft.copy(highDb = it) }, { onChange(draft.copy(highDb = it)) }) { onChange(draft) }
+    FxRow("Drive", "drive", draft.drive, 0f..1f, 0.05f, { "${(it * 100).roundToInt()}%" }, { draft = draft.copy(drive = it) }, { onChange(draft.copy(drive = it)) }) { onChange(draft) }
+    FxRow("Reverb", "reverb", draft.reverb, 0f..1f, 0.05f, { "${(it * 100).roundToInt()}%" }, { draft = draft.copy(reverb = it) }, { onChange(draft.copy(reverb = it)) }) { onChange(draft) }
+    ChipBtn(
+        label = "Resetar efeitos (bypass)",
+        selected = false,
+        enabled = !fx.isBypass,
+        onClick = { onChange(TrackFx()) },
+        modifier = Modifier.semantics { contentDescription = "Resetar efeitos da faixa para bypass" },
+    )
+    if (note != null) Text(note, color = INSP_AMBER, fontSize = 10.sp)
+}
+
+private fun dbLabel(v: Float): String = "${if (v > 0f) "+" else ""}${(v * 10).roundToInt() / 10.0} dB"
+
+@Composable
+private fun FxRow(
+    label: String,
+    description: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    step: Float,
+    format: (Float) -> String,
+    onDrag: (Float) -> Unit,
+    onStep: (Float) -> Unit,
+    onFinished: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, color = Color.White, fontSize = 11.sp, modifier = Modifier.width(52.dp))
+        ChipBtn(
+            "−", selected = false,
+            onClick = { onStep((value - step).coerceIn(range)) },
+            modifier = Modifier.semantics { contentDescription = "Diminuir $description" },
+        )
+        ValueSlider(
+            value = value,
+            onValueChange = { onDrag(((it / step).roundToInt() * step).coerceIn(range)) },
+            onValueChangeFinished = onFinished,
+            valueRange = range,
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Ajuste de $description: ${format(value)}" },
+        )
+        ChipBtn(
+            "+", selected = false,
+            onClick = { onStep((value + step).coerceIn(range)) },
+            modifier = Modifier.semantics { contentDescription = "Aumentar $description" },
+        )
+        Text(format(value), color = INSP_MUTED, fontSize = 10.sp, modifier = Modifier.width(52.dp))
     }
 }
 

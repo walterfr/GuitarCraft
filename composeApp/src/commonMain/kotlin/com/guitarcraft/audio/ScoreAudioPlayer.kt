@@ -3,6 +3,9 @@ package com.guitarcraft.audio
 expect class ScoreAudioPlayer() {
     val loadedSoundFontName: String?
 
+    /** Null when per-track fx are fully applied live; otherwise a pt-BR note on what live playback leaves out. */
+    val trackFxLiveNote: String?
+
     fun load(sequence: SequencedScore)
     fun play(onPosition: (barIndex: Int, beatIndex: Int) -> Unit, onFinished: () -> Unit)
     fun pause()

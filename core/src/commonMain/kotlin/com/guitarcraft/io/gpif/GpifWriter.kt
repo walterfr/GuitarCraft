@@ -241,6 +241,13 @@ class GpifWriter {
                 }
                 sb.append("      </Lyrics>\n")
             }
+            if (!track.fx.isBypass) {
+                val fx = track.fx
+                // GuitarCRAFT-specific; other GPIF consumers are expected to ignore unknown elements.
+                sb.append("      <GcTrackFx low=\"").append(fx.lowDb).append("\" mid=\"").append(fx.midDb)
+                    .append("\" high=\"").append(fx.highDb).append("\" drive=\"").append(fx.drive)
+                    .append("\" reverb=\"").append(fx.reverb).append("\"/>\n")
+            }
             sb.append("    </Track>\n")
         }
         sb.append("  </Tracks>\n")

@@ -11,6 +11,7 @@ import com.guitarcraft.model.NoteEffects
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
+import com.guitarcraft.model.TrackFx
 import com.guitarcraft.model.Voice
 import java.io.File
 import kotlin.math.abs
@@ -162,5 +163,16 @@ class WavAudioRendererTest {
             offset += 2
         }
         assertEquals(0, maxAbs, "Expected exact zero-amplitude silence when all tracks are muted")
+    }
+
+    @Test
+    fun trackFxChangesOutputAndBypassIsUnchanged() {
+        val score = ScoreLoader().read(resolveFixture("In_My_Life_Harpsichord_Solo.gp5").readBytes())
+        val base = renderer.render(score, sampleRate = 22050)
+        val bypass = renderer.render(score.copy(tracks = score.tracks.map { it.copy(fx = TrackFx()) }), sampleRate = 22050)
+        assertTrue(base.contentEquals(bypass), "bypass must equal the dry render")
+        val fxScore = score.copy(tracks = score.tracks.map { it.copy(fx = TrackFx(highDb = 12f, drive = 0.5f, reverb = 0.5f)) })
+        val wet = renderer.render(fxScore, sampleRate = 22050)
+        assertTrue(!base.contentEquals(wet), "fx must change the output")
     }
 }

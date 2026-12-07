@@ -20,6 +20,9 @@ actual class ScoreAudioPlayer {
     actual val loadedSoundFontName: String?
         get() = _loadedSoundFontName
 
+    // Gervill renders MIDI channels straight to the sound card, so per-track DSP is not possible in live playback.
+    actual val trackFxLiveNote: String? = "Reverb aproximado via MIDI CC91 na reprodução. EQ e Drive só na exportação WAV no desktop."
+
     @Volatile
     private var tempoScale: Float = 1.0f
 
@@ -100,6 +103,7 @@ actual class ScoreAudioPlayer {
                 val loopStart = loopRangeTicks?.takeIf { it.second > it.first }?.first
                 val shouldCountIn = countInEnabled && (startTick == 0L || (loopStart != null && startTick == loopStart))
                 replayProgramChangesUpToLocked(seq, startTick)
+                applyReverbSendLocked(seq)
                 playing = true
                 playGeneration++
                 gen = playGeneration
@@ -459,6 +463,15 @@ actual class ScoreAudioPlayer {
                 val activeSynth = synth
                 activeSynth?.channels?.getOrNull(9)?.noteOff(note)
             }
+        }
+    }
+
+    /** Maps each track's fx reverb (0..1) to MIDI CC91 on its channel: 40 (GM default) when off, up to 127. */
+    private fun applyReverbSendLocked(seq: SequencedScore) {
+        val channels = synth?.channels ?: return
+        for ((trackIdx, ch) in trackChannels) {
+            val mix = seq.trackFx[trackIdx]?.reverb?.coerceIn(0f, 1f) ?: 0f
+            channels.getOrNull(ch)?.controlChange(91, if (mix > 0f) (40 + mix * 87).roundToInt() else 40)
         }
     }
 

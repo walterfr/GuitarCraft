@@ -133,7 +133,20 @@ data class Track(
     val bars: List<Bar> = emptyList(),
     /** Lyrics lines (GP3-GP5 hold up to 5 for one track; GPIF per track). Syllables follow the track's non-rest beats from [LyricLine.startBar]. */
     val lyrics: List<LyricLine> = emptyList(),
+    /** Per-track amp/pedalboard effects; defaults are bypass. */
+    val fx: TrackFx = TrackFx(),
 )
+
+/** 3-band EQ gains in dB (about -12..+12), overdrive [drive] 0..1 and reverb [reverb] mix 0..1. All zero = bypass. */
+data class TrackFx(
+    val lowDb: Float = 0f,
+    val midDb: Float = 0f,
+    val highDb: Float = 0f,
+    val drive: Float = 0f,
+    val reverb: Float = 0f,
+) {
+    val isBypass: Boolean get() = lowDb == 0f && midDb == 0f && highDb == 0f && drive == 0f && reverb == 0f
+}
 
 /** One lyrics line: [text] split into syllables (space or '-') attached to successive played beats starting at 0-based [startBar]. */
 data class LyricLine(val startBar: Int, val text: String)

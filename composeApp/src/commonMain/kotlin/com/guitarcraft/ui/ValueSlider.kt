@@ -22,9 +22,10 @@ fun ValueSlider(
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
     colors: SliderColors = SliderDefaults.colors(),
 ) {
     val state = remember(valueRange) { SliderState(value.coerceIn(valueRange), 0, valueRange) }
     SideEffect { state.value = value.coerceIn(valueRange) }
-    Slider(state = state, onValueChange = onValueChange, modifier = modifier, enabled = enabled, colors = colors)
+    Slider(state = state, onValueChange = onValueChange, onValueChangeFinished = onValueChangeFinished, modifier = modifier, enabled = enabled, colors = colors)
 }
