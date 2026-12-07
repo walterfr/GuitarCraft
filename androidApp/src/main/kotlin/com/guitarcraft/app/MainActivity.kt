@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
         val initialLightPaper = AppPreferences.getLightPaperTheme()
 
         val initial = runCatching {
-            assets.open("sample.gp5").use { LoadedScoreFile("sample.gp5", it.readBytes()) }
+            assets.open("sample.gp").use { LoadedScoreFile("sample.gp", it.readBytes()) }
         }.getOrNull()
 
         setContent {

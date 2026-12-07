@@ -24,7 +24,7 @@ internal actual fun writeZipEntries(entries: Map<String, ByteArray>): ByteArray 
     val baos = ByteArrayOutputStream()
     ZipOutputStream(baos).use { zos ->
         for ((name, data) in entries) {
-            zos.putNextEntry(ZipEntry(name))
+            zos.putNextEntry(ZipEntry(name).apply { time = 0 }) // fixed timestamp: reproducible output
             zos.write(data)
             zos.closeEntry()
         }

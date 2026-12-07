@@ -238,6 +238,6 @@ private fun findDefaultFixture(): LoadedScoreFile? {
         return LoadedScoreFile(file.name, file.readBytes())
     }
     return Thread.currentThread().contextClassLoader
-        ?.getResourceAsStream("sample.gp5")
-        ?.use { LoadedScoreFile("sample.gp5", it.readBytes()) }
+        ?.getResourceAsStream("sample.gp")
+        ?.use { LoadedScoreFile("sample.gp", it.readBytes()) }
 }

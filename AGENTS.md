@@ -174,7 +174,7 @@ GuitarCRAFT/
         ├── desktopMain/
         │   ├── resources/
         │   │   ├── icons/GuitarCRAFT.ico # Original multi-res app icon for Windows EXE/MSI
-        │   │   ├── sample.gp5           # Bundled fallback sample for GuitarCRAFT.exe
+        │   │   ├── sample.gp           # Bundled fallback sample for GuitarCRAFT.exe
         │   │   └── fonts/Bravura.otf    # SIL OFL SMuFL notation font
         │   └── kotlin/com/guitarcraft/
         │       ├── app/
