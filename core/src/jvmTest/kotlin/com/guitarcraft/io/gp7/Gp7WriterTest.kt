@@ -1,21 +1,15 @@
 package com.guitarcraft.io.gp7
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.gpif.GpifReader
 import com.guitarcraft.model.*
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class Gp7WriterTest {
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(File("../fixtures/$name"), File("fixtures/$name"))
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
-
     @Test
     fun roundTripsRichSyntheticScore() {
         val original = buildRichSyntheticScore()
@@ -438,17 +432,17 @@ class Gp7WriterTest {
     }
 
     @Test
-    fun roundTripsRealFixturesAcrossGp4Gp5AndGpx() {
+    fun roundTripsGeneratedFixturesAcrossGp4Gp5AndGpx() {
         val loader = ScoreLoader()
         val writer = Gp7Writer()
         val fixtureNames = listOf(
-            "In_My_Life_Harpsichord_Solo.gp5",
-            "californication.gpx",
-            "abba_gimme.gp4",
+            GeneratedFixtures.SOLO_GP5,
+            GeneratedFixtures.BAND_GPX,
+            GeneratedFixtures.BAND_GP4,
         )
 
         for (name in fixtureNames) {
-            val original = loader.read(resolveFixture(name).readBytes())
+            val original = loader.read(GeneratedFixtures.bytes(name))
             val gpBytes = writer.write(original)
 
             assertTrue(gpBytes.size >= 4, "$name: output too small")

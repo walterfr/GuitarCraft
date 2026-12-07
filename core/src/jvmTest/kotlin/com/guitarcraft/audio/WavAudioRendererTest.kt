@@ -1,5 +1,6 @@
 package com.guitarcraft.audio
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
@@ -13,7 +14,6 @@ import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
 import com.guitarcraft.model.TrackFx
 import com.guitarcraft.model.Voice
-import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,12 +21,6 @@ import kotlin.test.assertTrue
 
 class WavAudioRendererTest {
     private val renderer = WavAudioRenderer()
-
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(File("../fixtures/$name"), File("fixtures/$name"))
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
 
     private fun readAscii(bytes: ByteArray, offset: Int, length: Int): String =
         buildString(length) {
@@ -119,8 +113,8 @@ class WavAudioRendererTest {
     }
 
     @Test
-    fun rendersNonSilentAudioForHarpsichordFixture() {
-        val bytes = resolveFixture("In_My_Life_Harpsichord_Solo.gp5").readBytes()
+    fun rendersNonSilentAudioForGeneratedSoloFixture() {
+        val bytes = GeneratedFixtures.bytes(GeneratedFixtures.SOLO_GP5)
         val score = ScoreLoader().read(bytes)
         val wav = renderer.render(score, sampleRate = 44100)
 
@@ -140,7 +134,7 @@ class WavAudioRendererTest {
 
     @Test
     fun tempoScaleAndMutedMixStateBehaveCorrectly() {
-        val bytes = resolveFixture("In_My_Life_Harpsichord_Solo.gp5").readBytes()
+        val bytes = GeneratedFixtures.bytes(GeneratedFixtures.SOLO_GP5)
         val score = ScoreLoader().read(bytes)
         val sequence = ScoreSequencer().sequence(score)
 
@@ -167,7 +161,7 @@ class WavAudioRendererTest {
 
     @Test
     fun trackFxChangesOutputAndBypassIsUnchanged() {
-        val score = ScoreLoader().read(resolveFixture("In_My_Life_Harpsichord_Solo.gp5").readBytes())
+        val score = ScoreLoader().read(GeneratedFixtures.bytes(GeneratedFixtures.SOLO_GP5))
         val base = renderer.render(score, sampleRate = 22050)
         val bypass = renderer.render(score.copy(tracks = score.tracks.map { it.copy(fx = TrackFx()) }), sampleRate = 22050)
         assertTrue(base.contentEquals(bypass), "bypass must equal the dry render")

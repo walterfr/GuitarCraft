@@ -1,5 +1,6 @@
 package com.guitarcraft.export
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.BarDirection
@@ -23,22 +24,12 @@ import com.guitarcraft.model.Track
 import com.guitarcraft.model.Tuplet
 import com.guitarcraft.model.Voice
 import java.io.ByteArrayInputStream
-import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ScoreExportWriterTest {
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(
-            File("../fixtures/$name"),
-            File("fixtures/$name"),
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
-
     private fun buildSyntheticScore(barCount: Int): Score {
         val masterBars = (0 until barCount).map { idx ->
             MasterBar(
@@ -169,14 +160,14 @@ class ScoreExportWriterTest {
     }
 
     @Test
-    fun exportsRealGp5AndGp4FixturesToValidSvgAndPdf() {
+    fun exportsGeneratedGp5AndGp4FixturesToValidSvgAndPdf() {
         val loader = ScoreLoader()
         val svgWriter = ScoreSvgWriter()
         val pdfWriter = ScorePdfWriter()
         val xmlFactory = DocumentBuilderFactory.newInstance()
 
-        for (fixtureName in listOf("In_My_Life_Harpsichord_Solo.gp5", "abba_gimme.gp4")) {
-            val score = loader.read(resolveFixture(fixtureName).readBytes())
+        for (fixtureName in listOf(GeneratedFixtures.SOLO_GP5, GeneratedFixtures.BAND_GP4)) {
+            val score = loader.read(GeneratedFixtures.bytes(fixtureName))
 
             val svgBytes = svgWriter.write(
                 score = score,
@@ -427,7 +418,7 @@ class ScoreExportWriterTest {
     }
 
     @Test
-    fun asciiWriterHandlesPercussionAndRealGp5Fixture() {
+    fun asciiWriterHandlesPercussionAndGeneratedGp5Fixture() {
         val drumScore = Score(
             title = "Drum Groove",
             tempo = 110,
@@ -469,7 +460,7 @@ class ScoreExportWriterTest {
         assertEquals(1, drumRows.map { row -> row.count { it == '|' } }.distinct().size)
         assertEquals(1, drumRows.map { it.length }.distinct().size)
 
-        val gp5Score = ScoreLoader().read(resolveFixture("In_My_Life_Harpsichord_Solo.gp5").readBytes())
+        val gp5Score = ScoreLoader().read(GeneratedFixtures.bytes(GeneratedFixtures.SOLO_GP5))
         val gp5Bytes = ScoreAsciiWriter().write(gp5Score, trackIndex = 0, barsPerLine = 4)
         assertTrue(gp5Bytes.isNotEmpty())
         val gp5Text = gp5Bytes.decodeToString()

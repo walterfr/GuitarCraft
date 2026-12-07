@@ -10,9 +10,14 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
-import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.layout.ScoreLayoutEngine
-import java.io.File
+import com.guitarcraft.model.Bar
+import com.guitarcraft.model.Beat
+import com.guitarcraft.model.MasterBar
+import com.guitarcraft.model.Note
+import com.guitarcraft.model.Score
+import com.guitarcraft.model.Track
+import com.guitarcraft.model.Voice
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -21,8 +26,15 @@ import kotlin.test.assertTrue
 class TabViewBarWidthDragTest {
     @Test
     fun touchDragOnBarlineHandleWidensTheBarAfterSwitchingModeOn() = runComposeUiTest {
-        val file = listOf(File("../fixtures/Around_the_world.gp5"), File("fixtures/Around_the_world.gp5")).first { it.exists() }
-        val score = ScoreLoader().read(file.readBytes())
+        // Ten bars of four quarter-note scale steps, built in code (composeApp tests cannot see core's generated fixtures).
+        val bars = List(10) { b ->
+            Bar(b, listOf(Voice(List(4) { j -> Beat(notes = listOf(Note(string = 1 + (b + j) % 6, fret = (b * 2 + j * 3) % 12))) })))
+        }
+        val score = Score(
+            tempo = 100,
+            masterBars = List(10) { MasterBar(index = it) },
+            tracks = listOf(Track(index = 0, name = "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = bars)),
+        )
         val track = score.tracks.first()
         val bar0 = ScoreLayoutEngine(maxSystemWidth = 920f).layout(score, track).systems.first().bars.first()
         var committed: Pair<Int, Float>? = null

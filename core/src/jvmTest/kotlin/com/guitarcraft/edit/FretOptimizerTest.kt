@@ -1,5 +1,6 @@
 package com.guitarcraft.edit
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
@@ -9,7 +10,6 @@ import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.Track
 import com.guitarcraft.model.Voice
-import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,9 +18,6 @@ import kotlin.test.assertTrue
 
 class FretOptimizerTest {
     private val guitar = listOf(64, 59, 55, 50, 45, 40)
-
-    private fun fixture(name: String) =
-        listOf(File("../fixtures/$name"), File("fixtures/$name")).first { it.exists() }
 
     private fun track(strings: List<Int>, beats: List<Beat>, capo: Int = 0) = Track(
         index = 0, name = "t", isPercussion = false, strings = strings, capo = capo,
@@ -52,8 +49,9 @@ class FretOptimizerTest {
     fun fixturesKeepPitchAndStayValid() {
         val loader = ScoreLoader()
         var worst = 0L
-        for (f in fixture("abba_gimme.gp4").parentFile.list()!!.filter { it.substringAfterLast(".") in setOf("gp3", "gp4", "gp5", "gpx", "gp") }.sorted()) {
-            val score = loader.read(fixture(f).readBytes())
+        for (fx in GeneratedFixtures.all) {
+            val f = fx.name
+            val score = loader.read(fx.bytes)
             for (t in score.tracks.filter { !it.isPercussion && it.strings.isNotEmpty() }) {
                 val t0 = System.nanoTime()
                 val o = optimizeFretPositions(t)

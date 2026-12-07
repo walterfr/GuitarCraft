@@ -1,5 +1,6 @@
 package com.guitarcraft.edit
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.BarDirection
@@ -24,7 +25,6 @@ import com.guitarcraft.model.Track
 import com.guitarcraft.model.TripletFeel
 import com.guitarcraft.model.Tuplet
 import com.guitarcraft.model.Voice
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -33,15 +33,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ScoreEditorTest {
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(
-            File("../fixtures/$name"),
-            File("fixtures/$name"),
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
-
     private fun currentBeat(editor: ScoreEditor): Beat {
         val c = editor.cursor
         return editor.score.tracks[c.trackIndex].bars[c.barIndex].voices[c.voiceIndex].beats[c.beatIndex]
@@ -394,8 +385,8 @@ class ScoreEditorTest {
     }
 
     @Test
-    fun editRealGp5FixtureAndUndoRestoresOriginal() {
-        val bytes = resolveFixture("In_My_Life_Harpsichord_Solo.gp5").readBytes()
+    fun editGeneratedGp5FixtureAndUndoRestoresOriginal() {
+        val bytes = GeneratedFixtures.bytes(GeneratedFixtures.SOLO_GP5)
         val original = ScoreLoader().read(bytes)
         val editor = ScoreEditor(original)
 

@@ -1,5 +1,6 @@
 package com.guitarcraft.layout
 
+import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
@@ -11,19 +12,12 @@ import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
 import com.guitarcraft.model.Tuplet
 import com.guitarcraft.model.Voice
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ScoreLayoutEngineTest {
-    private fun resolveFixture(name: String): File {
-        val candidates = listOf(File("../fixtures/$name"), File("fixtures/$name"))
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Fixture not found: $name (cwd=${File(".").absolutePath})")
-    }
-
     @Test
     fun proportionalSpacingFollowsDurationAndDotting() {
         val halfBeat = Beat(duration = Duration.HALF, notes = listOf(Note(1, 0)))
@@ -227,17 +221,17 @@ class ScoreLayoutEngineTest {
     }
 
     @Test
-    fun laysOutRealFixturesWithValidCoordinates() {
+    fun laysOutGeneratedFixturesWithValidCoordinates() {
         val loader = ScoreLoader()
         val engine = ScoreLayoutEngine(maxSystemWidth = 920f)
         val fixtures = listOf(
-            "In_My_Life_Harpsichord_Solo.gp5",
-            "zero_agora_eu_sei.gp5",
-            "californication.gpx",
+            GeneratedFixtures.SOLO_GP5,
+            GeneratedFixtures.BAND_GP5_V500,
+            GeneratedFixtures.BAND_GPX,
         )
 
         for (fixture in fixtures) {
-            val score = loader.read(resolveFixture(fixture).readBytes())
+            val score = loader.read(GeneratedFixtures.bytes(fixture))
             assertTrue(score.tracks.isNotEmpty(), "Expected tracks in $fixture")
             for (track in score.tracks) {
                 val layout = engine.layout(score, track)
@@ -262,7 +256,7 @@ class ScoreLayoutEngineTest {
                 }
             }
 
-            if (fixture == "californication.gpx") {
+            if (fixture == GeneratedFixtures.BAND_GPX) {
                 val bassTrack = score.tracks.first { it.name == "Bass" }
                 val bassLayout = engine.layout(score, bassTrack)
                 assertTrue(bassLayout.useBassClef, "Expected bass clef for Californication Bass track")
