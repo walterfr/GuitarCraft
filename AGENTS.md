@@ -25,7 +25,7 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature/sco
 ### Essential Commands (run from repository root)
 
 ```powershell
-# Run core unit tests (parses all 5 .gp5 fixtures to exact EOF)
+# Run core unit tests (parses every generated .gp3/.gp4/.gp5 fixture to exact EOF)
 .\gradlew.bat :core:jvmTest
 
 # Run Windows Desktop app
@@ -57,7 +57,7 @@ GuitarCRAFT/
 ├── gradle/
 │   ├── libs.versions.toml               # Kotlin 2.5.0, AGP 9.5.3, Compose MP 1.13.0
 │   └── wrapper/                         # Gradle 9.9.3
-├── fixtures/                            # Checked-in .gp3, .gp4, .gp5 (v5.00/v5.10) & .gpx test files
+├── fixtures/                            # README only: all test score files are generated in code (see core/src/jvmTest/.../fixtures/)
 ├── androidApp/                          # Android Application module (AGP 9 com.android.application)
 │   ├── build.gradle.kts
 │   └── src/main/                        # MainActivity.kt, AndroidManifest.xml, assets/
@@ -116,15 +116,17 @@ GuitarCRAFT/
 │           │   ├── ScoreEditorTest.kt   # Cursor, tracks/bars/voices/effects, shift string, undo/redo
 │           │   ├── ScoreToolsTest.kt    # Bar duration check, rest fix, Bar Arranger, Scale Finder
 │           │   └── FretInputBufferTest.kt # 2-digit fret buffer & timeout tests
-│           ├── io/gp4/Gp3Gp4ReaderTest.kt # Asserts remainingBytes == 0 on 4 .gp3/.gp4 fixtures
-│           ├── io/gp5/Gp5ReaderTest.kt  # Asserts remainingBytes == 0 on 5 .gp5 fixtures
+│           ├── fixtures/                # Test-only generators: GeneratedFixtures (registry), ScoreGenerator (original music),
+│           │                            #   GpBinaryWriter (GP3/GP4/GP5), GpxContainerWriter (BCFS/BCFZ), GeneratedFixturesTest
+│           ├── io/gp4/Gp3Gp4ReaderTest.kt # Asserts remainingBytes == 0 + read == generated on every .gp3/.gp4 fixture
+│           ├── io/gp5/Gp5ReaderTest.kt  # Asserts remainingBytes == 0 + read == generated on every .gp5 fixture (v5.00/v5.10/no final lineBreak)
 │           ├── io/gp7/Gp7WriterTest.kt  # Round-trip synthetic + real GP4/GP5/GPX -> .gp ZIP
 │           ├── io/json/JsonTabReaderTest.kt # RFC 8259 JSON parser + local tab JSON tests
 │           ├── io/musicxml/MusicXmlReaderWriterTest.kt # MusicXML/.mxl import + real fixture round-trip
-│           ├── io/GpxAndGp7ReaderTest.kt # Real .gpx fixtures + GP7 ZIP/<Staves> + ScoreLoader
+│           ├── io/GpxAndGp7ReaderTest.kt # Generated .gpx (BCFZ + BCFS) + hand-written GP6 GPIF + GP7 ZIP/<Staves> + ScoreLoader
 │           ├── io/CorpusStressTest.kt   # Batch stress test (68 .gp5, 2 .gpx, 200 .gp4, 200 .gp3)
 │           ├── layout/
-│           │   ├── ScoreLayoutEngineTest.kt # Spacing, beams, tuplets, staff mapping, fixtures
+│           │   ├── ScoreLayoutEngineTest.kt # Spacing, beams, tuplets, staff mapping, generated fixtures
 │           │   ├── MultirestGrouperTest.kt  # Multirest grouping & marker/timeSig break tests
 │           │   └── PercussionMapTest.kt # GM drum mapping & legend tests
 │           ├── export/ScoreExportWriterTest.kt # ASCII, SVG & multi-page PDF 1.4 xref tests
@@ -254,21 +256,26 @@ Score
 
 ## 6. Fixtures & External Test Corpus
 
-### Checked-in Fixtures (`fixtures/`)
+### Generated Fixtures (`core/src/jvmTest/kotlin/com/guitarcraft/fixtures/`)
 
-| File | Format / GP Version | Tracks | Bars | Notes | Invariant |
-|---|---|---:|---:|---:|---|
-| `acdc_jailbreak.gp3` | GP3 3.00 | 5 | 101 | 3327 | `remainingBytes == 0` |
-| `aerosmith_dream_on.gp3` | GP3 3.00 | 2 | 91 | 1073 | `remainingBytes == 0` |
-| `gp4_44100.gp4` | GP4 4.00 | 1 | 160 | 1205 | `remainingBytes == 0` |
-| `abba_gimme.gp4` | GP4 4.00 | 4 | 55 | 1966 | `remainingBytes == 0` |
-| `In_My_Life_Harpsichord_Solo.gp5` | GP5 5.10 | 1 | 9 | 94 | `remainingBytes == 0` |
-| `Around_the_world.gp5` | GP5 5.10 | 1 | 10 | 70 | `remainingBytes == 0` |
-| `zero_agora_eu_sei.gp5` | GP5 5.00 | 14 | 133 | 5504 | `remainingBytes == 0` |
-| `lobao_me_chama.gp5` | GP5 5.00 | 10 | 99 | 3771 | `remainingBytes == 0` |
-| `barao_vermelho_bete_balanco.gp5` | GP5 5.10 | 5 | 122 | 4426 | `remainingBytes == 0` |
-| `agora_so_falta_voce.gpx` | GPX (BCFZ/BCFS) | 1 | 26 | >0 | Exact 5 BCFS files, GPIF parsed |
-| `californication.gpx` | GPX (BCFZ/BCFS) | 7 | 132 | >0 | Exact 5 BCFS files, Drums + Bass + bends/slides/ties |
+No third-party score files are checked in (`fixtures/` holds only a README). `GeneratedFixtures.all` builds every file in memory: `ScoreGenerator` makes original music (scales, arpeggios, fixed rhythm cells, seeded by position) and `GpBinaryWriter` / `GpxContainerWriter` encode it. Readers must return the generated `Score` (GPX: modulo what GPIF stores) and consume every byte.
+
+| File | Format | Tracks | Bars | Covers | Invariant |
+|---|---|---:|---:|---|---|
+| `gp3_band.gp3` | GP3 3.00 | 4 | 15 | band + drums + 7-string, tuplets 3..13, chords, bends/slides/ties, repeats/markers | `remainingBytes == 0`, read == generated |
+| `gp3_solo.gp3` | GP3 3.00 | 2 | 9 | eighth triplet feel flag, percussion | same |
+| `gp4_solo.gp4` | GP4 4.00 | 1 | 12 | lyrics, GP4 effects | same; also read without the 4-byte trailer |
+| `gp4_band.gp4` | GP4 4.06 | 5 | 15 | re-entrant uke + capo, chord diagrams, mix-table change | same |
+| `gp5_v500_solo.gp5` | GP5 5.00 | 1 | 9 | v5.00 layout (per-track pad byte, 2-byte post-track pad) | same |
+| `gp5_v500_band.gp5` | GP5 5.00 | 5 | 15 | 2 voices, triplet feels, all GP5 effects | same |
+| `gp5_v510_solo.gp5` | GP5 5.10 | 1 | 9 | v5.10 layout (RSE master effect, hideTempo) | same |
+| `gp5_v510_solo_no_final_linebreak.gp5` | GP5 5.10 | 2 | 9 | writer that omits the last lineBreak byte | same |
+| `gp5_v510_band.gp5` | GP5 5.10 | 5 | 15 | everything above | same |
+| `gpx_solo.gpx` | GPX BCFZ | 1 | 12 | LZ back-references, 5 BCFS files, tempo automation | exact 5 files, read == generated |
+| `gpx_band.gpx` | GPX BCFZ | 4 | 15 | Drums + Bass + bends/slides/ties/tuplets | same |
+| `gpx_band_uncompressed.gpx` | GPX BCFS | 3 | 12 | raw BCFS path | same |
+
+Why generated: the Craft clean-room standard asks for test media made in code; a third-party file may only be committed with a known open licence. Earlier real-song tabs were removed from the tree (they remain in git history).
 
 ### Optional External Corpus Stress Test (outside repo)
 Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCRAFT_CORPUS_DIR = "path\to\corpus"`) before running `:core:jvmTest` (`CorpusStressTest` skips cleanly when unset):
@@ -279,7 +286,7 @@ Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCR
 ## 7. Roadmap & Current State
 
 - [x] **Milestone 1:** KMP + Compose MP scaffold (`:core`, `:composeApp`), `ScoreModel`, `Gp5Reader` (v5.00/v5.10), 5 real `.gp5` tests at `remaining=0`, basic `Canvas` `TabView` on Android + Desktop.
-- [x] **Milestone 2:** `.gpx` reader (`BCFZ` decompressor -> `BCFS` virtual FS -> `score.gpif` XML parser) + `.gp` ZIP container reader (`Content/score.gpif`) + legacy `.gp3`/`.gp4` reader (`Gp3Gp4Reader`, 4 real fixtures at `remaining=0`) + unified `ScoreLoader` wired into `:composeApp`.
+- [x] **Milestone 2:** `.gpx` reader (`BCFZ` decompressor -> `BCFS` virtual FS -> `score.gpif` XML parser) + `.gp` ZIP container reader (`Content/score.gpif`) + legacy `.gp3`/`.gp4` reader (`Gp3Gp4Reader`, generated fixtures at `remaining=0`) + unified `ScoreLoader` wired into `:composeApp`.
 - [x] **Milestone 3:** Layout engine (`ScoreLayoutEngine`: proportional spacing, system wrapping, beams, tuplets, staff pitch) + SMuFL **Bravura.otf** (SIL OFL) notation & TAB rendering (`TabView` with clefs, key/time signatures, stems, beams, rests, bends, slides, ties/HOPO, vibrato, P.M., repeats, playback/editor cursors, click-to-seek/edit, auto-scroll, A–B loop highlight).
 - [x] **Milestone 4:** Playback engine (`ScoreSequencer` at 960 PPQ + repeats/ties/bends + `TrackMixState`) + `ScoreAudioPlayer` (Desktop: `javax.sound` Gervill + `.sf2` picker; Android: 44.1 kHz Karplus-Strong plucked-string & multi-drum synth) + Play/Pause/Stop/Seek/A–B Loop/Mixer/Tempo-scale UI in `App.kt` + SMF Format 1 `.mid` export (`MidiWriter`).
 - [x] **Milestone 5:** Tab editor (`ScoreEditor`, `ScoreCursor`, `CommandStack` undo/redo, `FretInputBuffer` 2-digit keyboard shortcuts, fret/duration/effect toolbar, amber cursor in `TabView`) + `.gp` writer (`GpifWriter` + `Gp7Writer`) verified by round-trip tests in `Gp7WriterTest`.
@@ -294,7 +301,7 @@ Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCR
 ## 8. Working Conventions
 
 - **Minimal & surgical:** Keep code concise; no speculative abstractions or unused dependencies.
-- **Test-first for parsers:** Every new format reader must assert exact byte/XML consumption and structural invariants against real fixtures.
+- **Test-first for parsers:** Every new format reader must assert exact byte/XML consumption and structural invariants against generated fixtures (add the new dialect to `GpBinaryWriter` / the generator).
 - **Verify before handoff:** Always run `.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug` after code edits.
 - **Parallel subagents, then audit (owner's standing rule):** Split independent backlog items across economical subagents (cheap model for mechanical work/device checks, mid-tier for code), each in its own git worktree on disjoint files, committing to its own branch without pushing (copy the gitignored `local.properties` into each worktree first). Then the lead agent audits every diff (behavior, invariants above, commit message accuracy), fixes errors, integrates into `main`, runs the full gate, and only pushes after owner approval. Delete worktrees afterwards (Windows long paths: `rd /s /q "\\?\<path>"`).
 
