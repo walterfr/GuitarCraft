@@ -316,6 +316,7 @@ class MusicXmlReader {
             capo = state.capo,
             channel = if (state.isPercussion) 10 else header.channel,
             bars = bars,
+            lyrics = parseLyrics(measureEls),
         )
         val midiChannel = MidiChannel(
             instrument = if (state.isPercussion) 0 else header.program,
@@ -327,6 +328,23 @@ class MusicXmlReader {
             tremolo = 0,
         )
         return ParsedPart(track = track, midiChannel = midiChannel, measureMetas = metas)
+    }
+
+    /** `<lyric number>` => one [LyricLine] per number, starting at the bar of its first syllable; begin/middle join with '-'. */
+    private fun parseLyrics(measureEls: List<XmlElement>): List<LyricLine> {
+        val texts = sortedMapOf<String, StringBuilder>()
+        val starts = HashMap<String, Int>()
+        for ((mbIdx, measureEl) in measureEls.withIndex()) {
+            for (lyricEl in measureEl.children("note").flatMap { it.children("lyric") }) {
+                val text = lyricEl.childText("text")?.trim().orEmpty()
+                if (text.isEmpty()) continue
+                val number = lyricEl.attr("number") ?: "1"
+                starts.getOrPut(number) { mbIdx }
+                val joined = lyricEl.childText("syllabic")?.trim() in setOf("begin", "middle")
+                texts.getOrPut(number) { StringBuilder() }.append(text).append(if (joined) "-" else " ")
+            }
+        }
+        return texts.map { (n, sb) -> LyricLine(starts.getValue(n), sb.toString().trim()) }
     }
 
     private class VoiceAccumulator {

@@ -456,6 +456,26 @@ class MusicXmlReaderWriterTest {
     }
 
     @Test
+    fun roundTripsLyricsIncludingHyphenatedWords() {
+        fun beat(fret: Int) = Beat(duration = Duration.QUARTER, notes = listOf(Note(1, fret)))
+        val rest = Beat(duration = Duration.QUARTER, isRest = true)
+        val bars = listOf(
+            Bar(0, listOf(Voice(listOf(beat(0), rest, beat(2), beat(3))))),
+            Bar(1, listOf(Voice(listOf(beat(0), beat(1), beat(2), beat(3))))),
+        )
+        val lyrics = listOf(LyricLine(0, "Hel-lo-o world"), LyricLine(1, "la la"))
+        val score = Score(
+            title = "ly",
+            masterBars = listOf(MasterBar(0), MasterBar(1)),
+            tracks = listOf(Track(0, "Gtr", false, listOf(64, 59, 55, 50, 45, 40), bars = bars, lyrics = lyrics)),
+        )
+
+        val loaded = MusicXmlReader().read(MusicXmlWriter().write(score))
+
+        assertEquals(lyrics, loaded.tracks[0].lyrics)
+    }
+
+    @Test
     fun parsesHandWrittenDirectionsGraceAndFingeringSnippet() {
         val xml = """
             <score-partwise version="4.0">
