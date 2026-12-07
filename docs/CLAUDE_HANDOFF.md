@@ -78,7 +78,7 @@ This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (
 
 ```powershell
 # Full verification gate (run after every code change)
-.\gradlew.bat :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug
+.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug
 
 # Run Windows Desktop app
 .\gradlew.bat :composeApp:run

@@ -40,7 +40,7 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature/sco
 .\gradlew.bat :androidApp:assembleDebug
 
 # Full verification gate (must pass before finishing any change)
-.\gradlew.bat :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug
+.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug
 ```
 
 ---
