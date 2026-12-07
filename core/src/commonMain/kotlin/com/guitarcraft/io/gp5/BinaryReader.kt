@@ -1,5 +1,9 @@
 package com.guitarcraft.io.gp5
 
+import com.guitarcraft.model.Duration
+import com.guitarcraft.model.GraceNote
+import com.guitarcraft.model.LeftHandFinger
+import com.guitarcraft.model.RightHandFinger
 import kotlin.math.min
 
 /**
@@ -120,4 +124,25 @@ class BinaryReader(private val data: ByteArray) {
             return sb.toString()
         }
     }
+}
+
+/** Reads the GP4/GP5 note fingering byte pair (-1 = none, 0..4 = thumb/p .. pinky/c). */
+internal fun BinaryReader.readFingering(): Pair<LeftHandFinger?, RightHandFinger?> {
+    val left = readByte().toInt()
+    val right = readByte().toInt()
+    return LeftHandFinger.entries.getOrNull(left) to RightHandFinger.entries.getOrNull(right)
+}
+
+/** Reads a grace note: fret, dynamic, transition, duration (+ flags byte in GP5). */
+internal fun BinaryReader.readGraceNote(hasFlags: Boolean): GraceNote {
+    val fret = readByte().toInt()
+    readByte() // dynamic
+    val transition = readByte().toInt()
+    val duration = when (readByte().toInt()) {
+        1 -> Duration.SIXTY_FOURTH
+        2 -> Duration.THIRTY_SECOND
+        else -> Duration.SIXTEENTH
+    }
+    val onBeat = hasFlags && (readUByte() and 0x02) != 0
+    return GraceNote(fret, duration, onBeat, isSlide = transition == 1, isHopo = transition == 3)
 }

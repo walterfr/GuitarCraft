@@ -1,6 +1,8 @@
 package com.guitarcraft.io.gp4
 
 import com.guitarcraft.io.gp5.BinaryReader
+import com.guitarcraft.io.gp5.readFingering
+import com.guitarcraft.io.gp5.readGraceNote
 import com.guitarcraft.model.*
 
 data class Gp3Gp4ReadResult(
@@ -445,18 +447,17 @@ class Gp3Gp4Reader {
 
         val fret = if ((flags and 0x20) != 0) r.readByte().toInt() else 0
 
-        if ((flags and 0x80) != 0) {
-            r.skip(2) // left/right hand fingering
-        }
+        var fingers: Pair<LeftHandFinger?, RightHandFinger?> = null to null
+        if ((flags and 0x80) != 0) fingers = r.readFingering()
 
-        val effects = if ((flags and 0x08) != 0) {
+        val effects = (if ((flags and 0x08) != 0) {
             readNoteEffects(r, flags, isV4)
         } else {
             NoteEffects(
                 accent = (flags and 0x40) != 0,
                 heavyAccent = (flags and 0x02) != 0,
             )
-        }
+        }).copy(leftFinger = fingers.first, rightFinger = fingers.second)
 
         return Note(
             string = stringNumber,
@@ -473,10 +474,7 @@ class Gp3Gp4Reader {
         if (!isV4) {
             val ef1 = r.readUByte()
             val bendPoints = if ((ef1 and 0x01) != 0) readBendPoints(r) else emptyList()
-            if ((ef1 and 0x10) != 0) {
-                // Grace note in GP3: fret, dynamic, transition, duration (4 bytes)
-                r.skip(4)
-            }
+            val graceNote = if ((ef1 and 0x10) != 0) r.readGraceNote(hasFlags = false) else null
             val slideTypes = if ((ef1 and 0x04) != 0) setOf(SlideType.SHIFT) else emptySet()
             return NoteEffects(
                 bendPoints = bendPoints,
@@ -485,6 +483,7 @@ class Gp3Gp4Reader {
                 hammerOnPullOff = (ef1 and 0x02) != 0,
                 accent = (noteFlags and 0x40) != 0,
                 heavyAccent = (noteFlags and 0x02) != 0,
+                graceNote = graceNote,
             )
         }
 
@@ -493,10 +492,7 @@ class Gp3Gp4Reader {
 
         val bendPoints = if ((ef1 and 0x01) != 0) readBendPoints(r) else emptyList()
 
-        if ((ef1 and 0x10) != 0) {
-            // Grace note in GP4: fret, dynamic, transition, duration (4 bytes)
-            r.skip(4)
-        }
+        val graceNote = if ((ef1 and 0x10) != 0) r.readGraceNote(hasFlags = false) else null
 
         val tremoloPicking = if ((ef2 and 0x04) != 0) {
             when (r.readUByte()) {
@@ -558,6 +554,7 @@ class Gp3Gp4Reader {
             heavyAccent = (noteFlags and 0x02) != 0,
             trillFret = trillFret,
             tremoloPicking = tremoloPicking,
+            graceNote = graceNote,
         )
     }
 

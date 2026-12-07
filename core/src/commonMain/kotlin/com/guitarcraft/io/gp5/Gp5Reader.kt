@@ -443,9 +443,8 @@ class Gp5Reader {
 
         val fret = if ((flags and 0x20) != 0) r.readByte().toInt() else 0
 
-        if ((flags and 0x80) != 0) {
-            r.skip(2) // left/right hand fingering
-        }
+        var fingers: Pair<LeftHandFinger?, RightHandFinger?> = null to null
+        if ((flags and 0x80) != 0) fingers = r.readFingering()
         if ((flags and 0x01) != 0) {
             r.readDouble() // durationPercent (8 bytes)
         }
@@ -461,6 +460,7 @@ class Gp5Reader {
                 heavyAccent = (flags and 0x02) != 0,
             )
         }
+        effects = effects.copy(leftFinger = fingers.first, rightFinger = fingers.second)
 
         return Note(
             string = stringNumber,
@@ -479,10 +479,7 @@ class Gp5Reader {
 
         val bendPoints = if ((ef1 and 0x01) != 0) readBendPoints(r) else emptyList()
 
-        if ((ef1 and 0x10) != 0) {
-            // Grace note: fret, dynamic, transition, duration, flags
-            r.skip(5)
-        }
+        val graceNote = if ((ef1 and 0x10) != 0) r.readGraceNote(hasFlags = true) else null
 
         val tremoloPicking = if ((ef2 and 0x04) != 0) {
             when (r.readUByte()) {
@@ -549,6 +546,7 @@ class Gp5Reader {
             heavyAccent = (noteFlags and 0x02) != 0,
             trillFret = trillFret,
             tremoloPicking = tremoloPicking,
+            graceNote = graceNote,
         )
     }
 
