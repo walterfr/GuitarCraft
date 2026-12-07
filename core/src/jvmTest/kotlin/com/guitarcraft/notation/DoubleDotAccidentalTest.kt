@@ -116,4 +116,32 @@ class DoubleDotAccidentalTest {
         assertTrue(beat.isDoubleDotted)
         assertEquals(ForcedAccidental.SHARP, beat.notes[0].forcedAccidental)
     }
+
+    private fun fNote(alter: Int, accidental: String?, attrs: String = ""): String =
+        "<note><pitch><step>F</step>" + (if (alter != 0) "<alter>$alter</alter>" else "") +
+            "<octave>4</octave></pitch><duration>1</duration><type>quarter</type>" +
+            (accidental?.let { "<accidental$attrs>$it</accidental>" } ?: "") + "</note>"
+
+    @Test
+    fun musicXmlImportForcesOnlyAccidentalsNotImpliedByKeyOrMeasure() {
+        val xml = """<?xml version="1.0"?><score-partwise version="4.0">
+            <part-list><score-part id="P1"><part-name>Gt</part-name></score-part></part-list>
+            <part id="P1">
+            <measure number="1"><attributes><divisions>1</divisions><key><fifths>1</fifths></key>
+              <time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+              ${fNote(1, "sharp")}${fNote(0, "natural")}${fNote(1, "sharp")}${fNote(1, "sharp", " cautionary=\"yes\"")}
+            </measure>
+            <measure number="2">${fNote(1, "sharp")}${fNote(1, null)}${fNote(1, "sharp", " parentheses=\"yes\"")}${fNote(1, null)}</measure>
+            </part></score-partwise>""".trimIndent()
+        val bars = MusicXmlReader().read(xml.encodeToByteArray()).tracks[0].bars
+        fun acc(bar: Int) = bars[bar].voices[0].beats.map { it.notes[0].forcedAccidental }
+        assertEquals(
+            listOf(ForcedAccidental.NONE, ForcedAccidental.NATURAL, ForcedAccidental.SHARP, ForcedAccidental.SHARP),
+            acc(0),
+        )
+        assertEquals(
+            listOf(ForcedAccidental.NONE, ForcedAccidental.NONE, ForcedAccidental.SHARP, ForcedAccidental.NONE),
+            acc(1),
+        )
+    }
 }

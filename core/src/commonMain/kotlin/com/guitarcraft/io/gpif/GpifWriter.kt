@@ -470,6 +470,7 @@ class GpifWriter {
         }
         sb.append("      </Properties>\n")
 
+        // UNVERIFIED: <Note><Accidental> is GuitarCRAFT's own element; checked-in .gpx GPIF has no accidental spelling.
         when (note.forcedAccidental) {
             ForcedAccidental.SHARP -> sb.append("      <Accidental>Sharp</Accidental>\n")
             ForcedAccidental.FLAT -> sb.append("      <Accidental>Flat</Accidental>\n")

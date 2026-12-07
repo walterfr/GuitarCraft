@@ -107,6 +107,8 @@ class MusicXmlReader {
         var currentDynamic: Int = 95,
         var activeEndingMask: Int = 0,
         var lastUsedString: Int? = null,
+        /** Alter set earlier in the current measure, keyed by step+octave. */
+        val measureAlters: MutableMap<String, Int> = HashMap(),
     )
 
     private fun parseScorePartwise(root: XmlElement): Score {
@@ -337,6 +339,7 @@ class MusicXmlReader {
         measureEl: XmlElement,
         state: PartState,
     ): Pair<Bar, MeasureMeta> {
+        state.measureAlters.clear()
         var isRepeatStart = false
         var repeatCount = 0
         var isDoubleBar = false
@@ -780,6 +783,7 @@ class MusicXmlReader {
             else -> null
         }
 
+        val forcedAccidental = resolveForcedAccidental(noteEl, pitchEl, state)
         val (stringNumber, fret) = resolveStringAndFret(
             explicitString = explicitString,
             explicitFret = explicitFret,
@@ -849,15 +853,44 @@ class MusicXmlReader {
             isGhost = isGhost,
             dynamic = beatDynamic,
             effects = effects,
-            forcedAccidental = when (noteEl.childText("accidental")?.trim()) {
-                "sharp" -> ForcedAccidental.SHARP
-                "flat" -> ForcedAccidental.FLAT
-                "natural" -> ForcedAccidental.NATURAL
-                else -> ForcedAccidental.NONE
-            },
+            forcedAccidental = forcedAccidental,
+
         )
     }
 
+    /**
+     * A written accidental is "forced" only if it differs from what the key signature plus earlier
+     * accidentals of the same step+octave in this measure imply, or is marked cautionary/editorial/parenthesized.
+     * Always records the note's alter for the rest of the measure.
+     */
+    private fun resolveForcedAccidental(noteEl: XmlElement, pitchEl: XmlElement?, state: PartState): ForcedAccidental {
+        val step = pitchEl?.childText("step")?.trim() ?: return ForcedAccidental.NONE
+        val octave = pitchEl.childText("octave")?.trim() ?: return ForcedAccidental.NONE
+        val alter = pitchEl.childText("alter")?.trim()?.toDoubleOrNull()?.roundToInt() ?: 0
+        val key = step + octave
+        val implied = state.measureAlters[key] ?: keyAlter(step, state.keySignature)
+        state.measureAlters[key] = alter
+        val accEl = noteEl.child("accidental") ?: return ForcedAccidental.NONE
+        val (forced, written) = when (accEl.text.trim()) {
+            "sharp" -> ForcedAccidental.SHARP to 1
+            "flat" -> ForcedAccidental.FLAT to -1
+            "natural" -> ForcedAccidental.NATURAL to 0
+            else -> return ForcedAccidental.NONE
+        }
+        val deliberate = listOf("cautionary", "editorial", "parentheses").any { accEl.attr(it).equals("yes", ignoreCase = true) }
+        return if (deliberate || written != implied) forced else ForcedAccidental.NONE
+    }
+
+    private fun keyAlter(step: String, fifths: Int): Int {
+        val sharps = "FCGDAEB"
+        val i = sharps.indexOf(step)
+        return when {
+            i < 0 -> 0
+            fifths > 0 -> if (i < fifths) 1 else 0
+            fifths < 0 -> if (6 - i < -fifths) -1 else 0
+            else -> 0
+        }
+    }
     private fun resolveStringAndFret(
         explicitString: Int?,
         explicitFret: Int?,
