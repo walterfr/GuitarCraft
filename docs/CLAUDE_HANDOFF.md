@@ -1,21 +1,21 @@
-# GuitarCRAFT — Claude Code Handoff & Context (`v2.1.0`)
+# GuitarCRAFT — Claude Code Handoff & Context (`v2.2.0`)
 
-This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (tag `v2.1.0`) so a fresh **Claude Code** session can resume immediately without re-discovering project history, invariants, build rules, or remaining backlog items.
+This document captures the verified state of `GuitarCRAFT` at commit `a69f64f` (tag `v2.2.0`) so a fresh **Claude Code** session can resume immediately without re-discovering project history, invariants, build rules, or remaining backlog items.
 
 ---
 
 ## 1. Current Project Snapshot
 
-- **Repository:** `https://github.com/walterfr/GuitarCraft` (`main` branch, clean after `v2.1.0` + this docs update)
-- **Latest Release:** `v2.1.0` — `https://github.com/walterfr/GuitarCraft/releases/tag/v2.1.0`
-  - CI run `47739968524` (`CI`) and Release run `47739973090` (`Release v2.1.0`) both passed.
+- **Repository:** `https://github.com/walterfr/GuitarCraft` (`main` branch, clean after `v2.2.0` + this docs update)
+- **Latest Release:** `v2.2.0` — `https://github.com/walterfr/GuitarCraft/releases/tag/v2.2.0`
+  - CI run `47938154563` (`CI`, on `109b8fb`) and Release run `47938760801` (`Release v2.2.0`) both passed. Android `versionCode = 3`.
   - Published assets:
-    - `GuitarCRAFT-v2.1.0-android-debug.apk`
-    - `GuitarCRAFT-v2.1.0-desktop.jar`
-    - `GuitarCRAFT-v2.1.0-windows-x64.msi`
-    - `GuitarCRAFT-v2.1.0-windows-x64-portable.zip`
-- **Verified Test Baseline (`.\gradlew.bat :core:jvmTest`):**
-  - **`:core:jvmTest` + `:composeApp:desktopTest`: 166 tests**, `0` failures (2026-12-07, after items 9–16).
+    - `GuitarCRAFT-v2.2.0-android-debug.apk`
+    - `GuitarCRAFT-v2.2.0-desktop.jar`
+    - `GuitarCRAFT-v2.2.0-windows-x64.msi`
+    - `GuitarCRAFT-v2.2.0-windows-x64-portable.zip`
+- **Verified Test Baseline (full gate):**
+  - **`:core:jvmTest` + `:composeApp:desktopTest` + `:cli:test`: 189 tests**, `0` failures (2026-12-07, `v2.2.0`).
   - `CorpusStressTest` safely no-ops when `GUITARCRAFT_CORPUS_DIR` is unset.
 - **Release Evolution Summary:**
   - `v1.0.0`: KMP + Compose MP core, GP3/GP4/GP5/GPX/GP7/MusicXML/JSON import, `.gp`/`.musicxml`/`.mid` export, Bravura SMuFL rendering, 960 PPQ sequencer, Gervill `.sf2` (Desktop) & Karplus-Strong `AudioTrack` (Android), YIN tuner, metronome, MSI/EXE/APK.
@@ -23,6 +23,7 @@ This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (
   - `v1.2.0`: `StudioIcons` + SMuFL palette glyph buttons, `CommandPaletteDialog` (`Ctrl+E`), `ScoreTools` + `BarCheckDialog` (`F4`) + `ScaleFinderDialog`, 6 slide types, string shift (`Alt+Up/Down`), track reordering, `PianoKeyboardPanel`, `DrumKitPanel`.
   - `v2.0.0`: Wave 3 GP8 Pro Parity (`BarDirection` jumps/directions, `BeatAutomation` + `MidiEvent.TempoChange`, `MultirestGrouper`, `WhammyBarEditorDialog`, `BeatAutomationDialog`, `BackingWaveformBar`, `BeatSelection` range edits, Focus Track, Horizontal Layout, `DesktopScorePrinter` `Ctrl+P`, `F11` fullscreen) + coordinated migration to **Gradle 9.9.3 / AGP 9.5.3 / Kotlin 2.5.0 / Compose Multiplatform 1.13.0** and separate `:androidApp` module.
   - `v2.1.0`: Wave 4A complete GPIF `.gp` round-trip (`Directions`, `BeatAutomation`, `Whammy`, `tapping`, `vibrato`, `tremoloPicking`, `GraceNote`, `LeftFingering`, `RightFingering`) + Wave 4B (`ScoreAsciiWriter` `.txt`, `ScorePngExporter` `.png` Desktop/Android, `GraceNoteDialog` `Ctrl+G`, `SectionNavigatorDialog` + `Alt+Left/Right` jumps, custom tuplets `3:2..9:8`, `ScoreSequencer` grace playback) + optional Android release signing pipeline (`.apk` / `.aab`).
+  - `v2.2.0`: piano grand staff (screen/SVG/PDF/PNG/print, `.gp` two-staff import), lyrics (GP4/GP5/GPIF/`.gp`/MusicXML, `Ctrl+L`), free time / anacrusis / custom barlines, double dots + forced accidentals, manual bar widths, free tuning editor, fret position optimizer, per-track amp/pedalboard fx, English + pt-BR UI with View > Language, `guitarcraft-cli mcp`, harpy eagle icon, responsive phone/tablet layout, generated test fixtures + own Greensleeves sample.
 
 ---
 
