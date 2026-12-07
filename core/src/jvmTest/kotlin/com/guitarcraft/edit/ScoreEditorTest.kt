@@ -588,6 +588,48 @@ class ScoreEditorTest {
     }
 
     @Test
+    fun barCopyPasteCarriesAllVoicesInOneUndoStep() {
+        val original = ScoreEditor.createBlankScore(barCount = 2)
+        val editor = ScoreEditor(original)
+        editor.setFret(5)
+        editor.selectVoice(1)
+        editor.setFret(12)
+        val bar = editor.copyCurrentBar()!!
+        assertEquals(2, bar.voices.size)
+
+        editor.setCursor(1, 0, 1)
+        val before = editor.score
+        editor.pasteBar(bar, targetBarIndex = 1)
+        val pasted = editor.score.tracks[0].bars[1]
+        assertEquals(5, pasted.voices[0].beats[0].notes[0].fret)
+        assertEquals(12, pasted.voices[1].beats[0].notes[0].fret)
+
+        assertTrue(editor.undo())
+        assertEquals(before, editor.score)
+    }
+
+    @Test
+    fun rangeCopyFromVoice1PastesIntoVoice2AndUndoRestores() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 1))
+        editor.setFret(7)
+        val copied = editor.copySelection()
+        assertEquals(1, copied.size)
+
+        assertEquals(1, editor.score.tracks[0].bars[0].voices.size)
+        editor.selectVoice(1) // creates V2
+        assertEquals(2, editor.score.tracks[0].bars[0].voices.size)
+        val v1Before = editor.score.tracks[0].bars[0].voices[0]
+        val before = editor.score
+        editor.pasteSelection(copied)
+        val voices = editor.score.tracks[0].bars[0].voices
+        assertEquals(7, voices[1].beats[0].notes[0].fret)
+        assertEquals(v1Before, voices[0])
+
+        assertTrue(editor.undo())
+        assertEquals(before, editor.score)
+    }
+
+    @Test
     fun beatMetadataAndNoteExpressionPresetsWithUndoRedo() {
         val original = ScoreEditor.createBlankScore(barCount = 1)
         val editor = ScoreEditor(original)
