@@ -1353,6 +1353,13 @@ fun GuitarCraftApp(
                                                     editor.transposeScore(st)
                                                     syncFromEditor(true)
                                                 },
+                                                onBarNotation = { freeTime, anacrusis, barline ->
+                                                    if (isPlaying) stopPlayback()
+                                                    freeTime?.let { editor.updateMasterBar(isFreeTime = it) }
+                                                    anacrusis?.let { editor.updateMasterBar(barIndex = 0, isAnacrusis = it) }
+                                                    barline?.let { editor.setBarline(it) }
+                                                    syncFromEditor(true)
+                                                },
                                                 onClose = { showInspector = false },
                                                 modifier = Modifier.width(270.dp).fillMaxHeight(),
                                             )
@@ -1518,6 +1525,13 @@ fun GuitarCraftApp(
                                                 onTransposeScore = { st ->
                                                     if (isPlaying) stopPlayback()
                                                     editor.transposeScore(st)
+                                                    syncFromEditor(true)
+                                                },
+                                                onBarNotation = { freeTime, anacrusis, barline ->
+                                                    if (isPlaying) stopPlayback()
+                                                    freeTime?.let { editor.updateMasterBar(isFreeTime = it) }
+                                                    anacrusis?.let { editor.updateMasterBar(barIndex = 0, isAnacrusis = it) }
+                                                    barline?.let { editor.setBarline(it) }
                                                     syncFromEditor(true)
                                                 },
                                                 onClose = { showInspector = false },
