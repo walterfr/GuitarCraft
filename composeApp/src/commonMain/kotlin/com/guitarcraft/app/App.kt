@@ -1709,11 +1709,7 @@ fun GuitarCraftApp(
                                         onClose = { showPalette = false },
                                         onOpenGraceDialog = { showGraceDialog = true },
                                         // Bounded bottom panel (own vertical scroll): score stays visible and tappable.
-                                        // Landscape (short screens) gets a lower cap so the score strip is not squeezed.
-                                        modifier = Modifier.fillMaxWidth().heightIn(
-                                            max = this@BoxWithConstraints.maxHeight *
-                                                if (this@BoxWithConstraints.maxWidth > this@BoxWithConstraints.maxHeight) 0.35f else 0.45f,
-                                        ),
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * 0.45f),
                                     )
                                     }
                                 }
