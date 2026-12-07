@@ -15,7 +15,7 @@ This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (
     - `GuitarCRAFT-v2.1.0-windows-x64.msi`
     - `GuitarCRAFT-v2.1.0-windows-x64-portable.zip`
 - **Verified Test Baseline (`.\gradlew.bat :core:jvmTest`):**
-  - **`:core:jvmTest` 26 suites / 152 tests + `:composeApp:desktopTest` 7 Compose UI tests**, `0` failures (2026-12-07, after items 9–16 except 14).
+  - **`:core:jvmTest` + `:composeApp:desktopTest`: 166 tests**, `0` failures (2026-12-07, after items 9–16).
   - `CorpusStressTest` safely no-ops when `GUITARCRAFT_CORPUS_DIR` is unset.
 - **Release Evolution Summary:**
   - `v1.0.0`: KMP + Compose MP core, GP3/GP4/GP5/GPX/GP7/MusicXML/JSON import, `.gp`/`.musicxml`/`.mid` export, Bravura SMuFL rendering, 960 PPQ sequencer, Gervill `.sf2` (Desktop) & Karplus-Strong `AudioTrack` (Android), YIN tuner, metronome, MSI/EXE/APK.
@@ -123,7 +123,7 @@ Get-ChildItem "core\build\test-results\jvmTest\TEST-*.xml" | ForEach-Object { [x
    11. ~~Compose 1.13 `Slider`/`BasicTextField` migration~~ **done**: `ui/ValueSlider.kt` wraps `SliderState` (value re-synced each composition) for all 5 sliders; palette beat-text field on `TextFieldState`. Seek slider checked on AVD; mixer/BPM/automation sliders and the text field only compile-checked.
    12. ~~Compose UI tests~~ **done**: desktop `runComposeUiTest` (`org.jetbrains.compose.ui:ui-test`) in `composeApp/src/desktopTest`, run by `:composeApp:desktopTest` (now part of the gate). No Android instrumented tests.
    13. ~~Manual bar widths~~ **done**: `MasterBar.widthScale` (0.5–3), "Larguras" chip drag handles at barlines (mouse + touch, one undo step) + Inspector "Largura do compasso" −/+/Padrão; persisted in `.gp` as GuitarCRAFT-specific `<GcBarWidth>`. Drag verified on AVD tablet (`TabViewBarWidthDragTest` guards the mode-switched-on case). Unverified: whether other apps tolerate `<GcBarWidth>`.
-   14. Piano Grand Staff (multi-staff layout across all renderers).
+   14. ~~Piano grand staff~~ **done**: `Track.grandStaff` (Inspector Faixa chip "Pauta dupla (piano)" + command palette, one undo step), split at middle C (`isBassStaffPitch`), brace + treble/bass clefs/keys/time sigs on screen, SVG and PDF; `.gp` `<GcGrandStaff/>`. Checked on AVD phone. Not done: PNG export and desktop print still draw one staff; multirest shows the rest on the treble staff only; GP7/8 two-staff piano import keeps only the first `<Staff>` (flag not auto-set); no MusicXML multi-staff; no cross-staff beams.
    15. ~~Fret position optimizer~~ **done**: `edit/FretOptimizer.kt` (Viterbi: chord span + high-fret penalty + hand movement), `ScoreEditor.optimizeFingering(selectionOnly)` one undo step, menu Faixa + command palette. Ties, hammer-on/pull-off and shift/legato slides stay on one string; notes with grace/trill/harmonic stay put. Pitch preserved on every fixture (`FretOptimizerTest`).
    16. ~~Per-track amp/pedalboard~~ **done**: `Track.fx` (3-band EQ, overdrive, reverb) in `TrackFxProcessor` (WAV export + Android live chain, folded to mono); desktop live playback applies reverb only (CC91), the Inspector says so. `.gp` `<GcTrackFx>`. Not listened to; Android reverb CPU cost unmeasured.
    - Owner-only (not code): Android signing keystore + 4 GitHub secrets; manual device checks (pinch zoom, audio quality, SAF save, mic tuner, tablet landscape).

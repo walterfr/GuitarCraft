@@ -1,0 +1,64 @@
+# RFC-NNNN: Add GuitarCRAFT to the Craft apps (draft)
+
+> Draft kept in the GuitarCRAFT repository for the owner to review. Nothing here has been sent to storytold.
+> When it is opened as a pull request in `storytold/craft-contrib`, it becomes `rfcs/NNNN-add-guitarcraft.md`, where NNNN is that pull request's number (RFC-0000 §1.1). Adding an app has a 7-day comment period (RFC-0000 §3.1).
+
+## 1. Summary
+
+1. GuitarCRAFT is an open-source (MIT) guitar tablature and score editor and player for Android and Windows desktop: <https://github.com/walterfr/GuitarCraft>.
+2. This RFC proposes that GuitarCRAFT join the Craft apps as an **exception to the Rust-only rule** (app-agents.md §11), with a written list of which family standards it follows now, which it cannot follow, and what would close each gap.
+
+## 2. What the app does
+
+1. Opens `.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`, MusicXML (`.musicxml`, `.xml`, `.mxl`) and its own `.json` tabs. Saves `.gp` and MusicXML, and exports MIDI, PDF, SVG, PNG, ASCII text tab and WAV.
+2. Edits tabs from the keyboard and the mouse or touch: notes, durations, effects, bends, lyrics, tunings, bar widths, an automatic fingering optimizer, and undo and redo.
+3. Plays scores with a 960-PPQ sequencer: an SF2 SoundFont on desktop, a built-in plucked-string synthesizer on Android, and per-track EQ, overdrive and reverb.
+4. Includes a tuner, a metronome, a fretboard, a piano keyboard and a drum pad.
+
+## 3. Why the family
+
+1. There is no music-notation app in the family. GuitarCRAFT would be the first one for musicians.
+2. It already follows the family's clean-room approach. Formats are implemented from public specifications, never from another implementation's source and never from the commercial app's binary. Notation uses the SMuFL Bravura font (SIL OFL).
+3. Its `AGENTS.md` §9 already adopts the parts of the standards that fit a Kotlin project: instructions as data, one change per pull request, honesty in the UI, naming (RFC-0029), accessibility goals, licences and tests.
+
+## 4. Standards: where GuitarCRAFT stands
+
+| Standard | Status | Note |
+| --- | --- | --- |
+| app-agents.md §11, Rust only | **Not met** | Kotlin Multiplatform + Compose Multiplatform. A Rust port is not planned (§5). |
+| egui / AccessKit UI, `egui_kittest` tests | **Not met** | The UI is Compose: semantics instead of AccessKit, and Compose UI tests (`runComposeUiTest`) instead of kittest. |
+| §9–10, shared code in `craft-libs` | **Not met** | Parsers are pure Kotlin in `:core`. Nothing is shared with Rust apps. |
+| §16, translations through `craft-i18n` | **Not met** | The UI text is pt-BR, hard-coded. A resource-based translation step would be needed first. |
+| §18, `<app>-cli mcp` automation roots | **Not met** | There is no automation entry point. |
+| naming.md / RFC-0029 | Met for current labels | Our own labels (for example "Larguras" for bar widths). File-format names stay as compatibility names. A rule 4 trademark check has not been run on each label. |
+| clean-room.md, code | Met | Specifications only. The commercial binary is never inspected. |
+| clean-room.md, fixtures | **Gap** | `fixtures/` contains real `.gp*` song tabs whose licence and source are not recorded. Under clean-room.md they would have to be replaced with generated or openly licensed files, or listed in a fetched manifest. |
+| licences.md | Met for dependencies | Apache-2.0 / MIT / SIL OFL only. Each one must be checked against the family list. |
+| accessibility.md (goals) | Partly met | Keyboard paths, labels and contrast are followed. There is no screen-reader audit on Android TalkBack or Windows Narrator yet. |
+| testing.md, pull-requests.md | Met in spirit | Tests guard behaviour, and the full gate runs before every push. |
+
+## 5. The exception asked for
+
+1. **Language and UI toolkit.** GuitarCRAFT stays Kotlin + Compose Multiplatform, because Android is a first-class target and a rewrite would stop feature work for a long time. Standards that name egui, AccessKit or kittest are met with their Compose equivalents and the same intent (§4).
+2. **Shared libraries.** GuitarCRAFT depends on no Craft crate, and no Craft app depends on it. If a Rust app later needs Guitar Pro or MusicXML parsing, the Kotlin readers can serve as a clean-room reference written by the same project. Because they are our own code, this does not break clean-room.md §5.
+3. **Everything else applies as written**: naming, clean room, licences, honesty, the pull-request rules and the decision process.
+
+## 6. What changes if accepted
+
+1. Fixture clean-up (§4): replace unlicensed song files with generated fixtures, keeping the exact-EOF parser tests. This is done before the move.
+2. Add `ATTRIBUTION.md` rows for every asset (Bravura, icons) and fixture.
+3. Repository location (owner's decision): either move it to `storytold/guitarcraft`, or keep it at `walterfr/GuitarCraft` and list it as a family member. A maintainer for the app is named in `craft-app-team`.
+4. Translations: move UI text to resources with English keys, then follow craft-i18n. This is tracked as its own issue and is not a blocker.
+5. Automation entry point (§18): out of scope until someone needs it. It is listed as not met.
+
+## 7. Alternatives
+
+1. **Do not add it.** GuitarCRAFT stays independent and keeps following the standards it already adopted. Nothing changes for the family.
+2. **"Related project" listing only.** It is linked from craft-contrib without being a member: no exception to §11, and no maintainer obligations.
+3. **Rust rewrite.** This meets §11 fully, but it is the costliest option and puts the Android app at risk.
+
+## 8. Open questions for maintainers
+
+1. Is a non-Rust member acceptable at all, or would §7.2 (related project) fit the family better?
+2. Should the app move under the storytold organization?
+3. Which Compose-based checks count as equal to the egui/AccessKit accessibility requirements?
