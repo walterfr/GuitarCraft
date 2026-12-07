@@ -654,11 +654,11 @@ private fun TrackInspectorTab(
                 value = customName,
                 onValueChange = { customName = it },
                 singleLine = true,
-                placeholder = { Text("Nome", fontSize = 11.sp) },
+                placeholder = { Text("Nome da afinação", fontSize = 11.sp) },
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = Color(0xFFE5E7EB)),
                 modifier = Modifier.weight(1f),
             )
-            ChipBtn("Salvar como personalizada", false, enabled = customName.isNotBlank()) {
+            ChipBtn("Salvar", false, enabled = customName.isNotBlank()) {
                 saveCustom((customTunings.filter { it.name != customName.trim() } + CustomTuning(customName.trim(), track.strings)))
                 customName = ""
             }
