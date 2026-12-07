@@ -1,6 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="112" fill="#E8A23A"/>
-  <!-- PLACEHOLDER figure: replace with final artwork -->
-  <circle cx="256" cy="256" r="170" fill="#efe9dc" stroke="#0b0b0c" stroke-width="10"/>
-  <path d="M256 120v272M200 180l112 0M200 256h112M200 332h112" stroke="#0b0b0c" stroke-width="10" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- GuitarCRAFT app icon: an engraved Brazilian harpy eagle whose head is a guitar pick. Original artwork. -->
+  <defs>
+    <path id="head" d="M256 422 C 228 422, 116 314, 110 226 C 104 148, 178 116, 256 116 C 334 116, 408 148, 402 226 C 396 314, 284 422, 256 422 Z"/>
+    <clipPath id="headClip"><use href="#head"/></clipPath>
+    <path id="crest" d="M214 180 C 168 122, 108 62, 36 -30 C 118 2, 190 82, 238 164 Z M228 170 C 198 102, 158 32, 106 -60 C 178 -8, 230 72, 248 158 Z M244 162 C 234 90, 214 20, 194 -70 C 250 -10, 264 80, 262 154 Z"/>
+    <path id="rachis" d="M222 172 C 170 104, 116 44, 56 -20 M238 162 C 208 92, 170 22, 136 -40 M254 156 C 246 90, 232 20, 218 -40"/>
+    <path id="shoulders" d="M-900 1000 L -900 900 L -140 470 C -20 400, 120 372, 256 372 C 392 372, 532 400, 652 470 L 1412 900 L 1412 1000 Z"/>
+    <path id="belly" d="M118 700 L 124 540 C 140 490, 196 462, 256 460 C 316 462, 372 490, 388 540 L 394 700 Z"/>
+    <clipPath id="bellyClip"><use href="#belly"/></clipPath>
+    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="#E8A23A"/>
+    <use href="#crest" fill="#0b0b0c" stroke="#0b0b0c" stroke-width="4" stroke-linejoin="round"/>
+    <use href="#crest" transform="matrix(-1 0 0 1 512 0)" fill="#0b0b0c" stroke="#0b0b0c" stroke-width="4" stroke-linejoin="round"/>
+    <g fill="none" stroke="#efe9dc" stroke-width="4" stroke-linecap="round">
+      <use href="#rachis"/>
+      <use href="#rachis" transform="matrix(-1 0 0 1 512 0)"/>
+    </g>    <use href="#shoulders" fill="#0b0b0c"/>
+    <use href="#belly" fill="#efe9dc" stroke="#0b0b0c" stroke-width="10"/>
+    <use href="#head" fill="#efe9dc"/>
+    <g clip-path="url(#headClip)" fill="none" stroke="#0b0b0c" stroke-width="4" stroke-linecap="round">
+      <g id="scales"><path d="M116 190 q 13 12 26 0 M114 222 q 13 12 26 0 M118 254 q 13 12 26 0 M128 286 q 13 12 26 0 M146 318 q 13 12 26 0 M140 206 q 13 12 26 0 M140 270 q 13 12 26 0 M154 300 q 13 12 26 0 M172 334 q 13 12 26 0"/></g>
+      <use href="#scales" transform="matrix(-1 0 0 1 512 0)"/>
+      <path d="M206 140 C 230 150, 282 150, 306 140 M190 160 C 222 172, 290 172, 322 160"/>
+      <path d="M242 362 L 250 398 M270 362 L 262 398"/>
+    </g>
+    <g fill="none" stroke="#efe9dc" stroke-width="4" stroke-linecap="round">
+      <path d="M40 470 C 70 450, 100 446, 130 452 M120 430 C 150 414, 180 410, 206 414 M472 470 C 442 450, 412 446, 382 452 M392 430 C 362 414, 332 410, 306 414"/>
+    </g>
+    <g clip-path="url(#bellyClip)" fill="none" stroke="#0b0b0c" stroke-width="4">
+      <path d="M150 520 C 200 506, 312 506, 362 520 M140 552 C 200 538, 312 538, 372 552 M136 584 C 200 570, 312 570, 376 584"/>
+    </g>
+    <path d="M256 268 L 256 326" stroke="#efe9dc" stroke-width="4" stroke-linecap="round"/>    <use href="#head" fill="none" stroke="#0b0b0c" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M146 192 L 238 212 L 232 230 L 152 212 Z M366 192 L 274 212 L 280 230 L 360 212 Z" fill="#0b0b0c" stroke="#0b0b0c" stroke-width="4" stroke-linejoin="round"/>
+    <circle cx="200" cy="240" r="26" fill="#efe9dc" stroke="#0b0b0c" stroke-width="8"/>
+    <circle cx="312" cy="240" r="26" fill="#efe9dc" stroke="#0b0b0c" stroke-width="8"/>
+    <circle cx="202" cy="242" r="19" fill="#0b0b0c"/>
+    <circle cx="310" cy="242" r="19" fill="#0b0b0c"/>
+    <circle cx="197" cy="237" r="5" fill="#efe9dc"/>
+    <circle cx="303" cy="237" r="5" fill="#efe9dc"/>
+    <path d="M222 260 C 222 300, 240 330, 256 358 C 272 330, 290 300, 290 260 C 270 250, 242 250, 222 260 Z" fill="#0b0b0c" stroke="#0b0b0c" stroke-width="4" stroke-linejoin="round"/>  </g>
 </svg>

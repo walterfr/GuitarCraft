@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
@@ -16,6 +16,7 @@ import com.guitarcraft.audio.WavWaveformAnalyzer
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import javax.imageio.ImageIO
 
 private val SCORE_EXTENSIONS = setOf("gp3", "gp4", "gp5", "gpx", "gp", "musicxml", "xml", "mxl", "json")
 private val AUDIO_EXTENSIONS = setOf("wav", "aiff", "aif", "au")
@@ -33,7 +34,7 @@ fun main(args: Array<String>) = application {
 
     val windowIcon = remember {
         Thread.currentThread().contextClassLoader.getResourceAsStream("icons/guitarcraft-256.png")
-            ?.use { BitmapPainter(loadImageBitmap(it)) }
+            ?.use { BitmapPainter(ImageIO.read(it).toComposeImageBitmap()) }
     }
     val windowState = rememberWindowState(width = 1180.dp, height = 780.dp)
     Window(
