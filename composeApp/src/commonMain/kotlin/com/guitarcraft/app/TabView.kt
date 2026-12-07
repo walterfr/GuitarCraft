@@ -313,7 +313,8 @@ fun TabView(
         else -> 38f
     }
     val tabHeightDp = (scoreLayout.stringCount - 1) * tabLineSpacingDp
-    val belowTabSpaceDp = 44f
+    // Lyrics sit below the rhythm stems/tuplets, one 12dp row per shown line.
+    val belowTabSpaceDp = 44f + track.lyrics.take(2).size * LYRIC_ROW_DP
     val systemStepDp = aboveSpaceDp +
         (if (showStandardNotation) notationHeightDp + notationToTabGapDp else 0f) +
         tabHeightDp +
@@ -909,7 +910,7 @@ fun TabView(
                                     cueCache = cueCache,
                                 )
                                 if (isActiveTrack) {
-                                    drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + 14f * dp, lyricMaps, dp, palette, metaCache)
+                                    drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + LYRIC_TOP_DP * dp, lyricMaps, dp, palette, metaCache)
                                 }
                             }
                         } finally {
@@ -1179,7 +1180,7 @@ fun TabView(
                                 smallCache = smallCache,
                                 cueCache = cueCache,
                             )
-                            drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + 14f * dp, lyricMaps, dp, palette, metaCache)
+                            drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + LYRIC_TOP_DP * dp, lyricMaps, dp, palette, metaCache)
                         }
                     }
                 }
@@ -1439,7 +1440,7 @@ private fun buildMultiTrackSystems(
                 if (stripHasDiagrams) 56f else 24f
             }
             val tabHeight = (tl.stringCount - 1) * tabLineSpacingDp
-            val belowSpace = if (tIdx == score.tracks.lastIndex) 44f else 36f
+            val belowSpace = (if (tIdx == score.tracks.lastIndex) 44f else 36f) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP
             val stripHeight = aboveSpace + notationBlockDp + tabHeight + belowSpace
 
             strips.add(
@@ -2359,6 +2360,9 @@ private fun DrawScope.drawStandardRest(
     }
 }
 
+private const val LYRIC_TOP_DP = 38f
+private const val LYRIC_ROW_DP = 12f
+
 /** Draws lyric syllables under the TAB of one bar. ponytail: first 2 lines only (fits the space below the staff), no collision avoidance. */
 private fun DrawScope.drawLyricsBar(
     bar: BarLayout,
@@ -2372,7 +2376,7 @@ private fun DrawScope.drawLyricsBar(
     for ((line, map) in lyricMaps.withIndex()) {
         for (bl in bar.beats) {
             val syllable = map[bar.barIndex to bl.beatIndex] ?: continue
-            drawText(cache.measure(syllable), topLeft = Offset(barOriginX + bl.xInBar * dp, y + line * 11f * dp), color = palette.text)
+            drawText(cache.measure(syllable), topLeft = Offset(barOriginX + bl.xInBar * dp, y + line * LYRIC_ROW_DP * dp), color = palette.text)
         }
     }
 }
