@@ -15,7 +15,7 @@ This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (
     - `GuitarCRAFT-v2.1.0-windows-x64.msi`
     - `GuitarCRAFT-v2.1.0-windows-x64-portable.zip`
 - **Verified Test Baseline (`.\gradlew.bat :core:jvmTest`):**
-  - **20 JUnit suites / 111 tests**, `0` failures, `0` errors, `0` skipped (post-`v2.1.0` `main`: +2 MusicXML direction/grace/fingering round-trip tests, +1 re-entrant 4-string tuning round-trip).
+  - **21 JUnit suites / 118 tests**, `0` failures, `0` errors, `0` skipped (post-`v2.1.0` `main`: MusicXML directions/grace/fingering, re-entrant tunings, `extendSelectionTo`, new `DoubleDotAccidentalTest` suite).
   - `CorpusStressTest` safely no-ops when `GUITARCRAFT_CORPUS_DIR` is unset.
 - **Release Evolution Summary:**
   - `v1.0.0`: KMP + Compose MP core, GP3/GP4/GP5/GPX/GP7/MusicXML/JSON import, `.gp`/`.musicxml`/`.mid` export, Bravura SMuFL rendering, 960 PPQ sequencer, Gervill `.sf2` (Desktop) & Karplus-Strong `AudioTrack` (Android), YIN tuner, metronome, MSI/EXE/APK.
@@ -109,8 +109,27 @@ Get-ChildItem "core\build\test-results\jvmTest\TEST-*.xml" | ForEach-Object { [x
 2. **Production Signed Android Release Secrets (GitHub Ops):**
    - `androidApp/build.gradle.kts` and `.github/workflows/release.yml` are ready for signed `.apk` + `.aab` builds.
    - Generate a production upload keystore (`keytool -genkeypair ...`) and add the 4 GitHub Repository Secrets documented in `CONTRIBUTING.md`: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
-3. **Optional Wave 5 — Remaining GP8 Pro Feature Gaps & Tech Debt:**
-   - **Notation & Score Model:** Free Time bars, Anacrusis (pickup bars), double-dotted durations, forced accidentals (`#`/`b`/`=`), custom barlines, Piano Grand Staff multi-staff rendering, dedicated Lyrics Editor panel, Design Mode manual bar width handles.
+3. **Recommended order (simplest first, set 2026-12-07; work it via parallel subagents + audit per `AGENTS.md` §8):**
+   1. Keyboard shortcuts for double dot (`..`) and forced accidental (`Acc`) — `App.kt` shortcut table only.
+   2. Compact-layout palette: on phones the F2 palette replaces the score area; show it as an overlay/side sheet so editing and score stay visible.
+   3. Free Time bars — `MasterBar` flag, skip bar-duration check, render marker, GPIF/MusicXML round-trip.
+   4. Anacrusis (pickup bar) — partial first bar in layout, sequencer, bar check, persistence.
+   5. Custom barlines (double, final, dashed, invisible) — `MasterBar` field + 4 renderers + GPIF/MusicXML.
+   6. Verify GPIF forced-accidental element against a GP-authored `.gp`; make MusicXML import keep only non-default spellings as forced.
+   7. Free Tuning Editor (spec below).
+   8. Multi-voice copy/paste (V1–V4).
+   9. Lyrics Editor panel.
+   10. GP5 binary grace notes & fingerings (must keep `remainingBytes == 0` on all fixtures).
+   11. Compose 1.13 `Slider`/`BasicTextField` state-API migration (behavior-sensitive, needs device check).
+   12. Compose UI instrumented tests (infra).
+   13. Design Mode manual bar widths.
+   14. Piano Grand Staff (multi-staff layout across all renderers).
+   15. Automatic finger-position optimizer (algorithmic).
+   16. Per-track Amp/Pedalboard DSP (EQ/overdrive/reverb on Gervill + AudioTrack paths) — largest.
+   - Owner-only (not code): Android signing keystore + 4 GitHub secrets; manual device checks (pinch zoom, audio quality, SAF save, mic tuner, tablet landscape).
+4. **Optional Wave 5 — Remaining GP8 Pro Feature Gaps & Tech Debt (detail):**
+   - **Done post-`v2.1.0`:** double-dotted durations (`Beat.isDoubleDotted`, `Beat.augment` x7/4) and forced accidentals (`Note.forcedAccidental`, palette `..`/`Acc`), fretboard uses `track.fretCount`, mouse drag / Shift+click / touch long-press range selection on `TabView`. Open caveats: GPIF persists forced accidentals as `<Note><Accidental>` (element name is a best guess, not verified against GP-authored files); MusicXML import turns every `<accidental>` into a forced accidental; no keyboard shortcuts yet for `..`/`Acc`.
+   - **Notation & Score Model:** Free Time bars, Anacrusis (pickup bars), custom barlines, Piano Grand Staff multi-staff rendering, dedicated Lyrics Editor panel, Design Mode manual bar width handles.
    - **Formats & Audio:** Per-track Amp/Pedalboard DSP (EQ, overdrive, reverb), GP5 binary reader/writer support for grace notes & fingerings (keeping `remainingBytes == 0`). (MusicXML round-trip for `BarDirection`/`GraceNote`/fingerings: done post-`v2.1.0`.)
-   - **Free Tuning Editor (deferred, user-requested 2026-12-07):** Inspector `Afinação` only offers fixed `MusicTheory.TUNING_PRESETS` (guitar 6/7, bass 4/5, cavaquinho, ukulele soprano/baritone, mandolin). Add a per-string editor in `InspectorPanel.kt`: string count (1–10, add/remove), per-string pitch spinner (note + octave, MIDI 0–127), "save as custom" list persisted via `AppPreferences`. Apply through existing `onUpdateTrack(strings = ...)` → `ScoreEditor.updateCurrentTrack`. Rules: keep `Track.strings` index-ordered high→low by string number, **not** sorted by pitch (re-entrant tunings like ukulele G4 must survive; see `Gp7WriterTest.roundTripsReEntrantFourStringTunings`); when string count shrinks, decide whether to drop or block notes on removed strings (undoable via `CommandStack`); `FretboardPanel` hard-codes `MAX_FRET = 22` — consider using `track.fretCount`.
-   - **UI & Quality:** Mouse/touch drag range selection directly on `TabView`, multi-voice copy/paste (`V1–V4`), automatic finger positioning optimizer, Compose UI instrumented tests, and cleanup of Compose 1.13 deprecation warnings (`Slider` → `SliderState` and `BasicTextField` → `TextFieldState` need semantic migration; `compose.desktop.currentOs` has no OS-neutral replacement; unused `runCatching` warnings already fixed).
+   - **Free Tuning Editor (deferred, user-requested 2026-12-07):** Inspector `Afinação` only offers fixed `MusicTheory.TUNING_PRESETS` (guitar 6/7, bass 4/5, cavaquinho, ukulele soprano/baritone, mandolin). Add a per-string editor in `InspectorPanel.kt`: string count (1–10, add/remove), per-string pitch spinner (note + octave, MIDI 0–127), "save as custom" list persisted via `AppPreferences`. Apply through existing `onUpdateTrack(strings = ...)` → `ScoreEditor.updateCurrentTrack`. Rules: keep `Track.strings` index-ordered high→low by string number, **not** sorted by pitch (re-entrant tunings like ukulele G4 must survive; see `Gp7WriterTest.roundTripsReEntrantFourStringTunings`); when string count shrinks, decide whether to drop or block notes on removed strings (undoable via `CommandStack`).
+   - **UI & Quality:** Multi-voice copy/paste (`V1–V4`), automatic finger positioning optimizer, Compose UI instrumented tests, and cleanup of Compose 1.13 deprecation warnings (`Slider` → `SliderState` and `BasicTextField` → `TextFieldState` need semantic migration; `compose.desktop.currentOs` has no OS-neutral replacement; unused `runCatching` warnings already fixed).
