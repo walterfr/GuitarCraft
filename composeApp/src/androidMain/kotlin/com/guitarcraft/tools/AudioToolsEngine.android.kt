@@ -1,5 +1,6 @@
 package com.guitarcraft.tools
 
+import com.guitarcraft.i18n.tr
 import android.annotation.SuppressLint
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -351,7 +352,7 @@ actual class MicPitchCapturer {
                 }
                 if (read <= 0) {
                     if (read < 0 && running && !closed && generation == gen && !readFailed) {
-                        onError("Falha na captura do microfone (código $read)")
+                        onError(tr("Microphone capture failed (code %1)", read))
                     }
                     readFailed = true
                     break
@@ -374,6 +375,6 @@ actual class MicPitchCapturer {
     private companion object {
         const val SAMPLE_RATE = 44100
         const val BUFFER_SAMPLES = 2048
-        const val PERMISSION_ERROR_MSG = "Permissão de microfone necessária"
+        val PERMISSION_ERROR_MSG: String get() = tr("Microphone permission required")
     }
 }

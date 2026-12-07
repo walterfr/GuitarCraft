@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -51,7 +52,7 @@ private val CHORD_ACCENT = Color(0xFF60A5FA)
 private val CHORD_AMBER = Color(0xFFE8A23A)
 private val CHORD_MUTED = Color(0xFF9CA3AF)
 
-private val ROOT_FILTERS = listOf("Todos", "C", "D", "E", "F", "G", "A", "B")
+private val ROOT_FILTERS = listOf(tr("All"), "C", "D", "E", "F", "G", "A", "B")
 
 @Composable
 fun ChordLibraryDialog(
@@ -59,9 +60,9 @@ fun ChordLibraryDialog(
     onClearChord: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedRoot by remember { mutableStateOf("Todos") }
+    var selectedRoot by remember { mutableStateOf(tr("All")) }
     val filteredChords = remember(selectedRoot) {
-        if (selectedRoot == "Todos") {
+        if (selectedRoot == tr("All")) {
             MusicTheory.CHORD_LIBRARY
         } else {
             MusicTheory.CHORD_LIBRARY.filter { it.root.startsWith(selectedRoot, ignoreCase = true) }
@@ -90,13 +91,13 @@ fun ChordLibraryDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Biblioteca de Acordes",
+                        text = tr("Chord Library"),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "${filteredChords.size} acordes",
+                        text = tr("%1 chords", filteredChords.size),
                         color = CHORD_MUTED,
                         fontSize = 11.sp,
                     )
@@ -169,13 +170,13 @@ fun ChordLibraryDialog(
                         onClick = onClearChord,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text("Remover acorde", color = Color(0xFFF87171), fontSize = 12.sp)
+                        Text(tr("Remove chord"), color = Color(0xFFF87171), fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = onDismiss,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     ) {
-                        Text("Fechar", fontSize = 12.sp)
+                        Text(tr("Close"), fontSize = 12.sp)
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package com.guitarcraft.app
 
+import com.guitarcraft.i18n.I18n
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -19,6 +20,8 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class TabViewBarWidthDragTest {
+    init { I18n.language = "pt" } // these tests look nodes up by pt-BR text
+
     @Test
     fun touchDragOnBarlineHandleWidensTheBarAfterSwitchingModeOn() = runComposeUiTest {
         val file = listOf(File("../fixtures/Around_the_world.gp5"), File("fixtures/Around_the_world.gp5")).first { it.exists() }

@@ -1,5 +1,6 @@
 package com.guitarcraft.audio
 
+import com.guitarcraft.i18n.tr
 import java.io.File
 import javax.sound.midi.MidiSystem
 import javax.sound.midi.Soundbank
@@ -21,7 +22,7 @@ actual class ScoreAudioPlayer {
         get() = _loadedSoundFontName
 
     // Gervill renders MIDI channels straight to the sound card, so per-track DSP is not possible in live playback.
-    actual val trackFxLiveNote: String? = "Reverb aproximado via MIDI CC91 na reprodução. EQ e Drive só na exportação WAV no desktop."
+    actual val trackFxLiveNote: String? = tr("Approximate reverb via MIDI CC91 during playback. EQ and Drive only apply to WAV export on desktop.")
 
     @Volatile
     private var tempoScale: Float = 1.0f
@@ -244,14 +245,14 @@ actual class ScoreAudioPlayer {
 
     actual fun loadSoundFont(path: String): Result<String> = runCatching {
         val file = File(path)
-        require(file.isFile) { "SoundFont file not found: $path" }
+        require(file.isFile) { tr("SoundFont file not found: %1", path) }
         val soundbank = MidiSystem.getSoundbank(file)
         synchronized(lock) {
-            check(!closed) { "Audio player is closed" }
+            check(!closed) { tr("Audio player is closed") }
             ensureSynthesizerOpenLocked()
-            val activeSynth = synth ?: error("MIDI synthesizer unavailable")
+            val activeSynth = synth ?: error(tr("MIDI synthesizer unavailable"))
             require(activeSynth.isSoundbankSupported(soundbank)) {
-                "Unsupported SoundFont: ${file.name}"
+                tr("Unsupported SoundFont: %1", file.name)
             }
             val prevBank = loadedSoundbank
             if (prevBank != null) {

@@ -1,5 +1,6 @@
 package com.guitarcraft.audio
 
+import com.guitarcraft.i18n.tr
 import java.io.File
 import java.net.URI
 import javax.sound.sampled.AudioFormat
@@ -40,7 +41,7 @@ actual class BackingTrackPlayer {
 
     actual fun load(pathOrUri: String): Result<String> = runCatching {
         val file = resolveLocalFile(pathOrUri)
-        require(file.isFile) { "Backing track file not found: $pathOrUri" }
+        require(file.isFile) { tr("Backing track file not found: %1", pathOrUri) }
 
         val newClip = openClipFromFile(file)
         val oldClip: Clip?

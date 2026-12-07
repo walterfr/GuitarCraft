@@ -1,5 +1,6 @@
 package com.guitarcraft.app
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,7 +91,7 @@ fun main(args: Array<String>) = application {
         GuitarCraftApp(
             initialFile = initial,
             onRequestOpenFile = { onLoaded ->
-                val dialog = FileDialog(null as Frame?, "Abrir partitura (.gp*, .musicxml, .mxl, .json)", FileDialog.LOAD).apply {
+                val dialog = FileDialog(null as Frame?, tr("Open score (.gp*, .musicxml, .mxl, .json)"), FileDialog.LOAD).apply {
                     setFilenameFilter { _, name ->
                         val ext = name.substringAfterLast('.', "").lowercase()
                         ext in SCORE_EXTENSIONS
@@ -121,14 +122,14 @@ fun main(args: Array<String>) = application {
                     else -> ".gp"
                 }
                 val dialogTitle = when (targetExt) {
-                    ".mid" -> "Exportar arquivo MIDI (.mid)"
-                    ".musicxml", ".xml" -> "Exportar MusicXML (.musicxml)"
-                    ".pdf" -> "Exportar Partitura PDF (.pdf)"
-                    ".svg" -> "Exportar Partitura SVG (.svg)"
-                    ".png" -> "Exportar Partitura PNG (.png)"
-                    ".txt" -> "Exportar Tablatura ASCII (.txt)"
-                    ".wav" -> "Exportar Áudio WAV (.wav)"
-                    else -> "Salvar arquivo .gp"
+                    ".mid" -> tr("Export MIDI file (.mid)")
+                    ".musicxml", ".xml" -> tr("Export MusicXML (.musicxml)")
+                    ".pdf" -> tr("Export Score PDF (.pdf)")
+                    ".svg" -> tr("Export Score SVG (.svg)")
+                    ".png" -> tr("Export Score PNG (.png)")
+                    ".txt" -> tr("Export ASCII Tablature (.txt)")
+                    ".wav" -> tr("Export WAV Audio (.wav)")
+                    else -> tr("Save .gp file")
                 }
                 val defaultName = if (suggestedName.endsWith(targetExt, ignoreCase = true)) suggestedName else "$suggestedName$targetExt"
                 val dialog = FileDialog(null as Frame?, dialogTitle, FileDialog.SAVE).apply {
@@ -152,7 +153,7 @@ fun main(args: Array<String>) = application {
             },
             onRequestMicPermission = { cb -> cb(true) },
             onRequestPickSoundFont = { onPicked ->
-                val dialog = FileDialog(null as Frame?, "Selecionar SoundFont (.sf2)", FileDialog.LOAD).apply {
+                val dialog = FileDialog(null as Frame?, tr("Select SoundFont (.sf2)"), FileDialog.LOAD).apply {
                     setFilenameFilter { _, name -> name.endsWith(".sf2", ignoreCase = true) }
                     isVisible = true
                 }
@@ -166,7 +167,7 @@ fun main(args: Array<String>) = application {
                 }
             },
             onRequestPickBackingTrack = { onPicked ->
-                val dialog = FileDialog(null as Frame?, "Selecionar Backing Track (.wav / .aiff)", FileDialog.LOAD).apply {
+                val dialog = FileDialog(null as Frame?, tr("Select Backing Track (.wav / .aiff)"), FileDialog.LOAD).apply {
                     setFilenameFilter { _, name ->
                         val ext = name.substringAfterLast('.', "").lowercase()
                         ext in AUDIO_EXTENSIONS
@@ -209,7 +210,7 @@ fun main(args: Array<String>) = application {
             onRequestPrint = { s, trackIdx, showStd, onStatus ->
                 DesktopScorePrinter.printScore(s, trackIdx, showStd)
                     .onSuccess { msg -> onStatus(msg) }
-                    .onFailure { err -> onStatus("Erro Impressão: ${err.message}") }
+                    .onFailure { err -> onStatus(tr("Print error: %1", err.message)) }
             },
             isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
             onToggleFullscreen = {

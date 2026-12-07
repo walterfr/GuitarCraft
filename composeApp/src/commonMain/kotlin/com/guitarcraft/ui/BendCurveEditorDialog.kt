@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -76,7 +77,7 @@ private data class BendCurvePreset(
 )
 
 private val QUICK_PRESETS = listOf(
-    BendCurvePreset("Limpar", emptyList()),
+    BendCurvePreset(tr("Clear"), emptyList()),
     BendCurvePreset("1/2", listOf(BendPoint(0, 0), BendPoint(50, 50), BendPoint(100, 50))),
     BendCurvePreset("Full", listOf(BendPoint(0, 0), BendPoint(50, 100), BendPoint(100, 100))),
     BendCurvePreset("Full + Rel", listOf(BendPoint(0, 0), BendPoint(40, 100), BendPoint(80, 0), BendPoint(100, 0))),
@@ -156,7 +157,7 @@ fun BendCurveEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Editor de Curva de Bend",
+                        text = tr("Bend Curve Editor"),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -171,9 +172,9 @@ fun BendCurveEditorDialog(
 
                 Text(
                     text = if (selectedPoint != null) {
-                        "Ponto selecionado: ${selectedPoint.position}% · ${formatShortBendValue(selectedPoint.value)}  |  Toque no grid para adicionar ou arraste um ponto"
+                        tr("Selected point: %1% · %2  |  Tap the grid to add or drag a point", selectedPoint.position, formatShortBendValue(selectedPoint.value))
                     } else {
-                        "Toque no grid para adicionar pontos ou escolha um preset"
+                        tr("Tap the grid to add points or pick a preset")
                     },
                     color = BEND_MUTED,
                     fontSize = 11.sp,
@@ -427,7 +428,7 @@ fun BendCurveEditorDialog(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                "Remover ponto",
+                                tr("Remove point"),
                                 color = if (selectedPoint != null) BEND_DANGER else BEND_MUTED,
                                 fontSize = 12.sp,
                             )
@@ -439,7 +440,7 @@ fun BendCurveEditorDialog(
                             onClick = onDismiss,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("Cancelar", fontSize = 12.sp)
+                            Text(tr("Cancel"), fontSize = 12.sp)
                         }
                         Button(
                             onClick = {
@@ -454,7 +455,7 @@ fun BendCurveEditorDialog(
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         ) {
-                            Text("Aplicar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Apply"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -476,21 +477,21 @@ private fun formatShortBendValue(value: Int): String = when (value) {
 }
 
 private fun formatPeakBend(value: Int): String = when (value) {
-    0 -> "Sem bend (0)"
-    25 -> "+0.25 tom (1/4)"
-    50 -> "+0.5 tom (1/2)"
-    75 -> "+0.75 tom (3/4)"
-    100 -> "+1.0 tom (Full)"
-    125 -> "+1.25 tons (1 1/4)"
-    150 -> "+1.5 tons (1 1/2)"
-    200 -> "+2.0 tons"
-    250 -> "+2.5 tons"
-    300 -> "+3.0 tons"
+    0 -> tr("No bend (0)")
+    25 -> tr("+0.25 tone (1/4)")
+    50 -> tr("+0.5 tone (1/2)")
+    75 -> tr("+0.75 tone (3/4)")
+    100 -> tr("+1.0 tone (Full)")
+    125 -> tr("+1.25 tones (1 1/4)")
+    150 -> tr("+1.5 tones (1 1/2)")
+    200 -> tr("+2.0 tones")
+    250 -> tr("+2.5 tones")
+    300 -> tr("+3.0 tones")
     else -> {
         val whole = value / 100
         val frac = value % 100
         val toneStr = if (frac == 0) "$whole.0" else "$whole.${frac.toString().padStart(2, '0').trimEnd('0')}"
-        val unit = if (value <= 100) "tom" else "tons"
+        val unit = if (value <= 100) tr("tone") else tr("tones")
         "+$toneStr $unit"
     }
 }

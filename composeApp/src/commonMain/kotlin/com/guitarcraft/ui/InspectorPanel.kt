@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -125,7 +126,7 @@ fun InspectorPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Inspetor",
+                    text = tr("Inspector"),
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
@@ -134,7 +135,7 @@ fun InspectorPanel(
                     onClick = onClose,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text("Fechar", fontSize = 11.sp)
+                    Text(tr("Close"), fontSize = 11.sp)
                 }
             }
 
@@ -147,12 +148,12 @@ fun InspectorPanel(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 InspectorTabButton(
-                    label = "Música",
+                    label = tr("Song"),
                     selected = selectedTab == 0,
                     modifier = Modifier.weight(1f),
                 ) { selectedTab = 0 }
                 InspectorTabButton(
-                    label = "Faixa",
+                    label = tr("Track"),
                     selected = selectedTab == 1,
                     modifier = Modifier.weight(1f),
                 ) { selectedTab = 1 }
@@ -225,25 +226,25 @@ private fun SongInspectorTab(
     }
 
     // Song metadata & Tempo
-    InspectorSection("Informações da Música") {
+    InspectorSection(tr("Song Information")) {
         OutlinedTextField(
             value = title,
             onValueChange = { title = it },
-            label = { Text("Título", fontSize = 11.sp) },
+            label = { Text(tr("Title"), fontSize = 11.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = artist,
             onValueChange = { artist = it },
-            label = { Text("Artista", fontSize = 11.sp) },
+            label = { Text(tr("Artist"), fontSize = 11.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = album,
             onValueChange = { album = it },
-            label = { Text("Álbum", fontSize = 11.sp) },
+            label = { Text(tr("Album"), fontSize = 11.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -252,7 +253,7 @@ private fun SongInspectorTab(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(vertical = 6.dp),
         ) {
-            Text("Aplicar Metadados", fontSize = 12.sp)
+            Text(tr("Apply Metadata"), fontSize = 12.sp)
         }
 
         Row(
@@ -260,7 +261,7 @@ private fun SongInspectorTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Andamento (BPM)", color = Color.White, fontSize = 12.sp)
+            Text(tr("Tempo (BPM)"), color = Color.White, fontSize = 12.sp)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -281,8 +282,8 @@ private fun SongInspectorTab(
     }
 
     // MasterBar: Time Sig, Key Sig, Marker, Repeats
-    InspectorSection("Compasso ${cursor.barIndex + 1}") {
-        Text("Fórmula de Compasso", color = INSP_MUTED, fontSize = 11.sp)
+    InspectorSection(tr("Bar %1", cursor.barIndex + 1)) {
+        Text(tr("Time Signature"), color = INSP_MUTED, fontSize = 11.sp)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -320,7 +321,7 @@ private fun SongInspectorTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Armadura", color = Color.White, fontSize = 12.sp)
+            Text(tr("Key Signature"), color = Color.White, fontSize = 12.sp)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -345,7 +346,7 @@ private fun SongInspectorTab(
         OutlinedTextField(
             value = markerText,
             onValueChange = { markerText = it },
-            label = { Text("Marcador de Seção", fontSize = 11.sp) },
+            label = { Text(tr("Section Marker"), fontSize = 11.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -354,7 +355,7 @@ private fun SongInspectorTab(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ChipBtn(
-                label = "Definir Marcador",
+                label = tr("Set Marker"),
                 selected = masterBar.marker != null,
                 modifier = Modifier.weight(1f),
             ) {
@@ -364,7 +365,7 @@ private fun SongInspectorTab(
                 }
             }
             ChipBtn(
-                label = "Limpar",
+                label = tr("Clear"),
                 selected = false,
                 enabled = masterBar.marker != null,
                 modifier = Modifier.weight(0.7f),
@@ -379,7 +380,7 @@ private fun SongInspectorTab(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ChipBtn(
-                label = if (masterBar.isRepeatStart) "Início Rep: ON" else "Início Rep",
+                label = if (masterBar.isRepeatStart) tr("Repeat Start: ON") else tr("Repeat Start"),
                 selected = masterBar.isRepeatStart,
                 modifier = Modifier.weight(1f),
             ) {
@@ -387,7 +388,7 @@ private fun SongInspectorTab(
             }
             val repeatActive = masterBar.repeatCount > 0
             ChipBtn(
-                label = if (repeatActive) "Fim Rep (${masterBar.repeatCount}x)" else "Fim Rep",
+                label = if (repeatActive) tr("Repeat End (%1x)", masterBar.repeatCount) else tr("Repeat End"),
                 selected = repeatActive,
                 modifier = Modifier.weight(1f),
             ) {
@@ -401,7 +402,7 @@ private fun SongInspectorTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Repetições", color = INSP_MUTED, fontSize = 11.sp)
+                Text(tr("Repeats"), color = INSP_MUTED, fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     StepBtn("−") {
                         val next = (masterBar.repeatCount - 1).coerceAtLeast(1)
@@ -421,26 +422,26 @@ private fun SongInspectorTab(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ChipBtn(
-                    label = "Tempo Livre",
+                    label = tr("Free Time"),
                     selected = masterBar.isFreeTime,
                     modifier = Modifier.weight(1f),
                 ) { onBarNotation(!masterBar.isFreeTime, null, null) }
                 if (cursor.barIndex == 0) {
                     ChipBtn(
-                        label = "Anacruse",
+                        label = tr("Pickup Bar"),
                         selected = masterBar.isAnacrusis,
                         modifier = Modifier.weight(1f),
                     ) { onBarNotation(null, !masterBar.isAnacrusis, null) }
                 }
             }
-            Text("Barra Final", color = INSP_MUTED, fontSize = 11.sp)
+            Text(tr("Barline"), color = INSP_MUTED, fontSize = 11.sp)
             // Rows of 3 so labels are not truncated in the narrow tablet inspector.
             listOf(
-                BarlineStyle.NORMAL to "Simples",
-                BarlineStyle.DOUBLE to "Dupla",
-                BarlineStyle.FINAL to "Final",
-                BarlineStyle.DASHED to "Tracejada",
-                BarlineStyle.INVISIBLE to "Oculta",
+                BarlineStyle.NORMAL to tr("Single"),
+                BarlineStyle.DOUBLE to tr("Double"),
+                BarlineStyle.FINAL to tr("Final"),
+                BarlineStyle.DASHED to tr("Dashed"),
+                BarlineStyle.INVISIBLE to tr("Hidden"),
             ).chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -463,7 +464,7 @@ private fun SongInspectorTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Largura do compasso", color = Color.White, fontSize = 12.sp)
+                Text(tr("Bar width"), color = Color.White, fontSize = 12.sp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -472,40 +473,40 @@ private fun SongInspectorTab(
                         label = "−",
                         selected = false,
                         enabled = masterBar.widthScale > MasterBar.MIN_WIDTH_SCALE,
-                        modifier = Modifier.semantics { contentDescription = "Diminuir largura do compasso" },
+                        modifier = Modifier.semantics { contentDescription = tr("Decrease bar width") },
                     ) { onBarWidthScale(masterBar.widthScale - 0.1f) }
                     Text(
                         text = "${(masterBar.widthScale * 100).roundToInt()}%",
                         color = INSP_ACCENT,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.semantics { contentDescription = "Largura do compasso ${(masterBar.widthScale * 100).roundToInt()} por cento" },
+                        modifier = Modifier.semantics { contentDescription = tr("Bar width %1 percent", (masterBar.widthScale * 100).roundToInt()) },
                     )
                     ChipBtn(
                         label = "+",
                         selected = false,
                         enabled = masterBar.widthScale < MasterBar.MAX_WIDTH_SCALE,
-                        modifier = Modifier.semantics { contentDescription = "Aumentar largura do compasso" },
+                        modifier = Modifier.semantics { contentDescription = tr("Increase bar width") },
                     ) { onBarWidthScale(masterBar.widthScale + 0.1f) }
                 }
             }
             ChipBtn(
-                label = "Padrão",
+                label = tr("Default"),
                 selected = false,
                 enabled = masterBar.widthScale != 1f,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Restaurar largura padrão do compasso" },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = tr("Restore default bar width") },
             ) { onBarWidthScale(1f) }
         }
     }
 
     // Score Transpose & Theme
-    InspectorSection("Partitura & Aparência") {
+    InspectorSection(tr("Score & Appearance")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Transpor Música", color = Color.White, fontSize = 12.sp)
+            Text(tr("Transpose Song"), color = Color.White, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StepBtn("−1 st") { onTransposeScore(-1) }
                 StepBtn("+1 st") { onTransposeScore(1) }
@@ -516,9 +517,9 @@ private fun SongInspectorTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Tema da Partitura", color = Color.White, fontSize = 12.sp)
+            Text(tr("Score Theme"), color = Color.White, fontSize = 12.sp)
             ChipBtn(
-                label = if (lightPaperTheme) "Papel Claro" else "Escuro",
+                label = if (lightPaperTheme) tr("Light Paper") else tr("Dark"),
                 selected = lightPaperTheme,
                 amber = lightPaperTheme,
                 onClick = onTogglePaperTheme,
@@ -553,29 +554,29 @@ private fun TrackInspectorTab(
         customTunings = list
     }
 
-    InspectorSection("Gerenciar Faixa") {
+    InspectorSection(tr("Manage Track")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             ChipBtn(
-                label = "+ Nova Faixa",
+                label = tr("+ New Track"),
                 selected = false,
                 modifier = Modifier.weight(1.2f),
             ) {
                 val defaultStrings = MusicTheory.TUNING_PRESETS.firstOrNull()?.second
                     ?: listOf(64, 59, 55, 50, 45, 40)
-                onAddTrack("Faixa ${score.tracks.size + 1}", false, defaultStrings, 25)
+                onAddTrack(tr("Track %1", score.tracks.size + 1), false, defaultStrings, 25)
             }
             ChipBtn(
-                label = "Duplicar",
+                label = tr("Duplicate"),
                 selected = false,
                 modifier = Modifier.weight(1f),
             ) {
                 onDuplicateTrack()
             }
             ChipBtn(
-                label = "Remover",
+                label = tr("Remove"),
                 selected = false,
                 enabled = score.tracks.size > 1,
                 danger = true,
@@ -588,7 +589,7 @@ private fun TrackInspectorTab(
         OutlinedTextField(
             value = trackName,
             onValueChange = { trackName = it },
-            label = { Text("Nome da Faixa", fontSize = 11.sp) },
+            label = { Text(tr("Track Name"), fontSize = 11.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -597,7 +598,7 @@ private fun TrackInspectorTab(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(vertical = 6.dp),
         ) {
-            Text("Aplicar Nome", fontSize = 12.sp)
+            Text(tr("Apply Name"), fontSize = 12.sp)
         }
 
         Row(
@@ -605,7 +606,7 @@ private fun TrackInspectorTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Percussão / Bateria", color = Color.White, fontSize = 12.sp)
+            Text(tr("Percussion / Drums"), color = Color.White, fontSize = 12.sp)
             Switch(
                 checked = track.isPercussion,
                 onCheckedChange = { checked ->
@@ -616,7 +617,7 @@ private fun TrackInspectorTab(
 
         if (onGrandStaff != null) {
             ChipBtn(
-                label = "Pauta dupla (piano)",
+                label = tr("Grand staff (piano)"),
                 selected = track.grandStaff,
                 enabled = !track.isPercussion,
                 modifier = Modifier.fillMaxWidth(),
@@ -626,13 +627,13 @@ private fun TrackInspectorTab(
         }
     }
 
-    InspectorSection("Capo & Transposição") {
+    InspectorSection(tr("Capo & Transposition")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Capotraste", color = Color.White, fontSize = 12.sp)
+            Text(tr("Capo"), color = Color.White, fontSize = 12.sp)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -641,7 +642,7 @@ private fun TrackInspectorTab(
                     onUpdateTrack(null, null, (track.capo - 1).coerceIn(0, 12), null, null)
                 }
                 Text(
-                    text = if (track.capo == 0) "Sem capo" else "Casa ${track.capo}",
+                    text = if (track.capo == 0) tr("No capo") else tr("Fret %1", track.capo),
                     color = INSP_AMBER,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -657,7 +658,7 @@ private fun TrackInspectorTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Transpor Faixa", color = Color.White, fontSize = 12.sp)
+            Text(tr("Transpose Track"), color = Color.White, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StepBtn("−1 st") { onTransposeTrack(-1) }
                 StepBtn("+1 st") { onTransposeTrack(1) }
@@ -666,14 +667,14 @@ private fun TrackInspectorTab(
     }
 
     if (onUpdateFx != null) {
-        InspectorSection("Efeitos da faixa (amp)") {
+        InspectorSection(tr("Track effects (amp)")) {
             TrackFxControls(track.index, track.fx, fxNote, onUpdateFx)
         }
     }
 
-    InspectorSection("Afinação") {
+    InspectorSection(tr("Tuning")) {
         val currentTuningLabel = track.strings.asReversed().joinToString(" ") { midiToNoteLabel(it) }
-        Text("Atual: $currentTuningLabel", color = INSP_AMBER, fontSize = 11.sp)
+        Text(tr("Current: %1", currentTuningLabel), color = INSP_AMBER, fontSize = 11.sp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -701,15 +702,15 @@ private fun TrackInspectorTab(
                 }
             }
         }
-        Text("Editar cordas (1 = mais aguda)", color = INSP_AMBER, fontSize = 11.sp)
+        Text(tr("Edit strings (1 = highest)"), color = INSP_AMBER, fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            ChipBtn("− corda", false, enabled = track.strings.size > 1) {
+            ChipBtn(tr("− string"), false, enabled = track.strings.size > 1) {
                 onUpdateTrack(null, track.strings.dropLast(1), null, null, null)
             }
-            ChipBtn("+ corda", false, enabled = track.strings.size < 10) {
+            ChipBtn(tr("+ string"), false, enabled = track.strings.size < 10) {
                 onUpdateTrack(null, track.strings + (track.strings.last() - 5).coerceAtLeast(0), null, null, null)
             }
-            Text("${track.strings.size} cordas", color = Color(0xFFE5E7EB), fontSize = 11.sp)
+            Text(tr("%1 strings", track.strings.size), color = Color(0xFFE5E7EB), fontSize = 11.sp)
         }
         track.strings.forEachIndexed { i, pitch ->
             Row(
@@ -732,17 +733,17 @@ private fun TrackInspectorTab(
                 value = customName,
                 onValueChange = { customName = it },
                 singleLine = true,
-                placeholder = { Text("Nome da afinação", fontSize = 11.sp) },
+                placeholder = { Text(tr("Tuning name"), fontSize = 11.sp) },
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = Color(0xFFE5E7EB)),
                 modifier = Modifier.weight(1f),
             )
-            ChipBtn("Salvar", false, enabled = customName.isNotBlank()) {
+            ChipBtn(tr("Save"), false, enabled = customName.isNotBlank()) {
                 saveCustom((customTunings.filter { it.name != customName.trim() } + CustomTuning(customName.trim(), track.strings)))
                 customName = ""
             }
         }
         if (customTunings.isNotEmpty()) {
-            Text("Excluir personalizada:", color = Color(0xFF9CA3AF), fontSize = 11.sp)
+            Text(tr("Delete custom:"), color = Color(0xFF9CA3AF), fontSize = 11.sp)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -752,7 +753,7 @@ private fun TrackInspectorTab(
         }
     }
 
-    InspectorSection("Instrumento GM") {
+    InspectorSection(tr("GM Instrument")) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -778,17 +779,17 @@ private fun TrackInspectorTab(
 private fun TrackFxControls(trackIndex: Int, fx: TrackFx, note: String?, onChange: (TrackFx) -> Unit) {
     // Local draft so dragging a slider makes one undoable edit (committed on release), not one per tick.
     var draft by remember(trackIndex, fx) { mutableStateOf(fx) }
-    FxRow("Graves", "graves", draft.lowDb, -12f..12f, 0.5f, ::dbLabel, { draft = draft.copy(lowDb = it) }, { onChange(draft.copy(lowDb = it)) }) { onChange(draft) }
-    FxRow("Médios", "médios", draft.midDb, -12f..12f, 0.5f, ::dbLabel, { draft = draft.copy(midDb = it) }, { onChange(draft.copy(midDb = it)) }) { onChange(draft) }
-    FxRow("Agudos", "agudos", draft.highDb, -12f..12f, 0.5f, ::dbLabel, { draft = draft.copy(highDb = it) }, { onChange(draft.copy(highDb = it)) }) { onChange(draft) }
-    FxRow("Drive", "drive", draft.drive, 0f..1f, 0.05f, { "${(it * 100).roundToInt()}%" }, { draft = draft.copy(drive = it) }, { onChange(draft.copy(drive = it)) }) { onChange(draft) }
-    FxRow("Reverb", "reverb", draft.reverb, 0f..1f, 0.05f, { "${(it * 100).roundToInt()}%" }, { draft = draft.copy(reverb = it) }, { onChange(draft.copy(reverb = it)) }) { onChange(draft) }
+    FxRow(tr("Bass"), tr("bass"), draft.lowDb, -12f..12f, 0.5f, ::dbLabel, { draft = draft.copy(lowDb = it) }, { onChange(draft.copy(lowDb = it)) }) { onChange(draft) }
+    FxRow(tr("Mid"), tr("mid"), draft.midDb, -12f..12f, 0.5f, ::dbLabel, { draft = draft.copy(midDb = it) }, { onChange(draft.copy(midDb = it)) }) { onChange(draft) }
+    FxRow(tr("Treble"), tr("treble"), draft.highDb, -12f..12f, 0.5f, ::dbLabel, { draft = draft.copy(highDb = it) }, { onChange(draft.copy(highDb = it)) }) { onChange(draft) }
+    FxRow(tr("Drive"), tr("drive"), draft.drive, 0f..1f, 0.05f, { "${(it * 100).roundToInt()}%" }, { draft = draft.copy(drive = it) }, { onChange(draft.copy(drive = it)) }) { onChange(draft) }
+    FxRow(tr("Reverb"), tr("reverb"), draft.reverb, 0f..1f, 0.05f, { "${(it * 100).roundToInt()}%" }, { draft = draft.copy(reverb = it) }, { onChange(draft.copy(reverb = it)) }) { onChange(draft) }
     ChipBtn(
-        label = "Resetar efeitos (bypass)",
+        label = tr("Reset effects (bypass)"),
         selected = false,
         enabled = !fx.isBypass,
         onClick = { onChange(TrackFx()) },
-        modifier = Modifier.semantics { contentDescription = "Resetar efeitos da faixa para bypass" },
+        modifier = Modifier.semantics { contentDescription = tr("Reset track effects to bypass") },
     )
     if (note != null) Text(note, color = INSP_AMBER, fontSize = 10.sp)
 }
@@ -816,19 +817,19 @@ private fun FxRow(
         ChipBtn(
             "−", selected = false,
             onClick = { onStep((value - step).coerceIn(range)) },
-            modifier = Modifier.semantics { contentDescription = "Diminuir $description" },
+            modifier = Modifier.semantics { contentDescription = tr("Decrease %1", description) },
         )
         ValueSlider(
             value = value,
             onValueChange = { onDrag(((it / step).roundToInt() * step).coerceIn(range)) },
             onValueChangeFinished = onFinished,
             valueRange = range,
-            modifier = Modifier.weight(1f).semantics { contentDescription = "Ajuste de $description: ${format(value)}" },
+            modifier = Modifier.weight(1f).semantics { contentDescription = tr("Adjust %1: %2", description, format(value)) },
         )
         ChipBtn(
             "+", selected = false,
             onClick = { onStep((value + step).coerceIn(range)) },
-            modifier = Modifier.semantics { contentDescription = "Aumentar $description" },
+            modifier = Modifier.semantics { contentDescription = tr("Increase %1", description) },
         )
         Text(format(value), color = INSP_MUTED, fontSize = 10.sp, modifier = Modifier.width(52.dp))
     }

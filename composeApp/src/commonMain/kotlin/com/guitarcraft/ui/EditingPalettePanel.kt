@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -194,13 +195,13 @@ fun EditingPalettePanel(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Paleta de Edição",
+                        text = tr("Editing Palette"),
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "C${cursor.barIndex + 1}:B${cursor.beatIndex + 1} · V${cursor.voiceIndex + 1} · Corda ${cursor.string}",
+                        text = tr("Bar %1:Beat %2 · V%3 · String %4", cursor.barIndex + 1, cursor.beatIndex + 1, cursor.voiceIndex + 1, cursor.string),
                         color = BORDER_AMBER,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -211,7 +212,7 @@ fun EditingPalettePanel(
                     onClick = onClose,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) {
-                    Text("Fechar", fontSize = 11.sp)
+                    Text(tr("Close"), fontSize = 11.sp)
                 }
             }
 
@@ -223,7 +224,7 @@ fun EditingPalettePanel(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Vozes & Navegação & Histórico
-                PaletteSection("Vozes & Navegação") {
+                PaletteSection(tr("Voices & Navigation")) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -247,14 +248,14 @@ fun EditingPalettePanel(
                             onNavigated()
                         }
                         PaletteBtn(
-                            label = "Desfazer",
+                            label = tr("Undo"),
                             enabled = editor.canUndo,
                             modifier = Modifier.weight(1.4f),
                         ) {
                             if (editor.undo()) onMutated()
                         }
                         PaletteBtn(
-                            label = "Refazer",
+                            label = tr("Redo"),
                             enabled = editor.canRedo,
                             modifier = Modifier.weight(1.4f),
                         ) {
@@ -281,7 +282,7 @@ fun EditingPalettePanel(
                 }
 
                 // Durações
-                PaletteSection("Duração") {
+                PaletteSection(tr("Duration")) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -337,7 +338,7 @@ fun EditingPalettePanel(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         PaletteBtn(
-                            label = if (smuflFont != null) "Quiáltera" else "3 (Quiáltera)",
+                            label = if (smuflFont != null) tr("Tuplet") else tr("3 (Tuplet)"),
                             selected = currentBeat?.tuplet != null,
                             glyph = SmuflGlyphs.TUPLET_3,
                             smuflFont = smuflFont,
@@ -349,7 +350,7 @@ fun EditingPalettePanel(
                             editor.toggleTriplet(); onMutated()
                         }
                         PaletteBtn(
-                            label = "Pausa",
+                            label = tr("Rest"),
                             selected = currentBeat?.isRest == true,
                             amber = true,
                             glyph = SmuflGlyphs.REST_QUARTER,
@@ -388,7 +389,7 @@ fun EditingPalettePanel(
                 }
 
                 // Casas 0..24 + Beat ops
-                PaletteSection("Casas & Batidas") {
+                PaletteSection(tr("Frets & Beats")) {
                     val fretRows = (0..24).toList().chunked(5)
                     fretRows.forEach { rowFrets ->
                         Row(
@@ -424,7 +425,7 @@ fun EditingPalettePanel(
                 }
 
                 // Efeitos & Articulações
-                PaletteSection("Efeitos & Articulações") {
+                PaletteSection(tr("Effects & Articulations")) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -469,7 +470,7 @@ fun EditingPalettePanel(
                         }
                     }
 
-                    Text("Articulação", color = MUTED_TEXT, fontSize = 10.sp)
+                    Text(tr("Articulation"), color = MUTED_TEXT, fontSize = 10.sp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -532,7 +533,7 @@ fun EditingPalettePanel(
                         }
                     }
 
-                    Text("Palheta / Técnica", color = MUTED_TEXT, fontSize = 10.sp)
+                    Text(tr("Pick / Technique"), color = MUTED_TEXT, fontSize = 10.sp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -624,7 +625,7 @@ fun EditingPalettePanel(
                         }
                     }
 
-                    Text("Slides", color = MUTED_TEXT, fontSize = 10.sp)
+                    Text(tr("Slides"), color = MUTED_TEXT, fontSize = 10.sp)
                     SLIDE_ITEMS.chunked(3).forEach { slideRow ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -644,7 +645,7 @@ fun EditingPalettePanel(
                         }
                     }
 
-                    Text("Harmônicos", color = MUTED_TEXT, fontSize = 10.sp)
+                    Text(tr("Harmonics"), color = MUTED_TEXT, fontSize = 10.sp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -662,7 +663,7 @@ fun EditingPalettePanel(
                         }
                     }
 
-                    Text("Bend", color = MUTED_TEXT, fontSize = 10.sp)
+                    Text(tr("Bend"), color = MUTED_TEXT, fontSize = 10.sp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -694,7 +695,7 @@ fun EditingPalettePanel(
                             }
                         }
                         PaletteBtn(
-                            label = "Curva...",
+                            label = tr("Curve..."),
                             selected = currentNote?.effects?.bendPoints?.isNotEmpty() == true,
                             amber = true,
                             modifier = Modifier.weight(1f),
@@ -705,14 +706,14 @@ fun EditingPalettePanel(
                 }
 
                 // Grace & Dedilhado
-                PaletteSection("Grace & Dedilhado") {
+                PaletteSection(tr("Grace & Fingering")) {
                     val hasGrace = currentNote?.effects?.graceNote != null
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         PaletteBtn(
-                            label = "Grace Note...",
+                            label = tr("Grace Note..."),
                             selected = hasGrace,
                             amber = true,
                             modifier = Modifier.weight(1.6f),
@@ -735,7 +736,7 @@ fun EditingPalettePanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Mão Esq:",
+                            text = tr("Left hand:"),
                             color = MUTED_TEXT,
                             fontSize = 10.sp,
                             modifier = Modifier.width(50.dp),
@@ -760,7 +761,7 @@ fun EditingPalettePanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Mão Dir:",
+                            text = tr("Right hand:"),
                             color = MUTED_TEXT,
                             fontSize = 10.sp,
                             modifier = Modifier.width(50.dp),
@@ -782,7 +783,7 @@ fun EditingPalettePanel(
                 }
 
                 // Dinâmica
-                PaletteSection("Dinâmica") {
+                PaletteSection(tr("Dynamics")) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -805,7 +806,7 @@ fun EditingPalettePanel(
                 }
 
                 // Texto / Letra
-                PaletteSection("Texto / Letra") {
+                PaletteSection(tr("Text / Lyrics")) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = Color(0xFF15181F),
@@ -820,7 +821,7 @@ fun EditingPalettePanel(
                         ) {
                             if (beatText.isEmpty()) {
                                 Text(
-                                    text = "Texto ou letra do beat...",
+                                    text = tr("Beat text or lyric..."),
                                     color = Color(0xFF6B7280),
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -849,7 +850,7 @@ fun EditingPalettePanel(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         PaletteBtn(
-                            label = "Aplicar",
+                            label = tr("Apply"),
                             enabled = currentBeat != null,
                             modifier = Modifier.weight(1f),
                         ) {
@@ -857,7 +858,7 @@ fun EditingPalettePanel(
                             onMutated()
                         }
                         PaletteBtn(
-                            label = "Limpar",
+                            label = tr("Clear"),
                             enabled = currentBeat != null && (!currentBeat.text.isNullOrBlank() || beatText.isNotEmpty()),
                             modifier = Modifier.weight(1f),
                         ) {
@@ -869,12 +870,12 @@ fun EditingPalettePanel(
                 }
 
                 // Compasso & Acorde
-                PaletteSection("Compasso & Acorde") {
+                PaletteSection(tr("Bar & Chord")) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        PaletteBtn("+Comp", modifier = Modifier.weight(1f)) {
+                        PaletteBtn(tr("+Bar"), modifier = Modifier.weight(1f)) {
                             editor.appendBar(); onMutated()
                         }
                         PaletteBtn("Ins", modifier = Modifier.weight(1f)) {
@@ -888,20 +889,20 @@ fun EditingPalettePanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        PaletteBtn("Cop B", modifier = Modifier.weight(1f)) {
+                        PaletteBtn(tr("Copy Beat"), modifier = Modifier.weight(1f)) {
                             onCopyBeat()
                         }
-                        PaletteBtn("Col B", enabled = copiedBeatAvailable, modifier = Modifier.weight(1f)) {
+                        PaletteBtn(tr("Paste Beat"), enabled = copiedBeatAvailable, modifier = Modifier.weight(1f)) {
                             onPasteBeat()
                         }
-                        PaletteBtn("Cop C", modifier = Modifier.weight(1f)) {
+                        PaletteBtn(tr("Copy Bar"), modifier = Modifier.weight(1f)) {
                             onCopyBar()
                         }
-                        PaletteBtn("Col C", enabled = copiedBarAvailable, modifier = Modifier.weight(1f)) {
+                        PaletteBtn(tr("Paste Bar"), enabled = copiedBarAvailable, modifier = Modifier.weight(1f)) {
                             onPasteBar()
                         }
                     }
-                    val chordLabel = currentBeat?.chordName?.takeIf { it.isNotBlank() }?.let { "Acorde: $it" } ?: "Acorde..."
+                    val chordLabel = currentBeat?.chordName?.takeIf { it.isNotBlank() }?.let { tr("Chord: %1", it) } ?: tr("Chord...")
                     PaletteBtn(
                         label = chordLabel,
                         selected = !currentBeat?.chordName.isNullOrBlank(),

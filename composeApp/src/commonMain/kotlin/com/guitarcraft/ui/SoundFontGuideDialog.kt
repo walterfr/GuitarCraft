@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +45,7 @@ fun SoundFontGuideDialog(
 ) {
     val hasCustomSoundFont = !savedSoundFontPath.isNullOrBlank()
     val activeLabel = loadedSoundFontName?.takeIf { it.isNotBlank() }
-        ?: "Sintetizador padrão do sistema"
+        ?: tr("System default synthesizer")
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -68,13 +69,13 @@ fun SoundFontGuideDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "SoundFont (.sf2)",
+                        text = tr("SoundFont (.sf2)"),
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = if (hasCustomSoundFont) "Customizado" else "Padrão",
+                        text = if (hasCustomSoundFont) tr("Custom") else tr("Default"),
                         color = if (hasCustomSoundFont) SF_GREEN else SF_MUTED,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -93,7 +94,7 @@ fun SoundFontGuideDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "Sintetizador ativo",
+                            text = tr("Active synthesizer"),
                             color = SF_MUTED,
                             fontSize = 11.sp,
                         )
@@ -105,7 +106,7 @@ fun SoundFontGuideDialog(
                         )
                         if (hasCustomSoundFont) {
                             Text(
-                                text = "Caminho salvo",
+                                text = tr("Saved path"),
                                 color = SF_MUTED,
                                 fontSize = 11.sp,
                                 modifier = Modifier.padding(top = 2.dp),
@@ -123,15 +124,15 @@ fun SoundFontGuideDialog(
                 // Instructions
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Como usar um SoundFont",
+                        text = tr("How to use a SoundFont"),
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "1. Baixe um arquivo .sf2 aberto compatível com General MIDI.\n" +
-                            "2. Clique em \"Selecionar arquivo .sf2...\" abaixo para carregá-lo.\n" +
-                            "3. O caminho escolhido fica salvo automaticamente para as próximas execuções.",
+                        text = tr("1. Download an open .sf2 file compatible with General MIDI.\n") +
+                            tr("2. Click \"Select .sf2 file...\" below to load it.\n") +
+                            tr("3. The chosen path is saved automatically for future runs."),
                         color = SF_MUTED,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
@@ -150,7 +151,7 @@ fun SoundFontGuideDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Bibliotecas .sf2 gratuitas recomendadas",
+                            text = tr("Recommended free .sf2 libraries"),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -158,12 +159,12 @@ fun SoundFontGuideDialog(
                         SoundFontRecommendationRow(
                             name = "FluidR3_GM",
                             license = "MIT",
-                            summary = "Banco General MIDI completo (~140 MB) com guitarras, baixos, teclados e bateria equilibrados.",
+                            summary = tr("Complete General MIDI bank (~140 MB) with balanced guitars, basses, keyboards and drums."),
                         )
                         SoundFontRecommendationRow(
                             name = "GeneralUser GS",
                             license = "Free",
-                            summary = "SoundFont leve (~30 MB), limpo e rápido para reprodução General MIDI.",
+                            summary = tr("Lightweight SoundFont (~30 MB), clean and fast for General MIDI playback."),
                         )
                     }
                 }
@@ -190,7 +191,7 @@ fun SoundFontGuideDialog(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                text = "Selecionar arquivo .sf2...",
+                                text = tr("Select .sf2 file..."),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -203,7 +204,7 @@ fun SoundFontGuideDialog(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             ) {
                                 Text(
-                                    text = "Usar padrão do sistema",
+                                    text = tr("Use system default"),
                                     color = Color.White,
                                     fontSize = 12.sp,
                                 )
@@ -217,7 +218,7 @@ fun SoundFontGuideDialog(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
-                            text = "Fechar",
+                            text = tr("Close"),
                             color = Color.White,
                             fontSize = 12.sp,
                         )

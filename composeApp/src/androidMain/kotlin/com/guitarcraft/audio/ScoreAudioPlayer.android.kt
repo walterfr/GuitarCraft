@@ -1,5 +1,6 @@
 package com.guitarcraft.audio
 
+import com.guitarcraft.i18n.tr
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -295,7 +296,7 @@ actual class ScoreAudioPlayer {
 
     actual fun loadSoundFont(path: String): Result<String> = Result.failure(
         UnsupportedOperationException(
-            "SoundFont .sf2 disponível no Desktop; Android usa sintetizador Karplus-Strong integrado.",
+            tr("SoundFont .sf2 is available on Desktop; Android uses the built-in Karplus-Strong synthesizer."),
         ),
     )
 

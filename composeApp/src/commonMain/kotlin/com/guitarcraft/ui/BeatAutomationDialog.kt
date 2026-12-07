@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -86,13 +87,13 @@ fun BeatAutomationDialog(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Automação de Tempo / Mix",
+                        text = tr("Tempo / Mix Automation"),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Ative as alterações aplicadas a partir deste tempo",
+                        text = tr("Turn on the changes applied from this beat onward"),
                         color = AUTO_MUTED,
                         fontSize = 11.sp,
                     )
@@ -100,8 +101,8 @@ fun BeatAutomationDialog(
 
                 // Tempo (BPM)
                 AutomationParamCard(
-                    title = "Andamento (BPM)",
-                    subtitle = if (tempoEnabled) "$tempoValue BPM" else "Inalterado ($defaultTempo BPM)",
+                    title = tr("Tempo (BPM)"),
+                    subtitle = if (tempoEnabled) "$tempoValue BPM" else tr("Unchanged (%1 BPM)", defaultTempo),
                     enabled = tempoEnabled,
                     onToggle = { tempoEnabled = it },
                     value = tempoValue,
@@ -122,8 +123,8 @@ fun BeatAutomationDialog(
 
                 // Volume (0..127)
                 AutomationParamCard(
-                    title = "Volume da Faixa",
-                    subtitle = if (volumeEnabled) "$volumeValue / 127" else "Inalterado",
+                    title = tr("Track Volume"),
+                    subtitle = if (volumeEnabled) "$volumeValue / 127" else tr("Unchanged"),
                     enabled = volumeEnabled,
                     onToggle = { volumeEnabled = it },
                     value = volumeValue,
@@ -144,8 +145,8 @@ fun BeatAutomationDialog(
 
                 // Pan / Balance (0..127, center 64)
                 AutomationParamCard(
-                    title = "Pan / Balanço",
-                    subtitle = if (balanceEnabled) formatPanLabel(balanceValue) else "Inalterado (Centro 64)",
+                    title = tr("Pan / Balance"),
+                    subtitle = if (balanceEnabled) formatPanLabel(balanceValue) else tr("Unchanged (Center 64)"),
                     enabled = balanceEnabled,
                     onToggle = { balanceEnabled = it },
                     value = balanceValue,
@@ -176,7 +177,7 @@ fun BeatAutomationDialog(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Text(
-                            text = "Remover Automação",
+                            text = tr("Remove Automation"),
                             color = if (initial != null || tempoEnabled || volumeEnabled || balanceEnabled) {
                                 AUTO_DANGER
                             } else {
@@ -191,7 +192,7 @@ fun BeatAutomationDialog(
                             onClick = onDismiss,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("Cancelar", fontSize = 12.sp)
+                            Text(tr("Cancel"), fontSize = 12.sp)
                         }
                         Button(
                             onClick = {
@@ -227,7 +228,7 @@ fun BeatAutomationDialog(
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         ) {
-                            Text("Aplicar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Apply"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -315,7 +316,7 @@ private fun AutomationParamCard(
 }
 
 private fun formatPanLabel(balance: Int): String = when {
-    balance == PAN_CENTER -> "Centro (64)"
-    balance < PAN_CENTER -> "Esq. ${PAN_CENTER - balance} ($balance)"
-    else -> "Dir. ${balance - PAN_CENTER} ($balance)"
+    balance == PAN_CENTER -> tr("Center (64)")
+    balance < PAN_CENTER -> tr("Left %1 (%2)", PAN_CENTER - balance, balance)
+    else -> tr("Right %1 (%2)", balance - PAN_CENTER, balance)
 }

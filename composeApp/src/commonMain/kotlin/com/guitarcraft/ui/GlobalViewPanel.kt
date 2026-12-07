@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,20 +102,20 @@ fun GlobalViewPanel(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "Visão Global (F8)",
+                        text = tr("Track Overview (F8)"),
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    LegendChip(color = GV_CELL_FILLED, label = "Notas")
-                    LegendChip(color = GV_ACTIVE_AMBER, label = "Atual")
-                    LegendChip(color = GV_LOOP_EMERALD, label = "Loop")
+                    LegendChip(color = GV_CELL_FILLED, label = tr("Notes"))
+                    LegendChip(color = GV_ACTIVE_AMBER, label = tr("Current"))
+                    LegendChip(color = GV_LOOP_EMERALD, label = tr("Loop"))
                 }
                 OutlinedButton(
                     onClick = onClose,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text("Fechar", fontSize = 11.sp)
+                    Text(tr("Close"), fontSize = 11.sp)
                 }
             }
 
@@ -139,7 +140,7 @@ fun GlobalViewPanel(
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
-                            text = "Faixas (${score.tracks.size})",
+                            text = tr("Tracks (%1)", score.tracks.size),
                             color = GV_TEXT_MUTED,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -167,7 +168,7 @@ fun GlobalViewPanel(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "${track.index + 1}. ${track.name.ifBlank { "Faixa ${track.index + 1}" }}",
+                                text = "${track.index + 1}. ${track.name.ifBlank { tr("Track %1", track.index + 1) }}",
                                 color = if (audible) Color.White else GV_TEXT_MUTED,
                                 fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,

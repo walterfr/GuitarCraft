@@ -1,5 +1,6 @@
 package com.guitarcraft.tools
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -104,13 +105,13 @@ fun ToolsPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Afinador & Metrônomo",
+                    text = tr("Tuner & Metronome"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
                 OutlinedButton(onClick = onClose) {
-                    Text("Fechar")
+                    Text(tr("Close"))
                 }
             }
 
@@ -130,7 +131,7 @@ fun ToolsPanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Afinador",
+                            text = tr("Tuner"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
@@ -157,13 +158,13 @@ fun ToolsPanel(
                                                 },
                                             )
                                         } else {
-                                            micError = "Permissão de microfone necessária"
+                                            micError = tr("Microphone permission required")
                                         }
                                     }
                                 }
                             },
                         ) {
-                            Text(if (micRunning) "Parar Mic" else "Iniciar Mic")
+                            Text(if (micRunning) tr("Stop Mic") else tr("Start Mic"))
                         }
                     }
 
@@ -315,7 +316,7 @@ fun ToolsPanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Metrônomo",
+                            text = tr("Metronome"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
@@ -345,7 +346,7 @@ fun ToolsPanel(
                                     lastTapMark = now
                                 },
                             ) {
-                                Text("Tap Tempo")
+                                Text(tr("Tap Tempo"))
                             }
 
                             Button(
@@ -362,7 +363,7 @@ fun ToolsPanel(
                                     }
                                 },
                             ) {
-                                Text(if (metronomeRunning) "Parar" else "Iniciar")
+                                Text(if (metronomeRunning) tr("Stop") else tr("Start"))
                             }
                         }
                     }
@@ -423,7 +424,7 @@ fun ToolsPanel(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Tempos:",
+                            text = tr("Beats:"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MUTED_TEXT,
                         )

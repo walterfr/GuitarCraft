@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.I18n
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -16,6 +17,8 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class InspectorTuningTest {
+    init { I18n.language = "pt" } // these tests look nodes up by pt-BR text
+
     // ukulele-style re-entrant tuning: string 4 (G4=67) is higher than string 3 (C4=60)
     private val reEntrant = listOf(69, 64, 60, 67)
 

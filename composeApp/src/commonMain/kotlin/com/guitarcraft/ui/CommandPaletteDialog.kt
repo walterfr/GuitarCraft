@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -159,13 +160,13 @@ fun CommandPaletteDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Paleta de Comandos",
+                        text = tr("Command Palette"),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "↑↓ navegar · Enter executar · Esc fechar",
+                        text = tr("↑↓ navigate · Enter run · Esc close"),
                         color = PALETTE_MUTED,
                         fontSize = 11.sp,
                     )
@@ -176,7 +177,7 @@ fun CommandPaletteDialog(
                     onValueChange = { query = it },
                     placeholder = {
                         Text(
-                            text = "Buscar comando ou digite >Am7, >bar 12, >#12...",
+                            text = tr("Search command or type >Am7, >bar 12, >#12..."),
                             color = PALETTE_MUTED,
                             fontSize = 12.sp,
                         )
@@ -207,9 +208,9 @@ fun CommandPaletteDialog(
                     ) {
                         Text(
                             text = if (query.trimStart().startsWith(">")) {
-                                "Digite >bar 12, >compasso 12, >#12 ou >Am7"
+                                tr("Type >bar 12, >#12 or >Am7")
                             } else {
-                                "Nenhum comando encontrado para \"$query\"."
+                                tr("No commands found for \"%1\".", query)
                             },
                             color = PALETTE_MUTED,
                             fontSize = 12.sp,
@@ -301,7 +302,7 @@ fun CommandPaletteDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${entries.size} ${if (entries.size == 1) "item" else "itens"}",
+                        text = tr(if (entries.size == 1) "%1 item" else "%1 items", entries.size),
                         color = PALETTE_MUTED,
                         fontSize = 11.sp,
                     )
@@ -309,7 +310,7 @@ fun CommandPaletteDialog(
                         onClick = onDismiss,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     ) {
-                        Text("Fechar", fontSize = 12.sp)
+                        Text(tr("Close"), fontSize = 12.sp)
                     }
                 }
             }
@@ -335,8 +336,8 @@ private fun buildPaletteEntries(
                 return listOf(
                     CommandAction(
                         id = "quick_jump_bar_$barNumber",
-                        category = "Compasso",
-                        title = "Ir para o compasso $barNumber",
+                        category = tr("Bar"),
+                        title = tr("Go to bar %1", barNumber),
                         shortcut = ">$rawCommand",
                         enabled = true,
                         onExecute = { onJumpToBar(barNumber - 1) },
@@ -356,8 +357,8 @@ private fun buildPaletteEntries(
         return listOf(
             CommandAction(
                 id = "quick_chord_$rawCommand",
-                category = "Acorde",
-                title = "Aplicar acorde '$rawCommand' no beat atual",
+                category = tr("Chord"),
+                title = tr("Apply chord '%1' to the current beat", rawCommand),
                 shortcut = ">$rawCommand",
                 enabled = true,
                 onExecute = { onQuickChord(rawCommand) },

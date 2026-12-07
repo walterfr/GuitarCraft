@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -101,7 +102,7 @@ fun FretboardPanel(
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = "Braço (${track.name.ifBlank { "Faixa ${track.index + 1}" }})",
+                        text = tr("Fretboard (%1)", track.name.ifBlank { tr("Track %1", track.index + 1) }),
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -109,7 +110,7 @@ fun FretboardPanel(
                         overflow = TextOverflow.Ellipsis,
                     )
                     FbChip(
-                        label = if (showScaleOverlay) "Escala: ON" else "Escala: OFF",
+                        label = if (showScaleOverlay) tr("Scale: ON") else tr("Scale: OFF"),
                         selected = showScaleOverlay,
                         accentColor = FB_SCALE_ROOT,
                     ) {
@@ -120,7 +121,7 @@ fun FretboardPanel(
                     onClick = onClose,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text("Fechar", fontSize = 11.sp)
+                    Text(tr("Close"), fontSize = 11.sp)
                 }
             }
 
@@ -139,7 +140,7 @@ fun FretboardPanel(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Tônica:", color = FB_MUTED, fontSize = 11.sp)
+                        Text(tr("Root:"), color = FB_MUTED, fontSize = 11.sp)
                         MusicTheory.NOTE_NAMES.forEachIndexed { pc, name ->
                             FbChip(
                                 label = name,
@@ -157,7 +158,7 @@ fun FretboardPanel(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Escala:", color = FB_MUTED, fontSize = 11.sp)
+                        Text(tr("Scale:"), color = FB_MUTED, fontSize = 11.sp)
                         scales.forEachIndexed { idx, scale ->
                             FbChip(
                                 label = scale.name,

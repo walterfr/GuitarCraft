@@ -1,5 +1,6 @@
 package com.guitarcraft.ui
 
+import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -67,13 +68,13 @@ fun ScaleFinderDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Detector de Escalas",
+                        text = tr("Scale Detector"),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "${matches.size} ${if (matches.size == 1) "escala" else "escalas"}",
+                        text = tr(if (matches.size == 1) "%1 scale" else "%1 scales", matches.size),
                         color = SCALE_MUTED,
                         fontSize = 11.sp,
                     )
@@ -93,7 +94,7 @@ fun ScaleFinderDialog(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Nenhuma escala identificada para as notas atuais.",
+                                text = tr("No scale identified for the current notes."),
                                 color = SCALE_MUTED,
                                 fontSize = 12.sp,
                             )
@@ -194,7 +195,7 @@ fun ScaleFinderDialog(
                         onClick = onDismiss,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     ) {
-                        Text("Fechar", fontSize = 12.sp)
+                        Text(tr("Close"), fontSize = 12.sp)
                     }
                 }
             }
