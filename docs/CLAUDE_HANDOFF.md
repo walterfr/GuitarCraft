@@ -15,7 +15,7 @@ This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (
     - `GuitarCRAFT-v2.1.0-windows-x64.msi`
     - `GuitarCRAFT-v2.1.0-windows-x64-portable.zip`
 - **Verified Test Baseline (`.\gradlew.bat :core:jvmTest`):**
-  - **22 JUnit suites / 124 tests**, `0` failures, `0` errors, `0` skipped (post-`v2.1.0` `main`: MusicXML directions/grace/fingering, re-entrant tunings, `extendSelectionTo`, new `DoubleDotAccidentalTest` and `MasterBarNotationTest` suites).
+  - **`:core:jvmTest` 26 suites / 152 tests + `:composeApp:desktopTest` 7 Compose UI tests**, `0` failures (2026-12-07, after items 9–16 except 14).
   - `CorpusStressTest` safely no-ops when `GUITARCRAFT_CORPUS_DIR` is unset.
 - **Release Evolution Summary:**
   - `v1.0.0`: KMP + Compose MP core, GP3/GP4/GP5/GPX/GP7/MusicXML/JSON import, `.gp`/`.musicxml`/`.mid` export, Bravura SMuFL rendering, 960 PPQ sequencer, Gervill `.sf2` (Desktop) & Karplus-Strong `AudioTrack` (Android), YIN tuner, metronome, MSI/EXE/APK.
@@ -121,11 +121,11 @@ Get-ChildItem "core\build\test-results\jvmTest\TEST-*.xml" | ForEach-Object { [x
    9. ~~Lyrics~~ **done**: `Track.lyrics` (`LyricLine`), import GP4/GP5 header + GPIF `<Lyrics>`, `.gp` export, `LyricsEditorDialog` (`Ctrl+L`, Faixa menu, command palette), TAB rendering of the first 2 lines under the rhythm marks (active track). Only `californication.gpx` has real lyrics; on-screen rendering not yet checked visually. MusicXML lyrics not done.
    10. ~~GP3/GP4/GP5 grace notes & fingerings~~ **done** (reader only; no binary writer exists). No fixture contains them: decoding covered by `GraceFingeringBytesTest` (hand-built bytes); GP3 byte order follows the public spec, unverified on a real file.
    11. ~~Compose 1.13 `Slider`/`BasicTextField` migration~~ **done**: `ui/ValueSlider.kt` wraps `SliderState` (value re-synced each composition) for all 5 sliders; palette beat-text field on `TextFieldState`. Seek slider checked on AVD; mixer/BPM/automation sliders and the text field only compile-checked.
-   12. Compose UI instrumented tests (infra).
-   13. Design Mode manual bar widths.
+   12. ~~Compose UI tests~~ **done**: desktop `runComposeUiTest` (`org.jetbrains.compose.ui:ui-test`) in `composeApp/src/desktopTest`, run by `:composeApp:desktopTest` (now part of the gate). No Android instrumented tests.
+   13. ~~Manual bar widths~~ **done**: `MasterBar.widthScale` (0.5–3), "Larguras" chip drag handles at barlines (mouse + touch, one undo step) + Inspector "Largura do compasso" −/+/Padrão; persisted in `.gp` as GuitarCRAFT-specific `<GcBarWidth>`. Drag verified on AVD tablet (`TabViewBarWidthDragTest` guards the mode-switched-on case). Unverified: whether other apps tolerate `<GcBarWidth>`.
    14. Piano Grand Staff (multi-staff layout across all renderers).
    15. ~~Fret position optimizer~~ **done**: `edit/FretOptimizer.kt` (Viterbi: chord span + high-fret penalty + hand movement), `ScoreEditor.optimizeFingering(selectionOnly)` one undo step, menu Faixa + command palette. Ties, hammer-on/pull-off and shift/legato slides stay on one string; notes with grace/trill/harmonic stay put. Pitch preserved on every fixture (`FretOptimizerTest`).
-   16. Per-track Amp/Pedalboard DSP (EQ/overdrive/reverb on Gervill + AudioTrack paths) — largest.
+   16. ~~Per-track amp/pedalboard~~ **done**: `Track.fx` (3-band EQ, overdrive, reverb) in `TrackFxProcessor` (WAV export + Android live chain, folded to mono); desktop live playback applies reverb only (CC91), the Inspector says so. `.gp` `<GcTrackFx>`. Not listened to; Android reverb CPU cost unmeasured.
    - Owner-only (not code): Android signing keystore + 4 GitHub secrets; manual device checks (pinch zoom, audio quality, SAF save, mic tuner, tablet landscape).
 4. **Optional Wave 5 — Remaining GP8 Pro Feature Gaps & Tech Debt (detail):**
    - **Done post-`v2.1.0`:** double-dotted durations (`Beat.isDoubleDotted`, `Beat.augment` x7/4) and forced accidentals (`Note.forcedAccidental`, palette `..`/`Acc`), fretboard uses `track.fretCount`, mouse drag / Shift+click / touch long-press range selection on `TabView`. Open caveats: GPIF persists forced accidentals as `<Note><Accidental>` (element name is a best guess, not verified against GP-authored files); MusicXML import turns every `<accidental>` into a forced accidental; no keyboard shortcuts yet for `..`/`Acc`.
