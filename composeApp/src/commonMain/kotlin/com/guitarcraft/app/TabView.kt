@@ -2,7 +2,13 @@ package com.guitarcraft.app
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +40,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
@@ -155,6 +164,8 @@ fun TabView(
     loopEndBar: Int? = null,
     autoScroll: Boolean = true,
     onCellTap: ((barIndex: Int, beatIndex: Int, string: Int) -> Unit)? = null,
+    onRangeStart: ((barIndex: Int, beatIndex: Int, string: Int) -> Unit)? = null,
+    onRangeExtend: ((barIndex: Int, beatIndex: Int) -> Unit)? = null,
     zoomScale: Float = 1.0f,
     lightPaperTheme: Boolean = false,
     showAllTracks: Boolean = false,
@@ -467,12 +478,85 @@ fun TabView(
                 .horizontalScroll(hScrollState)
                 .padding(12.dp),
         ) {
+        fun hitCell(offset: Offset): Triple<Int, Int, Int>? {
+            val dp = density.density * zoom
+            val leftMargin = leftMarginDp * dp
+            val notationHeight = notationHeightDp * dp
+            val notationToTabGap = notationToTabGapDp * dp
+            val tabLineSpacing = tabLineSpacingDp * dp
+
+            if (isMultiTrack) {
+                val sys = multiTrackSystems.firstOrNull { s ->
+                    val sTop = s.yOffsetDp * dp
+                    offset.y in sTop..(sTop + s.heightDp * dp)
+                } ?: return null
+
+                val strip = sys.tracks.firstOrNull { st ->
+                    val stTop = (sys.yOffsetDp + st.yOffsetInSystemDp) * dp
+                    offset.y in stTop..(stTop + st.stripHeightDp * dp)
+                } ?: sys.tracks.minByOrNull { st ->
+                    val stMid = (sys.yOffsetDp + st.yOffsetInSystemDp + st.stripHeightDp * 0.5f) * dp
+                    abs(offset.y - stMid)
+                } ?: return null
+
+                val bar = strip.bars.firstOrNull { b ->
+                    val bx = leftMargin + b.x * dp
+                    offset.x in bx..(bx + b.width * dp)
+                } ?: return null
+
+                val beatIndex = bar.beats.minByOrNull { bl ->
+                    abs(offset.x - (leftMargin + (bar.x + bl.xInBar) * dp + 5f * dp))
+                }?.beatIndex ?: 0
+
+                val staffTop = (sys.yOffsetDp + strip.yOffsetInSystemDp + strip.aboveSpaceDp) * dp
+                val tabTop = if (showStandardNotation) {
+                    staffTop + notationHeight + notationToTabGap
+                } else {
+                    staffTop
+                }
+                val string = (((offset.y - tabTop) / tabLineSpacing).roundToInt() + 1)
+                    .coerceIn(1, strip.scoreLayout.stringCount)
+
+                return Triple(bar.barIndex, beatIndex, string)
+            } else {
+                val topMargin = topMarginDp * dp
+                val aboveSpace = aboveSpaceDp * dp
+                val systemStep = systemStepDp * dp
+
+                val system = scoreLayout.systems.firstOrNull { sys ->
+                    val sTop = topMargin + sys.systemIndex * systemStep - aboveSpace
+                    offset.y in sTop..(sTop + systemStep)
+                } ?: return null
+
+                val bar = system.bars.firstOrNull { b ->
+                    val bx = leftMargin + b.x * dp
+                    offset.x in bx..(bx + b.width * dp)
+                } ?: return null
+
+                val beatIndex = bar.beats.minByOrNull { bl ->
+                    abs(offset.x - (leftMargin + (bar.x + bl.xInBar) * dp + 5f * dp))
+                }?.beatIndex ?: 0
+
+                val staffTop = topMargin + system.systemIndex * systemStep
+                val tabTop = if (showStandardNotation) {
+                    staffTop + notationHeight + notationToTabGap
+                } else {
+                    staffTop
+                }
+                val string = (((offset.y - tabTop) / tabLineSpacing).roundToInt() + 1)
+                    .coerceIn(1, scoreLayout.stringCount)
+
+                return Triple(bar.barIndex, beatIndex, string)
+            }
+        }
+
         val canvasModifier = Modifier
             .width(totalWidthDp)
             .height(totalHeightDp)
             .let { base ->
                 if (onCellTap != null) {
-                    base.pointerInput(
+                    base
+                        .pointerInput(
                         scoreLayout,
                         multiTrackSystems,
                         isMultiTrack,
@@ -483,75 +567,61 @@ fun TabView(
                         onCellTap,
                     ) {
                         detectTapGestures { offset ->
-                            val dp = 1.dp.toPx() * zoom
-                            val leftMargin = leftMarginDp * dp
-                            val notationHeight = notationHeightDp * dp
-                            val notationToTabGap = notationToTabGapDp * dp
-                            val tabLineSpacing = tabLineSpacingDp * dp
-
-                            if (isMultiTrack) {
-                                val sys = multiTrackSystems.firstOrNull { s ->
-                                    val sTop = s.yOffsetDp * dp
-                                    offset.y in sTop..(sTop + s.heightDp * dp)
-                                } ?: return@detectTapGestures
-
-                                val strip = sys.tracks.firstOrNull { st ->
-                                    val stTop = (sys.yOffsetDp + st.yOffsetInSystemDp) * dp
-                                    offset.y in stTop..(stTop + st.stripHeightDp * dp)
-                                } ?: sys.tracks.minByOrNull { st ->
-                                    val stMid = (sys.yOffsetDp + st.yOffsetInSystemDp + st.stripHeightDp * 0.5f) * dp
-                                    abs(offset.y - stMid)
-                                } ?: return@detectTapGestures
-
-                                val bar = strip.bars.firstOrNull { b ->
-                                    val bx = leftMargin + b.x * dp
-                                    offset.x in bx..(bx + b.width * dp)
-                                } ?: return@detectTapGestures
-
-                                val beatIndex = bar.beats.minByOrNull { bl ->
-                                    abs(offset.x - (leftMargin + (bar.x + bl.xInBar) * dp + 5f * dp))
-                                }?.beatIndex ?: 0
-
-                                val staffTop = (sys.yOffsetDp + strip.yOffsetInSystemDp + strip.aboveSpaceDp) * dp
-                                val tabTop = if (showStandardNotation) {
-                                    staffTop + notationHeight + notationToTabGap
-                                } else {
-                                    staffTop
-                                }
-                                val string = (((offset.y - tabTop) / tabLineSpacing).roundToInt() + 1)
-                                    .coerceIn(1, strip.scoreLayout.stringCount)
-
-                                onCellTap(bar.barIndex, beatIndex, string)
-                            } else {
-                                val topMargin = topMarginDp * dp
-                                val aboveSpace = aboveSpaceDp * dp
-                                val systemStep = systemStepDp * dp
-
-                                val system = scoreLayout.systems.firstOrNull { sys ->
-                                    val sTop = topMargin + sys.systemIndex * systemStep - aboveSpace
-                                    offset.y in sTop..(sTop + systemStep)
-                                } ?: return@detectTapGestures
-
-                                val bar = system.bars.firstOrNull { b ->
-                                    val bx = leftMargin + b.x * dp
-                                    offset.x in bx..(bx + b.width * dp)
-                                } ?: return@detectTapGestures
-
-                                val beatIndex = bar.beats.minByOrNull { bl ->
-                                    abs(offset.x - (leftMargin + (bar.x + bl.xInBar) * dp + 5f * dp))
-                                }?.beatIndex ?: 0
-
-                                val staffTop = topMargin + system.systemIndex * systemStep
-                                val tabTop = if (showStandardNotation) {
-                                    staffTop + notationHeight + notationToTabGap
-                                } else {
-                                    staffTop
-                                }
-                                val string = (((offset.y - tabTop) / tabLineSpacing).roundToInt() + 1)
-                                    .coerceIn(1, scoreLayout.stringCount)
-
-                                onCellTap(bar.barIndex, beatIndex, string)
+                            hitCell(offset)?.let { (b, i, str) -> onCellTap(b, i, str) }
+                        }
+                    }
+                    .pointerInput(
+                        scoreLayout,
+                        multiTrackSystems,
+                        isMultiTrack,
+                        track,
+                        showStandardNotation,
+                        zoom,
+                        hasChordDiagramsOnTrack,
+                        onRangeStart,
+                        onRangeExtend,
+                    ) {
+                        // Mouse: primary-button drag selects a beat range; Shift+click extends it.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed || onRangeStart == null || onRangeExtend == null) return@awaitEachGesture
+                            if (currentEvent.keyboardModifiers.isShiftPressed) {
+                                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                                hitCell(up.position)?.let { (b, i, _) -> up.consume(); onRangeExtend(b, i) }
+                                return@awaitEachGesture
                             }
+                            val (ab, ai, astr) = hitCell(down.position) ?: return@awaitEachGesture
+                            if (awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } == null) return@awaitEachGesture
+                            onRangeStart(ab, ai, astr)
+                            drag(down.id) { change ->
+                                change.consume()
+                                hitCell(change.position)?.let { (b, i, _) -> onRangeExtend(b, i) }
+                            }
+                        }
+                    }
+                    .pointerInput(
+                        scoreLayout,
+                        multiTrackSystems,
+                        isMultiTrack,
+                        track,
+                        showStandardNotation,
+                        zoom,
+                        hasChordDiagramsOnTrack,
+                        onRangeStart,
+                        onRangeExtend,
+                    ) {
+                        // Touch: long-press then drag selects; plain drag still scrolls.
+                        if (onRangeStart != null && onRangeExtend != null) {
+                            var started = false
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { offset ->
+                                    started = hitCell(offset)?.also { (b, i, str) -> onRangeStart(b, i, str) } != null
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    if (started) hitCell(change.position)?.let { (b, i, _) -> onRangeExtend(b, i) }
+                                },
+                            )
                         }
                     }
                 } else {

@@ -1353,4 +1353,17 @@ class ScoreEditorTest {
         // No section before bar 0
         assertFalse(editor.jumpToPrevSection())
     }
+
+    @Test
+    fun extendSelectionToSpansBarsFromAnchorAndFlipsBackward() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 3))
+        editor.setCursor(1, 0, 1)
+        editor.extendSelectionTo(2, 0)
+        assertEquals(BeatPosition(1, 0), editor.selection?.anchor)
+        assertEquals(BeatPosition(2, 0), editor.selection?.focus)
+        editor.extendSelectionTo(0, 0)
+        assertEquals(BeatPosition(1, 0), editor.selection?.anchor)
+        assertEquals(BeatPosition(0, 0), editor.selection?.start)
+        assertTrue(editor.selection!!.contains(0, 0))
+    }
 }

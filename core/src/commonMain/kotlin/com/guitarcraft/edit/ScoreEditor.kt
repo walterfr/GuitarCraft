@@ -177,6 +177,12 @@ class ScoreEditor(
 
     fun extendSelectionRight() = extendSelection(stepRight(clampCursor(score, cursor)))
 
+    /** Extends (or starts) the selection from the current anchor to the given beat; used by pointer drag. */
+    fun extendSelectionTo(barIndex: Int, beatIndex: Int) {
+        val c = clampCursor(score, cursor)
+        extendSelection(clampCursor(score, c.copy(barIndex = barIndex, beatIndex = beatIndex)))
+    }
+
     fun moveUp() {
         val c = clampCursor(score, cursor)
         cursor = clampCursor(score, c.copy(string = c.string - 1))

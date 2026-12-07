@@ -1248,6 +1248,21 @@ fun GuitarCraftApp(
                                             enableMultirests = enableMultirests,
                                             focusActiveTrack = focusActiveTrack,
                                             horizontalLayout = horizontalLayout,
+                                            onRangeStart = { barIdx, beatIdx, str ->
+                                                try { focusRequester.requestFocus() } catch (_: Throwable) {}
+                                                if (showPalette) {
+                                                    editor.setCursor(barIdx, beatIdx, str)
+                                                    syncFromEditor(false)
+                                                    fretBuffer.reset()
+                                                }
+                                            },
+                                            onRangeExtend = { barIdx, beatIdx ->
+                                                if (showPalette) {
+                                                    editor.extendSelectionTo(barIdx, beatIdx)
+                                                    syncFromEditor(false)
+                                                }
+                                            },
+
                                             onCellTap = { barIdx, beatIdx, str ->
                                                 try { focusRequester.requestFocus() } catch (_: Throwable) {}
                                                 if (showPalette) {
@@ -1558,6 +1573,21 @@ fun GuitarCraftApp(
                                         enableMultirests = enableMultirests,
                                         focusActiveTrack = focusActiveTrack,
                                         horizontalLayout = horizontalLayout,
+                                        onRangeStart = { barIdx, beatIdx, str ->
+                                            try { focusRequester.requestFocus() } catch (_: Throwable) {}
+                                            if (showPalette) {
+                                                editor.setCursor(barIdx, beatIdx, str)
+                                                syncFromEditor(false)
+                                                fretBuffer.reset()
+                                            }
+                                        },
+                                        onRangeExtend = { barIdx, beatIdx ->
+                                            if (showPalette) {
+                                                editor.extendSelectionTo(barIdx, beatIdx)
+                                                syncFromEditor(false)
+                                            }
+                                        },
+
                                         onCellTap = { barIdx, beatIdx, str ->
                                             try { focusRequester.requestFocus() } catch (_: Throwable) {}
                                             if (showPalette) {
