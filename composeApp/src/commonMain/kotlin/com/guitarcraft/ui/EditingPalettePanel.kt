@@ -74,7 +74,7 @@ private val BTN_ACTIVE_AMBER_BG = Color(0xFF45361B)
 private val BTN_DISABLED_BG = Color(0xFF1D222A)
 private val BORDER_IDLE = Color(0xFF333B48)
 private val BORDER_BLUE = Color(0xFF60A5FA)
-private val BORDER_AMBER = Color(0xFFFBBF24)
+private val BORDER_AMBER = Color(0xFFE8A23A)
 private val MUTED_TEXT = Color(0xFF9CA3AF)
 
 private data class DurationItem(

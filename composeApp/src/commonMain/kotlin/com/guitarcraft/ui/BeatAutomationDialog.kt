@@ -39,7 +39,7 @@ import kotlin.math.roundToInt
 private val AUTO_DIALOG_BG = Color(0xFF1E232B)
 private val AUTO_CARD_BG = Color(0xFF252B36)
 private val AUTO_BORDER = Color(0xFF333C4A)
-private val AUTO_AMBER = Color(0xFFFBBF24)
+private val AUTO_AMBER = Color(0xFFE8A23A)
 private val AUTO_ACCENT = Color(0xFF60A5FA)
 private val AUTO_MUTED = Color(0xFF9CA3AF)
 private val AUTO_DANGER = Color(0xFFF87171)

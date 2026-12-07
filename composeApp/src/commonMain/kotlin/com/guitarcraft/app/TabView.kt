@@ -103,21 +103,21 @@ private val DarkPalette = TabPalette(
     line = Color(0xFF4B5563),
     notationLine = Color(0xFF5A6577),
     barLine = Color(0xFF9CA3AF),
-    text = Color(0xFFF3F4F6),
+    text = Color(0xFFEFE9DC), // brand paper
     mutedText = Color(0xFF9CA3AF),
     accent = Color(0xFF60A5FA),
     loop = Color(0xFF10B981),
-    bend = Color(0xFFFBBF24),
+    bend = Color(0xFFE8A23A),
     articulation = Color(0xFFCBD5E1),
     stem = Color(0xFFD1D5DB),
 )
 
 private val LightPaperPalette = TabPalette(
-    bg = Color(0xFFFAF9F6),
+    bg = Color(0xFFEFE9DC), // brand paper
     line = Color(0xFF6B7280),
     notationLine = Color(0xFF6B7280),
     barLine = Color(0xFF4B5563),
-    text = Color(0xFF111827),
+    text = Color(0xFF0B0B0C), // brand ink
     mutedText = Color(0xFF6B7280),
     accent = Color(0xFF2563EB),
     loop = Color(0xFF059669),

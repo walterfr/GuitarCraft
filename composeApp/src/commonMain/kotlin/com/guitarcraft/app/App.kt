@@ -541,7 +541,19 @@ fun GuitarCraftApp(
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    // Brand palette from the app icon (harpy eagle): field amber, ink, paper — used discreetly as accents.
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Color(0xFFE8A23A),
+            onPrimary = Color(0xFF0B0B0C),
+            primaryContainer = Color(0xFF45361B),
+            onPrimaryContainer = Color(0xFFEFE9DC),
+            secondaryContainer = Color(0xFF3A3225),
+            onSecondaryContainer = Color(0xFFEFE9DC),
+            onBackground = Color(0xFFEFE9DC),
+            onSurface = Color(0xFFEFE9DC),
+        ),
+    ) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -1131,8 +1143,8 @@ fun GuitarCraftApp(
                         onOpenCommandPalette = { showCommandPalette = true },
                     )
 
-                    // Track selector strip
-                    Row(
+                    // Track selector strip (only useful with more than one track)
+                    if (currentScore.tracks.size > 1) Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color(0xFF181B20))
@@ -1198,7 +1210,13 @@ fun GuitarCraftApp(
 
                     if (activeTrack != null) {
                         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            val isWide = maxWidth >= 960.dp
+                            // Side panels also in landscape (phones/tablets lying down); stacked only in portrait.
+                            val isWide = maxWidth >= 960.dp || (maxWidth >= 600.dp && maxWidth > maxHeight)
+                            // Palette + Inspector together only when there is room; otherwise opening one closes the other.
+                            val roomForBoth = maxWidth >= 960.dp
+                            val workspaceHeight = maxHeight
+                            LaunchedEffect(showPalette, roomForBoth) { if (showPalette && !roomForBoth) showInspector = false }
+                            LaunchedEffect(showInspector, roomForBoth) { if (showInspector && !roomForBoth) showPalette = false }
 
                             if (isWide) {
                                 Column(modifier = Modifier.fillMaxSize()) {
@@ -1412,7 +1430,7 @@ fun GuitarCraftApp(
                                             },
                                             onRequestMicPermission = onRequestMicPermission,
                                             onCloseDock = { bottomDock = BottomDock.NONE },
-                                            modifier = Modifier.fillMaxWidth().heightIn(max = 265.dp),
+                                            modifier = Modifier.fillMaxWidth().heightIn(max = minOf(265.dp, workspaceHeight * 0.5f)),
                                         )
                                     }
                                 }
@@ -2160,7 +2178,7 @@ private fun TopMenuBar(
     ) {
         Text(
             text = "GuitarCRAFT",
-            color = Color(0xFFFBBF24),
+            color = Color(0xFFE8A23A),
             fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.padding(horizontal = 6.dp),
@@ -2462,11 +2480,13 @@ private fun TransportAndLcdBar(
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         val isCompact = maxWidth < 860.dp
+        // Short windows (phone landscape): transport + view toggles share one scrolling row.
+        val isShort = maxHeight < 520.dp
 
         @Composable
-        fun transportButtons() {
+        fun transportButtons(scroll: Boolean = true) {
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                modifier = if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -2587,9 +2607,9 @@ private fun TransportAndLcdBar(
         }
 
         @Composable
-        fun viewToggles() {
+        fun viewToggles(scroll: Boolean = true) {
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                modifier = if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -2689,7 +2709,19 @@ private fun TransportAndLcdBar(
             }
         }
 
-        if (isCompact) {
+        if (isShort) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                lcdPanel(Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    transportButtons(scroll = false)
+                    viewToggles(scroll = false)
+                }
+            }
+        } else if (isCompact) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 lcdPanel(Modifier.fillMaxWidth())
                 transportButtons()

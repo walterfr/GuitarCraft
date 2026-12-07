@@ -37,7 +37,7 @@ private val TRACK_ROW_BG = Color(0xFF222731)
 private val TRACK_ROW_SELECTED_BG = Color(0xFF28303D)
 private val SELECTED_BORDER = Color(0xFF60A5FA)
 private val MUTE_COLOR = Color(0xFFF87171)
-private val SOLO_COLOR = Color(0xFFFBBF24)
+private val SOLO_COLOR = Color(0xFFE8A23A)
 private val MUTED_TEXT = Color(0xFF9CA3AF)
 
 @Composable

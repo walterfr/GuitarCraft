@@ -40,7 +40,7 @@ private val CHECK_CARD_BG = Color(0xFF222731)
 private val CHECK_BORDER = Color(0xFF333C4A)
 private val CHECK_ACCENT = Color(0xFF60A5FA)
 private val CHECK_GREEN = Color(0xFF34D399)
-private val CHECK_AMBER = Color(0xFFFBBF24)
+private val CHECK_AMBER = Color(0xFFE8A23A)
 private val CHECK_RED = Color(0xFFF87171)
 private val CHECK_MUTED = Color(0xFF9CA3AF)
 

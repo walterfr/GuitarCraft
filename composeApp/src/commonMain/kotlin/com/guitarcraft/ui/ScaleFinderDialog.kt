@@ -38,7 +38,7 @@ private val SCALE_BORDER = Color(0xFF333C4A)
 private val SCALE_TRACK_BG = Color(0xFF13171E)
 private val SCALE_GREEN = Color(0xFF34D399)
 private val SCALE_ACCENT = Color(0xFF60A5FA)
-private val SCALE_AMBER = Color(0xFFFBBF24)
+private val SCALE_AMBER = Color(0xFFE8A23A)
 private val SCALE_MUTED = Color(0xFF9CA3AF)
 
 @Composable

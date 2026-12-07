@@ -41,7 +41,7 @@ private val DK_GROUP_BG = Color(0xFF222731)
 private val DK_PAD_BG = Color(0xFF2A313D)
 private val DK_PAD_ACTIVE_BG = Color(0xFF45361B)
 private val DK_BORDER_IDLE = Color(0xFF333B48)
-private val DK_ACTIVE_AMBER = Color(0xFFFBBF24)
+private val DK_ACTIVE_AMBER = Color(0xFFE8A23A)
 private val DK_ACTIVE_SUBTEXT = Color(0xFFFDE68A)
 private val DK_MUTED = Color(0xFF9CA3AF)
 

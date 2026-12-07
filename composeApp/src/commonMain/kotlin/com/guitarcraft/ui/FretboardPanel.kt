@@ -56,7 +56,7 @@ private val FB_INLAY = Color(0xFF8E9AAF)
 private val FB_STRING = Color(0xFFD1D5DB)
 private val FB_SCALE_ROOT = Color(0xFF10B981)
 private val FB_SCALE_NOTE = Color(0xFF3B82F6)
-private val FB_ACTIVE_AMBER = Color(0xFFFBBF24)
+private val FB_ACTIVE_AMBER = Color(0xFFE8A23A)
 private val FB_ACTIVE_BLUE = Color(0xFF60A5FA)
 private val FB_MUTED = Color(0xFF9CA3AF)
 

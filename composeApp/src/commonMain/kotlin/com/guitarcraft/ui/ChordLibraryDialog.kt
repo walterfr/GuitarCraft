@@ -48,7 +48,7 @@ import com.guitarcraft.theory.MusicTheory
 private val CHORD_DIALOG_BG = Color(0xFF1A1E25)
 private val CHORD_CARD_BG = Color(0xFF222731)
 private val CHORD_ACCENT = Color(0xFF60A5FA)
-private val CHORD_AMBER = Color(0xFFFBBF24)
+private val CHORD_AMBER = Color(0xFFE8A23A)
 private val CHORD_MUTED = Color(0xFF9CA3AF)
 
 private val ROOT_FILTERS = listOf("Todos", "C", "D", "E", "F", "G", "A", "B")

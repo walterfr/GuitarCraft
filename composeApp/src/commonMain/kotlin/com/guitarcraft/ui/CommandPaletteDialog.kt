@@ -50,7 +50,7 @@ private val PALETTE_ROW_BG = Color(0xFF252B35)
 private val PALETTE_ROW_SELECTED = Color(0xFF2D3A4F)
 private val PALETTE_BORDER = Color(0xFF333C4A)
 private val PALETTE_ACCENT = Color(0xFF60A5FA)
-private val PALETTE_AMBER = Color(0xFFFBBF24)
+private val PALETTE_AMBER = Color(0xFFE8A23A)
 private val PALETTE_MUTED = Color(0xFF9CA3AF)
 
 private val BAR_JUMP_REGEX = Regex("^(?:bar|compasso|#)\\s*(\\d+)$", RegexOption.IGNORE_CASE)

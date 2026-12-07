@@ -45,10 +45,10 @@ private val GV_ROW_SELECTED_BG = Color(0xFF273142)
 private val GV_CELL_EMPTY = Color(0xFF171B22)
 private val GV_CELL_FILLED = Color(0xFF3B82F6)
 private val GV_CELL_FILLED_MUTED = Color(0xFF475569)
-private val GV_ACTIVE_AMBER = Color(0xFFFBBF24)
+private val GV_ACTIVE_AMBER = Color(0xFFE8A23A)
 private val GV_LOOP_EMERALD = Color(0xFF10B981)
 private val GV_MUTE_RED = Color(0xFFF87171)
-private val GV_SOLO_AMBER = Color(0xFFFBBF24)
+private val GV_SOLO_AMBER = Color(0xFFE8A23A)
 private val GV_TEXT_MUTED = Color(0xFF9CA3AF)
 
 private val CELL_WIDTH = 34.dp

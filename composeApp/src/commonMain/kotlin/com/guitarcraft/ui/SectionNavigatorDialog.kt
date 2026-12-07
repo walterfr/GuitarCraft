@@ -54,7 +54,7 @@ private val SEC_CARD_BG = Color(0xFF252B35)
 private val SEC_ROW_CURRENT_BG = Color(0xFF2D3A4F)
 private val SEC_BORDER = Color(0xFF333C4A)
 private val SEC_ACCENT = Color(0xFF60A5FA)
-private val SEC_AMBER = Color(0xFFFBBF24)
+private val SEC_AMBER = Color(0xFFE8A23A)
 private val SEC_MUTED = Color(0xFF9CA3AF)
 private val SEC_DANGER = Color(0xFFF87171)
 

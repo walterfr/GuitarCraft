@@ -52,7 +52,7 @@ private val CARD_BG = Color(0xFF1E2229)
 private val INNER_BG = Color(0xFF16191F)
 private val MUTED_TEXT = Color(0xFF9CA3AF)
 private val IN_TUNE_GREEN = Color(0xFF4ADE80)
-private val CLOSE_AMBER = Color(0xFFFBBF24)
+private val CLOSE_AMBER = Color(0xFFE8A23A)
 private val OFF_CORAL = Color(0xFFF87171)
 private val ACCENT_BLUE = Color(0xFF60A5FA)
 

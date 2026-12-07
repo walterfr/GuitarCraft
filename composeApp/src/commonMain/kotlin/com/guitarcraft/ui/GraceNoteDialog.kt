@@ -44,7 +44,7 @@ private val GRACE_CARD_BG = Color(0xFF252B36)
 private val GRACE_CHIP_BG = Color(0xFF2A313D)
 private val GRACE_BORDER = Color(0xFF333C4A)
 private val GRACE_ACCENT = Color(0xFF60A5FA)
-private val GRACE_AMBER = Color(0xFFFBBF24)
+private val GRACE_AMBER = Color(0xFFE8A23A)
 private val GRACE_MUTED = Color(0xFF9CA3AF)
 private val GRACE_DANGER = Color(0xFFF87171)
 

@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
 private val BACKING_BAR_BG = Color(0xFF141922)
 private val BACKING_CHIP_BG = Color(0xFF1E2532)
 private val BACKING_BORDER = Color(0xFF2C3546)
-private val BACKING_AMBER = Color(0xFFFBBF24)
+private val BACKING_AMBER = Color(0xFFE8A23A)
 private val BACKING_UNPLAYED = Color(0xFF4B5563)
 private val BACKING_MUTED = Color(0xFF9CA3AF)
 private val BACKING_DANGER = Color(0xFFF87171)

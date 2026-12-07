@@ -53,7 +53,7 @@ private val INSP_BG = Color(0xFF1A1E25)
 private val INSP_CARD = Color(0xFF222731)
 private val INSP_CTRL_BG = Color(0xFF2A313D)
 private val INSP_ACCENT = Color(0xFF60A5FA)
-private val INSP_AMBER = Color(0xFFFBBF24)
+private val INSP_AMBER = Color(0xFFE8A23A)
 private val INSP_RED = Color(0xFFF87171)
 private val INSP_MUTED = Color(0xFF9CA3AF)
 
