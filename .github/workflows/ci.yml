@@ -35,7 +35,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run tests and build Desktop JAR & Android APK
-        run: ./gradlew :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug :cli:test --no-daemon --stacktrace
 
       - name: Upload JUnit test results
         if: always()
