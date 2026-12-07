@@ -6,7 +6,7 @@ GuitarCRAFT includes or implements the following open-source assets and open spe
 
 - **Files:**
   - `composeApp/src/desktopMain/resources/fonts/Bravura.otf`
-  - `composeApp/src/androidMain/assets/fonts/Bravura.otf`
+  - `androidApp/src/main/assets/fonts/Bravura.otf`
 - **Author:** Daniel Spreadbury / Steinberg Media Technologies GmbH
 - **License:** SIL Open Font License 1.1 (OFL-1.1) — https://scripts.sil.org/OFL
 - **Standard:** Standard Music Font Layout (SMuFL) — https://www.smufl.org/
