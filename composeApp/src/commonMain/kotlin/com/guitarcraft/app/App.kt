@@ -54,6 +54,7 @@ import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
@@ -587,7 +588,12 @@ fun GuitarCraftApp(
                         }
                     }
 
-                    if (score == null) return@onPreviewKeyEvent false
+                    false
+                }
+                .onKeyEvent { event ->
+                    // Bubble phase: a focused text field consumes typed keys (digits, letters, Space, Backspace, Ctrl+Z)
+                    // before these editor shortcuts see them.
+                    if (event.type != KeyEventType.KeyDown || score == null) return@onKeyEvent false
                     when {
                         event.key == Key.Escape && editorSelection != null -> {
                             editor.clearSelection()
