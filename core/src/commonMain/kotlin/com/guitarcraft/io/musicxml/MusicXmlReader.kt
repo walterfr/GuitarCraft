@@ -332,7 +332,7 @@ class MusicXmlReader {
 
     /** `<lyric number>` => one [LyricLine] per number, starting at the bar of its first syllable; begin/middle join with '-'. */
     private fun parseLyrics(measureEls: List<XmlElement>): List<LyricLine> {
-        val texts = sortedMapOf<String, StringBuilder>()
+        val texts = LinkedHashMap<String, StringBuilder>()
         val starts = HashMap<String, Int>()
         for ((mbIdx, measureEl) in measureEls.withIndex()) {
             for (lyricEl in measureEl.children("note").flatMap { it.children("lyric") }) {
@@ -344,7 +344,8 @@ class MusicXmlReader {
                 texts.getOrPut(number) { StringBuilder() }.append(text).append(if (joined) "-" else " ")
             }
         }
-        return texts.map { (n, sb) -> LyricLine(starts.getValue(n), sb.toString().trim()) }
+        return texts.entries.sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }
+            .map { (n, sb) -> LyricLine(starts.getValue(n), sb.toString().trim()) }
     }
 
     private class VoiceAccumulator {
