@@ -1250,17 +1250,14 @@ fun GuitarCraftApp(
                                             horizontalLayout = horizontalLayout,
                                             onRangeStart = { barIdx, beatIdx, str ->
                                                 try { focusRequester.requestFocus() } catch (_: Throwable) {}
-                                                if (showPalette) {
-                                                    editor.setCursor(barIdx, beatIdx, str)
-                                                    syncFromEditor(false)
-                                                    fretBuffer.reset()
-                                                }
+                                                // Range selection works without the palette: in compact layouts the palette covers the score.
+                                                editor.setCursor(barIdx, beatIdx, str)
+                                                syncFromEditor(false)
+                                                fretBuffer.reset()
                                             },
                                             onRangeExtend = { barIdx, beatIdx ->
-                                                if (showPalette) {
-                                                    editor.extendSelectionTo(barIdx, beatIdx)
-                                                    syncFromEditor(false)
-                                                }
+                                                editor.extendSelectionTo(barIdx, beatIdx)
+                                                syncFromEditor(false)
                                             },
 
                                             onCellTap = { barIdx, beatIdx, str ->
@@ -1575,17 +1572,14 @@ fun GuitarCraftApp(
                                         horizontalLayout = horizontalLayout,
                                         onRangeStart = { barIdx, beatIdx, str ->
                                             try { focusRequester.requestFocus() } catch (_: Throwable) {}
-                                            if (showPalette) {
-                                                editor.setCursor(barIdx, beatIdx, str)
-                                                syncFromEditor(false)
-                                                fretBuffer.reset()
-                                            }
+                                            // Range selection works without the palette: in compact layouts the palette covers the score.
+                                            editor.setCursor(barIdx, beatIdx, str)
+                                            syncFromEditor(false)
+                                            fretBuffer.reset()
                                         },
                                         onRangeExtend = { barIdx, beatIdx ->
-                                            if (showPalette) {
-                                                editor.extendSelectionTo(barIdx, beatIdx)
-                                                syncFromEditor(false)
-                                            }
+                                            editor.extendSelectionTo(barIdx, beatIdx)
+                                            syncFromEditor(false)
                                         },
 
                                         onCellTap = { barIdx, beatIdx, str ->
