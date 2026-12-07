@@ -135,6 +135,8 @@ data class Track(
     val lyrics: List<LyricLine> = emptyList(),
     /** Per-track amp/pedalboard effects; defaults are bypass. */
     val fx: TrackFx = TrackFx(),
+    /** Standard notation on two staves (treble + bass, split at middle C); ignored for percussion. */
+    val grandStaff: Boolean = false,
 )
 
 /** 3-band EQ gains in dB (about -12..+12), overdrive [drive] 0..1 and reverb [reverb] mix 0..1. All zero = bypass. */

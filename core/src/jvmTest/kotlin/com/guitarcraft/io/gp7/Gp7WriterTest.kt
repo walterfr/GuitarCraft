@@ -83,6 +83,15 @@ class Gp7WriterTest {
     }
 
     @Test
+    fun roundTripsGrandStaffFlag() {
+        val base = buildRichSyntheticScore()
+        val original = base.copy(tracks = base.tracks.mapIndexed { i, t -> if (i == 0) t.copy(grandStaff = true) else t })
+        val reloaded = ScoreLoader().read(Gp7Writer().write(original))
+        assertTrue(reloaded.tracks[0].grandStaff)
+        assertTrue(reloaded.tracks.drop(1).none { it.grandStaff })
+    }
+
+    @Test
     fun roundTripsReEntrantFourStringTunings() {
         val base = buildRichSyntheticScore()
         val guitar = base.tracks.first()

@@ -248,6 +248,7 @@ class GpifWriter {
                     .append("\" high=\"").append(fx.highDb).append("\" drive=\"").append(fx.drive)
                     .append("\" reverb=\"").append(fx.reverb).append("\"/>\n")
             }
+            if (track.grandStaff) sb.append("      <GcGrandStaff/>\n") // GuitarCRAFT-specific, ignored by other consumers
             sb.append("    </Track>\n")
         }
         sb.append("  </Tracks>\n")

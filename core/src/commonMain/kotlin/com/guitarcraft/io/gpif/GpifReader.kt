@@ -345,6 +345,7 @@ class GpifReader {
                         fun v(n: String) = f.attr(n)?.toFloatOrNull() ?: 0f
                         TrackFx(v("low"), v("mid"), v("high"), v("drive"), v("reverb"))
                     } ?: TrackFx(),
+                    grandStaff = tEl.child("GcGrandStaff") != null,
                 ),
                 staffCount = staffCount,
                 program = program,
