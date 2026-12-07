@@ -8,6 +8,7 @@ import java.util.Properties
 private const val KEY_RECENT_FILES = "recent_files"
 private const val KEY_SOUNDFONT_PATH = "soundfont_path"
 private const val KEY_LIGHT_PAPER = "light_paper_theme"
+private const val KEY_LANGUAGE = "ui_language"
 private const val KEY_CUSTOM_TUNINGS = "custom_tunings"
 
 actual object AppPreferences {
@@ -61,6 +62,16 @@ actual object AppPreferences {
     actual fun setLightPaperTheme(enabled: Boolean) {
         val props = readProperties()
         props.setProperty(KEY_LIGHT_PAPER, enabled.toString())
+        writeProperties(props)
+    }
+
+    @Synchronized
+    actual fun getLanguage(): String? = readProperties().getProperty(KEY_LANGUAGE)?.takeIf { it.isNotBlank() }
+
+    @Synchronized
+    actual fun setLanguage(code: String?) {
+        val props = readProperties()
+        if (code == null) props.remove(KEY_LANGUAGE) else props.setProperty(KEY_LANGUAGE, code)
         writeProperties(props)
     }
 

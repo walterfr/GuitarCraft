@@ -1,5 +1,6 @@
 package com.guitarcraft.app
 
+import com.guitarcraft.i18n.I18n
 import com.guitarcraft.i18n.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -2465,6 +2466,15 @@ private fun TopMenuBar(
             MenuItem(if (lightPaperTheme) "✓ " + tr("Light Paper") else tr("Light Paper")) { onOpenMenu(null); onTogglePaperTheme() }
             if (hasFullscreenToggle) {
                 MenuItem(if (isFullscreen) "✓ " + tr("Fullscreen (F11)") else tr("Fullscreen (F11)")) { onOpenMenu(null); onToggleFullscreen() }
+            }
+            HorizontalDivider()
+            // Language names stay in their own language so they can be found from either UI language.
+            for ((code, label) in listOf(null to tr("Language: Automatic (system)"), "pt" to "Idioma: Português", "en" to "Language: English")) {
+                MenuItem(if (I18n.language == code) "✓ $label" else label) {
+                    onOpenMenu(null)
+                    I18n.language = code
+                    AppPreferences.setLanguage(code)
+                }
             }
             HorizontalDivider()
             MenuItem(tr("Zoom +10%")) { onOpenMenu(null); onZoomChange(0.1f) }

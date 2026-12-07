@@ -12,6 +12,9 @@ expect object AppPreferences {
     fun setLightPaperTheme(enabled: Boolean)
     fun loadCustomTunings(): List<CustomTuning>
     fun saveCustomTunings(tunings: List<CustomTuning>)
+    /** UI language code chosen by the user ("pt", "en"); null = follow the system. */
+    fun getLanguage(): String?
+    fun setLanguage(code: String?)
 }
 
 data class CustomTuning(val name: String, val strings: List<Int>)

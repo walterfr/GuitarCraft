@@ -1,10 +1,13 @@
 package com.guitarcraft.i18n
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.intl.Locale
 
-/** Test hook: force a language code ("pt", "en", ...). `null` follows the system locale. */
+/** Chosen language code ("pt", "en", ...); `null` follows the system locale. Compose state: changing it redraws the UI. */
 object I18n {
-    var language: String? = null
+    var language: String? by mutableStateOf(null)
 }
 
 private val systemLanguage: String by lazy { runCatching { Locale.current.language }.getOrDefault("en") }

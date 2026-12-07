@@ -7,6 +7,7 @@ private const val PREFS_NAME = "guitarcraft_prefs"
 private const val KEY_RECENT_FILES = "recent_files"
 private const val KEY_SOUNDFONT_PATH = "soundfont_path"
 private const val KEY_LIGHT_PAPER = "light_paper_theme"
+private const val KEY_LANGUAGE = "ui_language"
 private const val KEY_CUSTOM_TUNINGS = "custom_tunings"
 
 actual object AppPreferences {
@@ -69,6 +70,16 @@ actual object AppPreferences {
         val sp = prefs ?: return
         try {
             sp.edit().putBoolean(KEY_LIGHT_PAPER, enabled).apply()
+        } catch (_: Throwable) {}
+    }
+
+    actual fun getLanguage(): String? =
+        runCatching { prefs?.getString(KEY_LANGUAGE, null)?.takeIf { it.isNotBlank() } }.getOrNull()
+
+    actual fun setLanguage(code: String?) {
+        val sp = prefs ?: return
+        try {
+            sp.edit().apply { if (code == null) remove(KEY_LANGUAGE) else putString(KEY_LANGUAGE, code) }.apply()
         } catch (_: Throwable) {}
     }
 

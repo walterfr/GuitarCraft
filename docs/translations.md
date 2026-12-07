@@ -3,7 +3,7 @@
 All user-visible text goes through `tr("English text")` (`composeApp/.../i18n/Tr.kt`). English is the key: an untranslated string is shown in English, so nothing breaks when a table lacks an entry.
 
 - Values: `tr("Bar %1", n)` replaces `%1`, `%2`... in order. Plurals are chosen in code (`tr(if (n == 1) "%1 item" else "%1 items", n)`).
-- Language: the system locale language (`pt` selects Portuguese, anything else English). Tests force a language with `I18n.language = "pt"`.
+- Language: the user's choice in View > Language (Automatic / Português / English, saved as `ui_language` in `AppPreferences`, applied without restart), else the system locale language (`pt` selects Portuguese, anything else English). Tests force a language with `I18n.language = "pt"`.
 - Portuguese (pt-BR) table: `composeApp/src/commonMain/kotlin/com/guitarcraft/i18n/Translations.ptBR.kt` (`ptBR`, English key to Portuguese text).
 
 ## Add a language

@@ -1,5 +1,6 @@
 package com.guitarcraft.app
 
+import com.guitarcraft.i18n.I18n
 import com.guitarcraft.i18n.tr
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -22,7 +23,9 @@ import javax.imageio.ImageIO
 private val SCORE_EXTENSIONS = setOf("gp3", "gp4", "gp5", "gpx", "gp", "musicxml", "xml", "mxl", "json")
 private val AUDIO_EXTENSIONS = setOf("wav", "aiff", "aif", "au")
 
-fun main(args: Array<String>) = application {
+fun main(args: Array<String>) {
+    I18n.language = AppPreferences.getLanguage()
+    application {
     val cliFile = args.firstOrNull()
         ?.let(::File)
         ?.takeIf { it.isFile && it.canRead() }
@@ -227,6 +230,7 @@ fun main(args: Array<String>) = application {
             },
         )
     }
+}
 }
 
 private fun findDefaultFixture(): LoadedScoreFile? =

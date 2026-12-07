@@ -2,6 +2,7 @@ package com.guitarcraft.i18n
 
 /** Brazilian Portuguese translations; the key is the English text used in `tr(...)`. */
 internal val ptBR: Map<String, String> = mapOf(
+    "Language: Automatic (system)" to "Idioma: Automático (sistema)",
     "%1 beat(s) copied" to "%1 beat(s) copiados",
     "%1 beat(s) cut" to "%1 beat(s) recortados",
     "%1 chords" to "%1 acordes",

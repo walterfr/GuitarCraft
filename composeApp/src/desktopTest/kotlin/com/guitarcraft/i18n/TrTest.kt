@@ -1,5 +1,9 @@
 package com.guitarcraft.i18n
 
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,6 +27,22 @@ class TrTest {
             assertEquals("Not in any table 7", tr("Not in any table %1", 7))
             I18n.language = "en"
             assertEquals("Save", tr("Save"))
+        } finally {
+            I18n.language = saved
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun switchingLanguageRedrawsOpenScreen() = runComposeUiTest {
+        val saved = I18n.language
+        try {
+            I18n.language = "en"
+            setContent { Text(tr("Save")) }
+            onNodeWithText("Save").assertExists()
+            I18n.language = "pt"
+            waitForIdle()
+            onNodeWithText("Salvar").assertExists()
         } finally {
             I18n.language = saved
         }

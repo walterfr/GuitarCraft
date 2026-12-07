@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.guitarcraft.i18n.I18n
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -107,6 +108,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppPreferences.init(applicationContext)
+        I18n.language = AppPreferences.getLanguage()
         recentFiles = AppPreferences.loadRecentFiles()
         val initialLightPaper = AppPreferences.getLightPaperTheme()
 
