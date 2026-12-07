@@ -223,6 +223,16 @@ class ScoreEditor(
         }
     }
 
+    /** Re-fingers the current track (or the selected bar range when [selectionOnly] and a selection exists) as one undo step. */
+    fun optimizeFingering(selectionOnly: Boolean = false) {
+        val ti = clampCursor(score, cursor).trackIndex
+        val track = score.tracks.getOrNull(ti) ?: return
+        val sel = selection?.takeIf { selectionOnly && it.trackIndex == ti }
+        val range = if (sel != null) sel.start.barIndex..sel.end.barIndex else track.bars.indices
+        val optimized = optimizeFretPositions(track, range)
+        applyCommand("Optimize fingering", score.copy(tracks = score.tracks.mapIndexed { i, t -> if (i == ti) optimized else t }))
+    }
+
     fun setMidiNoteOnCursor(midi: Int) {
         val c = clampCursor(score, cursor)
         val track = score.tracks.getOrNull(c.trackIndex) ?: return
