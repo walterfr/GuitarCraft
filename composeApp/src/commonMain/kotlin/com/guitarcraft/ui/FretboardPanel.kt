@@ -60,8 +60,7 @@ private val FB_ACTIVE_AMBER = Color(0xFFFBBF24)
 private val FB_ACTIVE_BLUE = Color(0xFF60A5FA)
 private val FB_MUTED = Color(0xFF9CA3AF)
 
-private val INLAY_FRETS = setOf(3, 5, 7, 9, 12, 15, 17, 19, 21)
-private const val MAX_FRET = 22
+private val INLAY_FRETS = setOf(3, 5, 7, 9, 12, 15, 17, 19, 21, 24, 27, 29, 31, 33, 36)
 
 @Composable
 fun FretboardPanel(
@@ -73,6 +72,7 @@ fun FretboardPanel(
 ) {
     val strings = if (track.strings.isNotEmpty()) track.strings else listOf(64, 59, 55, 50, 45, 40)
     val stringCount = strings.size
+    val maxFret = track.fretCount.takeIf { it in 12..36 } ?: 24
     val scales = MusicTheory.SCALES
     var showScaleOverlay by remember { mutableStateOf(false) }
     var rootPitchClass by remember { mutableStateOf(4) } // E by default
@@ -175,19 +175,20 @@ fun FretboardPanel(
             val canvasHeight = max(136, stringCount * 22 + 34).dp
             // Scroll inside the constraints scope: scrolling the BoxWithConstraints itself makes maxWidth infinite.
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val canvasWidth = if (maxWidth > 860.dp) maxWidth else 860.dp
+                val minCanvasWidth = (90 + 39 * maxFret).dp
+                val canvasWidth = if (maxWidth > minCanvasWidth) maxWidth else minCanvasWidth
                 Canvas(
                     modifier = Modifier
                         .horizontalScroll(rememberScrollState())
                         .width(canvasWidth)
                         .height(canvasHeight)
-                        .pointerInput(stringCount, strings) {
+                        .pointerInput(stringCount, strings, maxFret) {
                             detectTapGestures { offset ->
                                 val leftPad = 42.dp.toPx()
                                 val fret0Width = 34.dp.toPx()
                                 val rightPad = 14.dp.toPx()
                                 val nutX = leftPad + fret0Width
-                                val fretWidth = (size.width - nutX - rightPad) / MAX_FRET.toFloat()
+                                val fretWidth = (size.width - nutX - rightPad) / maxFret.toFloat()
 
                                 val topPad = 24.dp.toPx()
                                 val bottomPad = 14.dp.toPx()
@@ -197,7 +198,7 @@ fun FretboardPanel(
                                 val tappedFret = if (offset.x < nutX) {
                                     0
                                 } else {
-                                    (((offset.x - nutX) / fretWidth).toInt() + 1).coerceIn(1, MAX_FRET)
+                                    (((offset.x - nutX) / fretWidth).toInt() + 1).coerceIn(1, maxFret)
                                 }
 
                                 var closestString = 1
@@ -223,7 +224,7 @@ fun FretboardPanel(
                     val fret0Width = 34.dp.toPx()
                     val rightPad = 14.dp.toPx()
                     val nutX = leftPad + fret0Width
-                    val fretWidth = (size.width - nutX - rightPad) / MAX_FRET.toFloat()
+                    val fretWidth = (size.width - nutX - rightPad) / maxFret.toFloat()
 
                     val topPad = 24.dp.toPx()
                     val bottomPad = 14.dp.toPx()
@@ -261,9 +262,9 @@ fun FretboardPanel(
 
                     // Fret inlay dots
                     val centerBoardY = (boardTop + boardBottom) * 0.5f
-                    INLAY_FRETS.forEach { fret ->
+                    INLAY_FRETS.filter { it <= maxFret }.forEach { fret ->
                         val cx = fretCenterX(fret)
-                        if (fret == 12) {
+                        if (fret % 12 == 0) {
                             val offset = (boardBottom - boardTop) * 0.24f
                             drawCircle(FB_INLAY.copy(alpha = 0.45f), 4.5.dp.toPx(), Offset(cx, centerBoardY - offset))
                             drawCircle(FB_INLAY.copy(alpha = 0.45f), 4.5.dp.toPx(), Offset(cx, centerBoardY + offset))
@@ -283,7 +284,7 @@ fun FretboardPanel(
                         ),
                     )
 
-                    for (f in 1..MAX_FRET) {
+                    for (f in 1..maxFret) {
                         val wireX = nutX + f * fretWidth
                         drawLine(
                             color = FB_FRET_WIRE,
@@ -291,7 +292,7 @@ fun FretboardPanel(
                             end = Offset(wireX, boardBottom),
                             strokeWidth = 1.5.dp.toPx(),
                         )
-                        if (f in INLAY_FRETS || f == 1 || f == MAX_FRET) {
+                        if (f in INLAY_FRETS || f == 1 || f == maxFret) {
                             val measured = textMeasurer.measure("$f", numStyle)
                             drawText(
                                 measured,
@@ -342,7 +343,7 @@ fun FretboardPanel(
                         for (s in 1..stringCount) {
                             val openMidi = strings[s - 1]
                             val y = stringY(s)
-                            for (f in 0..MAX_FRET) {
+                            for (f in 0..maxFret) {
                                 if ((s to f) !in activeLookup &&
                                     MusicTheory.fretInScale(openMidi, f, rootPitchClass, selectedScale)
                                 ) {
@@ -369,7 +370,7 @@ fun FretboardPanel(
                     // Active notes highlight (amber + blue ring)
                     val activeStyle = TextStyle(color = Color(0xFF111827), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                     activeNotes.forEach { note ->
-                        if (note.string in 1..stringCount && note.fret in 0..MAX_FRET) {
+                        if (note.string in 1..stringCount && note.fret in 0..maxFret) {
                             val cx = fretCenterX(note.fret)
                             val cy = stringY(note.string)
                             val radius = 9.5.dp.toPx()
