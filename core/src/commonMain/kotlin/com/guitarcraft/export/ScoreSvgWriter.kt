@@ -1014,7 +1014,7 @@ internal object ScoreVectorRenderer {
             )
         }
 
-        if (bar.barIndex == 0 || tsChanged) {
+        if (tsChanged) {
             val tsX = if (isFirstInSystem) {
                 barX + (30f + keyAccCount * 6f + 8f) * xScale
             } else {

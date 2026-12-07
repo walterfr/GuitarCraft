@@ -1810,7 +1810,7 @@ private fun DrawScope.drawBarHeader(
         )
     }
 
-    if (bar.barIndex == 0 || tsChanged) {
+    if (tsChanged) {
         val tsX = if (isFirstInSystem) {
             barX + (34f + keyAccCount * 8f + 10f) * dp
         } else {
