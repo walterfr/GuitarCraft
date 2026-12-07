@@ -8,6 +8,7 @@ import com.guitarcraft.layout.PercussionMap
 import com.guitarcraft.layout.PercussionNoteHead
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.layout.onStaff
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
@@ -54,6 +55,7 @@ object DesktopScorePrinter {
     private const val NOTATION_STEP = 3.2f
     private const val NOTATION_HEIGHT = NOTATION_STEP * 8f
     private const val NOTATION_TO_TAB_GAP = 22f
+    private const val GRAND_STAFF_GAP = 16f
     private const val TAB_LINE_SPACING = 8.5f
     private const val BELOW_SPACE = 34f
     private const val FOOTER_BOTTOM_PAD = 32f
@@ -113,6 +115,8 @@ object DesktopScorePrinter {
         val contentWidth: Float,
         val contentHeight: Float,
         val pages: List<List<PlacedSystem>>,
+        /** Piano grand staff: a second (bass) notation staff below the treble one. */
+        val grandStaff: Boolean = false,
     )
 
     private class ScorePrintable(
@@ -191,12 +195,12 @@ object DesktopScorePrinter {
         }
 
         val scoreLayout = if (track != null) {
-            // ponytail: printing draws a single notation staff; grand staff is screen/SVG/PDF only
-            ScoreLayoutEngine(maxSystemWidth = contentWidth).layout(score, track.copy(grandStaff = false))
+            ScoreLayoutEngine(maxSystemWidth = contentWidth).layout(score, track)
         } else {
             null
         }
 
+        val grandStaff = showStandard && scoreLayout?.grandStaff == true
         val systems = scoreLayout?.systems.orEmpty()
         val firstPageStartY = if (artist.isNotEmpty()) 68f else 56f
         val nextPageStartY = 28f
@@ -209,7 +213,11 @@ object DesktopScorePrinter {
             var currentPage = mutableListOf<PlacedSystem>()
             var cursorY = firstPageStartY
             val tabHeight = (tabStringCount - 1) * TAB_LINE_SPACING
-            val notationBlock = if (showStandard) NOTATION_HEIGHT + NOTATION_TO_TAB_GAP else 0f
+            val notationBlock = when {
+                !showStandard -> 0f
+                grandStaff -> 2 * NOTATION_HEIGHT + GRAND_STAFF_GAP + NOTATION_TO_TAB_GAP
+                else -> NOTATION_HEIGHT + NOTATION_TO_TAB_GAP
+            }
 
             for (sys in systems) {
                 val hasDirectionsOrTempo = sys.bars.any { bar ->
@@ -268,6 +276,7 @@ object DesktopScorePrinter {
             contentWidth = contentWidth,
             contentHeight = contentHeight,
             pages = pages,
+            grandStaff = grandStaff,
         )
     }
 
@@ -303,7 +312,8 @@ object DesktopScorePrinter {
                 val staffTop = sys.yTop + sys.aboveSpace
                 val notationTop = staffTop
                 val notationMid = notationTop + 4f * NOTATION_STEP
-                val notationBottom = notationTop + NOTATION_HEIGHT
+                val bassTop = if (doc.grandStaff) notationTop + NOTATION_HEIGHT + GRAND_STAFF_GAP else null
+                val notationBottom = (bassTop ?: notationTop) + NOTATION_HEIGHT
                 val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP else staffTop
                 val tabBottom = tabTop + tabHeight
 
@@ -315,6 +325,7 @@ object DesktopScorePrinter {
                     staffTop = staffTop,
                     notationTop = notationTop,
                     notationMid = notationMid,
+                    bassTop = bassTop,
                     tabTop = tabTop,
                     tabBottom = tabBottom,
                 )
@@ -339,17 +350,22 @@ object DesktopScorePrinter {
         staffTop: Float,
         notationTop: Float,
         notationMid: Float,
+        bassTop: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
+        val bassMid = bassTop?.let { it + 4f * NOTATION_STEP }
         val sysEndX = sys.width
         val showStd = doc.showStandardNotation
 
         if (showStd) {
-            for (line in 0 until 5) {
-                val y = notationTop + line * (NOTATION_STEP * 2f)
-                drawLine(g2, 0f, y, sysEndX, y, COLOR_LINE, 0.7f)
+            for (top in listOfNotNull(notationTop, bassTop)) {
+                for (line in 0 until 5) {
+                    val y = top + line * (NOTATION_STEP * 2f)
+                    drawLine(g2, 0f, y, sysEndX, y, COLOR_LINE, 0.7f)
+                }
             }
+            if (bassTop != null) drawBrace(g2, -3f, notationTop, bassTop + NOTATION_HEIGHT)
         }
 
         for (s in 0 until doc.tabStringCount) {
@@ -366,6 +382,7 @@ object DesktopScorePrinter {
             showStandardNotation = showStd,
             xScale = sys.xScale,
             notationMid = notationMid,
+            bassMid = bassMid,
             tabTop = tabTop,
             tabBottom = tabBottom,
         )
@@ -390,6 +407,7 @@ object DesktopScorePrinter {
                 staffTop = staffTop,
                 notationTop = notationTop,
                 notationMid = notationMid,
+                bassTop = bassTop,
                 tabTop = tabTop,
                 tabBottom = tabBottom,
             )
@@ -403,18 +421,26 @@ object DesktopScorePrinter {
                 barEndX = barEndX,
                 staffTop = staffTop,
                 notationMid = notationMid,
+                bassMid = bassMid,
                 tabTop = tabTop,
                 tabBottom = tabBottom,
             )
 
             if (showStd) {
-                drawStandardNotationBar(
-                    g2 = g2,
-                    bar = bar,
-                    barOriginX = barX,
-                    xScale = sys.xScale,
-                    notationMid = notationMid,
-                )
+                val staves = if (bassMid == null) {
+                    listOf(bar to notationMid)
+                } else {
+                    listOf(bar.onStaff(false) to notationMid, bar.onStaff(true) to bassMid)
+                }
+                for ((b, mid) in staves) {
+                    drawStandardNotationBar(
+                        g2 = g2,
+                        bar = b,
+                        barOriginX = barX,
+                        xScale = sys.xScale,
+                        notationMid = mid,
+                    )
+                }
             }
 
             drawTabBar(
@@ -438,6 +464,7 @@ object DesktopScorePrinter {
         showStandardNotation: Boolean,
         xScale: Float,
         notationMid: Float,
+        bassMid: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
@@ -448,16 +475,19 @@ object DesktopScorePrinter {
             } else {
                 drawTrebleClef(g2, clefX, notationMid)
             }
+            if (bassMid != null) drawBassClef(g2, clefX, bassMid)
 
             if (firstBar != null && firstBar.masterBar.keySignature != 0) {
-                drawKeySignature(
-                    g2 = g2,
-                    keySignature = firstBar.masterBar.keySignature,
-                    useBassClef = scoreLayout.useBassClef,
-                    startX = 21f * xScale,
-                    notationMid = notationMid,
-                    stepX = 5.8f * xScale,
-                )
+                for ((mid, bass) in listOfNotNull(notationMid to scoreLayout.useBassClef, bassMid?.let { it to true })) {
+                    drawKeySignature(
+                        g2 = g2,
+                        keySignature = firstBar.masterBar.keySignature,
+                        useBassClef = bass,
+                        startX = 21f * xScale,
+                        notationMid = mid,
+                        stepX = 5.8f * xScale,
+                    )
+                }
             }
         }
 
@@ -581,6 +611,7 @@ object DesktopScorePrinter {
         staffTop: Float,
         notationTop: Float,
         notationMid: Float,
+        bassTop: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
@@ -642,14 +673,16 @@ object DesktopScorePrinter {
         val keyAccCount = abs(bar.masterBar.keySignature).coerceAtMost(7)
 
         if (!isFirstInSystem && keyChanged && showStandardNotation && keyAccCount > 0) {
-            drawKeySignature(
-                g2 = g2,
-                keySignature = bar.masterBar.keySignature,
-                useBassClef = useBassClef,
-                startX = barX + 5f * xScale,
-                notationMid = notationMid,
-                stepX = 5.8f * xScale,
-            )
+            for ((mid, bass) in listOfNotNull(notationMid to useBassClef, bassTop?.let { it + 4f * NOTATION_STEP to true })) {
+                drawKeySignature(
+                    g2 = g2,
+                    keySignature = bar.masterBar.keySignature,
+                    useBassClef = bass,
+                    startX = barX + 5f * xScale,
+                    notationMid = mid,
+                    stepX = 5.8f * xScale,
+                )
+            }
         }
 
         if (tsChanged) {
@@ -668,7 +701,33 @@ object DesktopScorePrinter {
                 tabBottom = tabBottom,
                 showStandardNotation = showStandardNotation,
             )
+            if (bassTop != null) {
+                drawTimeSignature(
+                    g2 = g2,
+                    ts = bar.masterBar.timeSignature,
+                    x = tsX,
+                    notationTop = bassTop,
+                    notationMid = bassTop + 4f * NOTATION_STEP,
+                    tabTop = tabTop,
+                    tabBottom = tabBottom,
+                    showStandardNotation = true,
+                )
+            }
         }
+    }
+
+    /** Piano brace: two mirrored S-curves meeting at a point on the left, spanning [top]..[bottom]. */
+    private fun drawBrace(g2: Graphics2D, x: Float, top: Float, bottom: Float) {
+        val mid = (top + bottom) / 2f
+        val w = 5f
+        val path = Path2D.Float()
+        for ((from, to) in listOf(top to mid, bottom to mid)) {
+            path.moveTo(x + w, from)
+            path.curveTo(x - w * 0.2f, from + (to - from) * 0.25f, x + w, from + (to - from) * 0.55f, x - w, to)
+        }
+        g2.color = COLOR_TEXT
+        g2.stroke = BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+        g2.draw(path)
     }
 
     private fun drawBarlines(
@@ -680,17 +739,21 @@ object DesktopScorePrinter {
         barEndX: Float,
         staffTop: Float,
         notationMid: Float,
+        bassMid: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
+        val notationMids = listOfNotNull(notationMid, bassMid)
         if (masterBar.isRepeatStart) {
             val rx = if (isFirstInSystem) barX + 2f else barX
             drawLine(g2, rx, staffTop, rx, tabBottom, COLOR_TEXT, 2.2f)
             drawLine(g2, rx + 3.5f, staffTop, rx + 3.5f, tabBottom, COLOR_BARLINE, 0.8f)
             val dotX = rx + 6.5f
             if (showStandardNotation) {
-                fillCircle(g2, dotX, notationMid - NOTATION_STEP, 1.3f, COLOR_TEXT)
-                fillCircle(g2, dotX, notationMid + NOTATION_STEP, 1.3f, COLOR_TEXT)
+                for (mid in notationMids) {
+                    fillCircle(g2, dotX, mid - NOTATION_STEP, 1.3f, COLOR_TEXT)
+                    fillCircle(g2, dotX, mid + NOTATION_STEP, 1.3f, COLOR_TEXT)
+                }
             }
             val tabMid = (tabTop + tabBottom) / 2f
             fillCircle(g2, dotX, tabMid - 4.5f, 1.3f, COLOR_TEXT)
@@ -702,8 +765,10 @@ object DesktopScorePrinter {
             drawLine(g2, barEndX, staffTop, barEndX, tabBottom, COLOR_TEXT, 2.2f)
             val dotX = barEndX - 6.5f
             if (showStandardNotation) {
-                fillCircle(g2, dotX, notationMid - NOTATION_STEP, 1.3f, COLOR_TEXT)
-                fillCircle(g2, dotX, notationMid + NOTATION_STEP, 1.3f, COLOR_TEXT)
+                for (mid in notationMids) {
+                    fillCircle(g2, dotX, mid - NOTATION_STEP, 1.3f, COLOR_TEXT)
+                    fillCircle(g2, dotX, mid + NOTATION_STEP, 1.3f, COLOR_TEXT)
+                }
             }
             val tabMid = (tabTop + tabBottom) / 2f
             fillCircle(g2, dotX, tabMid - 4.5f, 1.3f, COLOR_TEXT)
