@@ -1,0 +1,116 @@
+# GuitarCRAFT — Claude Code Handoff & Context (`v2.1.0`)
+
+This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (tag `v2.1.0`) so a fresh **Claude Code** session can resume immediately without re-discovering project history, invariants, build rules, or remaining backlog items.
+
+---
+
+## 1. Current Project Snapshot
+
+- **Repository:** `https://github.com/walterfr/GuitarCraft` (`main` branch, clean after `v2.1.0` + this docs update)
+- **Latest Release:** `v2.1.0` — `https://github.com/walterfr/GuitarCraft/releases/tag/v2.1.0`
+  - CI run `47739968524` (`CI`) and Release run `47739973090` (`Release v2.1.0`) both passed.
+  - Published assets:
+    - `GuitarCRAFT-v2.1.0-android-debug.apk`
+    - `GuitarCRAFT-v2.1.0-desktop.jar`
+    - `GuitarCRAFT-v2.1.0-windows-x64.msi`
+    - `GuitarCRAFT-v2.1.0-windows-x64-portable.zip`
+- **Verified Test Baseline (`.\gradlew.bat :core:jvmTest`):**
+  - **20 JUnit suites / 108 tests**, `0` failures, `0` errors, `0` skipped.
+  - `CorpusStressTest` safely no-ops when `GUITARCRAFT_CORPUS_DIR` is unset.
+- **Release Evolution Summary:**
+  - `v1.0.0`: KMP + Compose MP core, GP3/GP4/GP5/GPX/GP7/MusicXML/JSON import, `.gp`/`.musicxml`/`.mid` export, Bravura SMuFL rendering, 960 PPQ sequencer, Gervill `.sf2` (Desktop) & Karplus-Strong `AudioTrack` (Android), YIN tuner, metronome, MSI/EXE/APK.
+  - `v1.1.0`: Vector PDF 1.4 & SVG export, offline 44.1 kHz stereo WAV renderer, synchronized `BackingTrackPlayer`, `BendCurveEditorDialog`, `PercussionMap`, recent files, drag-and-drop, `SoundFontGuideDialog`.
+  - `v1.2.0`: `StudioIcons` + SMuFL palette glyph buttons, `CommandPaletteDialog` (`Ctrl+E`), `ScoreTools` + `BarCheckDialog` (`F4`) + `ScaleFinderDialog`, 6 slide types, string shift (`Alt+Up/Down`), track reordering, `PianoKeyboardPanel`, `DrumKitPanel`.
+  - `v2.0.0`: Wave 3 GP8 Pro Parity (`BarDirection` jumps/directions, `BeatAutomation` + `MidiEvent.TempoChange`, `MultirestGrouper`, `WhammyBarEditorDialog`, `BeatAutomationDialog`, `BackingWaveformBar`, `BeatSelection` range edits, Focus Track, Horizontal Layout, `DesktopScorePrinter` `Ctrl+P`, `F11` fullscreen) + coordinated migration to **Gradle 9.9.3 / AGP 9.5.3 / Kotlin 2.5.0 / Compose Multiplatform 1.13.0** and separate `:androidApp` module.
+  - `v2.1.0`: Wave 4A complete GPIF `.gp` round-trip (`Directions`, `BeatAutomation`, `Whammy`, `tapping`, `vibrato`, `tremoloPicking`, `GraceNote`, `LeftFingering`, `RightFingering`) + Wave 4B (`ScoreAsciiWriter` `.txt`, `ScorePngExporter` `.png` Desktop/Android, `GraceNoteDialog` `Ctrl+G`, `SectionNavigatorDialog` + `Alt+Left/Right` jumps, custom tuplets `3:2..9:8`, `ScoreSequencer` grace playback) + optional Android release signing pipeline (`.apk` / `.aab`).
+
+---
+
+## 2. Environment & Toolchain Matrix
+
+- **Host OS & Shell:** Windows 11, PowerShell 5.1 (`;` command chaining — do **NOT** use bash `&&` or `||`, and note `-PappVersion=x` needs quoting or `ORG_GRADLE_PROJECT_appVersion` in PowerShell).
+- **JDK:** OpenJDK 17 (`17.0.21`).
+- **Gradle Wrapper:** `9.9.3` (`gradle/wrapper/gradle-wrapper.properties`).
+- **Versions (`gradle/libs.versions.toml`):**
+  - `kotlin = "2.5.0"`
+  - `agp = "9.5.3"`
+  - `compose-multiplatform = "1.13.0"`
+- **Android SDK:** `%LOCALAPPDATA%\Android\Sdk` (gitignored `local.properties`):
+  - `compileSdk` configured with AGP 9 minor-level block: `version = release(37) { minorApiLevel = 2 }` (required by `androidx.compose.ui:ui-android:1.13.0` AAR metadata).
+  - `minSdk = 24`, `targetSdk = 36`.
+- **Module Architecture (`settings.gradle.kts`):**
+  - `:core` — `com.android.kotlin.multiplatform.library` (`android { ... }` block) + `jvm()`. Pure Kotlin in `commonMain`.
+  - `:composeApp` — `com.android.kotlin.multiplatform.library` (`android { ... }` block) + `jvm("desktop")` + Compose Multiplatform `1.13.0`. Holds shared UI + `expect`/`actual` platform audio/export/file engines.
+  - `:androidApp` — `com.android.application` (`MainActivity.kt`, `AndroidManifest.xml`, `assets/`). Required because AGP 9 forbids mixing `com.android.application` with `org.jetbrains.kotlin.multiplatform` in the same module.
+
+---
+
+## 3. Critical Invariants & Gotchas
+
+1. **Clean-Room Policy:** Never decompile, unpack, or inspect `GuitarPro.exe` or bundle proprietary `.gpbank`/fonts/icons/branding. Only use open specs and SIL OFL (`Bravura.otf`) / Apache / ISC assets.
+2. **Pure Kotlin `:core`:** `core/src/commonMain` MUST have **zero** `java.*`, `javax.*`, `android.*`, or Compose imports, and zero external dependencies.
+3. **Binary Parser EOF Invariant:** Do not relax `remainingBytes == 0` assertions in `Gp3Gp4ReaderTest` (4 fixtures) or `Gp5ReaderTest` (5 fixtures). When extending GP3/GP4/GP5 parsing, verify exact byte accounting against all checked-in fixtures.
+4. **Exhaustive `MidiEvent` Handling:** `MidiEvent` is a `sealed class` in `ScoreSequencer.kt` (`ProgramChange`, `NoteOn`, `NoteOff`, `PitchBend`, `BeatMarker`, `TempoChange`). Any new subclass or field must be updated across:
+   - `core/src/commonMain/kotlin/com/guitarcraft/audio/MidiWriter.kt`
+   - `core/src/commonMain/kotlin/com/guitarcraft/audio/WavAudioRenderer.kt`
+   - `composeApp/src/desktopMain/kotlin/com/guitarcraft/audio/ScoreAudioPlayer.desktop.kt`
+   - `composeApp/src/androidMain/kotlin/com/guitarcraft/audio/ScoreAudioPlayer.android.kt`
+5. **Compose Multiplatform 1.13.0 Dependencies:** Do not use removed/deprecated `compose.*` plugin accessors in `commonMain.dependencies`; keep explicit `libs.compose.runtime`, `libs.compose.foundation`, `libs.compose.material3`, `libs.compose.ui` coordinates.
+6. **Known Non-Blocking Warnings:** Existing builds emit benign deprecation warnings for `compose.desktop.currentOs`, Material3 `Slider(...)` overloads, `BasicTextField(String, ...)`, `expect`/`actual` beta notice (`KT-61573`), and unused `runCatching` return values in `App.kt`/`MainActivity.kt`.
+
+---
+
+## 4. Feature & Codebase Map (`v2.1.0`)
+
+### Supported Formats
+- **Import (`ScoreLoader.kt`):** `.gp3`, `.gp4`, `.gp5` (`v5.00`/`v5.10`), `.gpx` (`BCFZ`/`BCFS`), `.gp` (`ZIP`/`GPIF`), `.musicxml`/`.xml`/`.mxl`, offline `.json` (`SimpleJsonParser` + `JsonTabReader`).
+- **Export:** `.gp` (`Gp7Writer` + `GpifWriter`), `.musicxml` 4.0 (`MusicXmlWriter`), `.mid` SMF Format 1 (`MidiWriter`), `.pdf` 1.4 (`ScorePdfWriter`), `.svg` (`ScoreSvgWriter`), `.png` (`ScorePngExporter` Desktop Java2D / Android Bitmap), `.txt` ASCII Tab (`ScoreAsciiWriter`), `.wav` 44.1 kHz stereo (`WavAudioRenderer`), plus native OS print on Desktop (`DesktopScorePrinter`).
+
+### Key Shortcuts & Pro Workflows (`App.kt`)
+- Navigation & Editing (Palette `F2`): `0–9` (2-digit fret buffer), arrows, `Del`/`Backspace`, `+`/`-` duration, `Alt+Up/Down` string shift, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` undo/redo, `Ctrl+Shift+C`/`V` copy/paste bar, `Ctrl+G` grace note dialog.
+- Range Selection: `Shift+Left/Right` extend beat selection, `Esc` clear, `Ctrl+X/C/V` cut/copy/paste selection, `Del` delete selection.
+- Navigation & Tools: `Space` play/pause, `Ctrl+E` Command Palette, `F4` Bar Check & Bar Arranger, `F5`/`F6` Inspector, `F8` Global View / Mixer, `F9` Fretboard, `F11` Fullscreen (Desktop), `Ctrl+P` Print (Desktop), `Alt+Left/Right` jump previous/next section marker.
+- View Toggles: Standard Notation, Multitrack (`Score`), Focus Active Track (`Focus`), Multi-measure Rests (`Multirest`), Continuous Ribbon (`Horizontal`), Chord Diagrams, Light/Dark Paper, Zoom `60%–180%`.
+
+---
+
+## 5. Essential Commands
+
+```powershell
+# Full verification gate (run after every code change)
+.\gradlew.bat :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug
+
+# Run Windows Desktop app
+.\gradlew.bat :composeApp:run
+
+# Package Windows EXE distributable & MSI installer
+.\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi
+
+# Build Android unsigned release APK
+.\gradlew.bat :androidApp:assembleRelease
+
+# Build signed Android release APK + AAB (when keystore env vars are set)
+.\gradlew.bat :androidApp:assembleRelease :androidApp:bundleRelease
+
+# Run external corpus stress test (optional, skipped when env var is unset)
+$env:GUITARCRAFT_CORPUS_DIR = "path\to\corpus"; .\gradlew.bat :core:jvmTest
+
+# Inspect JUnit XML totals
+Get-ChildItem "core\build\test-results\jvmTest\TEST-*.xml" | ForEach-Object { [xml]$x = Get-Content $_.FullName; "$($x.testsuite.name): tests=$($x.testsuite.tests) fail=$($x.testsuite.failures) err=$($x.testsuite.errors) skip=$($x.testsuite.skipped)" }
+```
+
+---
+
+## 6. Pending Work & Recommended Next Steps
+
+1. **Interactive Tablet UX & Audio Validation:**
+   - The `v2.1.0` debug APK was installed and launched on the user's connected Lenovo `TB361FU` tablet (Android 16, ADB serial `adb-HND2KQKK-RYUn3l._adb-tls-connect._tcp`) with zero fatal logcat errors while the screen was sleeping.
+   - Next check when tablet screen is unlocked: verify touch scrolling/zoom on `TabView`, `AudioTrack` Karplus-Strong playback, compact vs wide tablet responsive breakpoints, SAF file open/save, and `RECORD_AUDIO` mic tuner.
+   - Optionally validate against emulator AVD `medium_phone` if physical tablet is disconnected.
+2. **Production Signed Android Release Secrets (GitHub Ops):**
+   - `androidApp/build.gradle.kts` and `.github/workflows/release.yml` are ready for signed `.apk` + `.aab` builds.
+   - Generate a production upload keystore (`keytool -genkeypair ...`) and add the 4 GitHub Repository Secrets documented in `CONTRIBUTING.md`: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+3. **Optional Wave 5 — Remaining GP8 Pro Feature Gaps & Tech Debt:**
+   - **Notation & Score Model:** Free Time bars, Anacrusis (pickup bars), double-dotted durations, forced accidentals (`#`/`b`/`=`), custom barlines, Piano Grand Staff multi-staff rendering, dedicated Lyrics Editor panel, Design Mode manual bar width handles.
+   - **Formats & Audio:** Per-track Amp/Pedalboard DSP (EQ, overdrive, reverb), GP5 binary reader/writer support for grace notes & fingerings (keeping `remainingBytes == 0`), MusicXML round-trip for `BarDirection`/`GraceNote`/`LeftHandFinger`/`RightHandFinger`.
+   - **UI & Quality:** Mouse/touch drag range selection directly on `TabView`, multi-voice copy/paste (`V1–V4`), automatic finger positioning optimizer, Compose UI instrumented tests, and cleanup of Compose 1.13 deprecation warnings (`Slider`, `BasicTextField`, `compose.desktop.currentOs`).

@@ -73,17 +73,19 @@ GuitarCRAFT/
 │       │   │   └── FretInputBuffer.kt   # 2-digit keyboard fret entry buffer (650ms window)
 │       │   ├── layout/
 │       │   │   ├── ScoreLayoutEngine.kt # Proportional spacing, beams, tuplets, staff pitch
+│       │   │   ├── MultirestGrouper.kt  # Consecutive rest/empty bar grouping for multirests
 │       │   │   └── PercussionMap.kt     # GM drum MIDI 35-81 -> staff step & noteheads
 │       │   ├── export/
 │       │   │   ├── ScoreAsciiWriter.kt  # Pure-Kotlin plain-text ASCII TAB exporter
 │       │   │   ├── ScoreSvgWriter.kt    # Pure-Kotlin vector SVG page exporter
 │       │   │   └── ScorePdfWriter.kt    # Pure-Kotlin multi-page PDF 1.4 exporter
 │       │   ├── audio/
-│       │   │   ├── ScoreSequencer.kt    # 960 PPQ sequencer + barTickRanges + repeat/tie/bend
+│       │   │   ├── ScoreSequencer.kt    # 960 PPQ sequencer + jumps/grace/automations/bends
 │       │   │   ├── PlaybackFeatures.kt  # SpeedTrainerConfig, ticksToMs, mm:ss time formatting
 │       │   │   ├── TrackMixState.kt     # Mute, Solo, Volume per-track state
-│       │   │   ├── MidiWriter.kt        # SMF Format 1 (.mid) binary exporter
-│       │   │   └── WavAudioRenderer.kt  # Pure-Kotlin Karplus-Strong 44.1kHz stereo WAV exporter
+│       │   │   ├── MidiWriter.kt        # SMF Format 1 (.mid) binary exporter (with TempoChange)
+│       │   │   ├── WavAudioRenderer.kt  # Pure-Kotlin Karplus-Strong 44.1kHz stereo WAV exporter
+│       │   │   └── WavWaveformAnalyzer.kt # Pure-Kotlin WAV RMS/peak extractor for scrubber
 │       │   ├── tools/PitchDetector.kt   # YIN pitch detector + TuningReference presets
 │       │   └── io/
 │       │       ├── ScoreLoader.kt       # Unified magic/text detector (.gp*, .musicxml, .mxl, .json)
@@ -123,12 +125,14 @@ GuitarCRAFT/
 │           ├── io/CorpusStressTest.kt   # Batch stress test (68 .gp5, 2 .gpx, 200 .gp4, 200 .gp3)
 │           ├── layout/
 │           │   ├── ScoreLayoutEngineTest.kt # Spacing, beams, tuplets, staff mapping, fixtures
+│           │   ├── MultirestGrouperTest.kt  # Multirest grouping & marker/timeSig break tests
 │           │   └── PercussionMapTest.kt # GM drum mapping & legend tests
-│           ├── export/ScoreExportWriterTest.kt # SVG & multi-page PDF 1.4 xref tests
+│           ├── export/ScoreExportWriterTest.kt # ASCII, SVG & multi-page PDF 1.4 xref tests
 │           ├── audio/
-│           │   ├── ScoreSequencerTest.kt # 960 PPQ math, repeats, ties, bends, fixture balance
+│           │   ├── ScoreSequencerTest.kt # 960 PPQ math, jumps, grace notes, bends, automations
 │           │   ├── MidiWriterTest.kt    # SMF Format 1 parsed by MidiSystem + TrackMixState
-│           │   └── WavAudioRendererTest.kt # RIFF/WAVE header, PCM energy, tempoScale, mute tests
+│           │   ├── WavAudioRendererTest.kt # RIFF/WAVE header, PCM energy, tempoScale, mute tests
+│           │   └── WavWaveformAnalyzerTest.kt # WAV header parsing + peak bucket tests
 │           └── tools/PitchDetectorTest.kt # YIN guitar/bass detection (<2 cents) & presets
 └── composeApp/                          # KMP Compose UI (desktop + androidTarget)
     ├── build.gradle.kts
@@ -174,17 +178,25 @@ GuitarCRAFT/
         │   │   └── fonts/Bravura.otf    # SIL OFL SMuFL notation font
         │   └── kotlin/com/guitarcraft/
         │       ├── app/
-        │       │   ├── Main.kt          # Desktop Window, CLI arg open, AWT Open/Save (.gp/.mid) + SF2 picker
+        │       │   ├── Main.kt          # Desktop Window, CLI open, AWT Open/Save, SF2, Print
+        │       │   ├── DesktopFileDrop.kt # Drag & drop (.gp*, .musicxml, .json, .sf2, audio)
         │       │   ├── DesktopScorePrinter.kt # Java2D PrinterJob native OS score printing
+        │       │   ├── AppPreferences.desktop.kt # Preferences persistence
         │       │   └── SmuflFont.desktop.kt
         │       ├── export/ScorePngExporter.desktop.kt
-        │       ├── audio/ScoreAudioPlayer.desktop.kt # javax.sound Gervill / SF2 + loop/mix/seek
+        │       ├── audio/
+        │       │   ├── ScoreAudioPlayer.desktop.kt # javax.sound Gervill / SF2 + loop/mix/seek
+        │       │   └── BackingTrackPlayer.desktop.kt # AudioSystem Clip backing track
         │       └── tools/AudioToolsEngine.desktop.kt # SourceDataLine click + TargetDataLine mic
         └── androidMain/
             └── kotlin/com/guitarcraft/
-                ├── app/SmuflFont.android.kt
+                ├── app/
+                │   ├── AppPreferences.android.kt
+                │   └── SmuflFont.android.kt
                 ├── export/ScorePngExporter.android.kt
-                ├── audio/ScoreAudioPlayer.android.kt # AudioTrack 44.1kHz Karplus-Strong synth + loop/mix/seek
+                ├── audio/
+                │   ├── ScoreAudioPlayer.android.kt # AudioTrack Karplus-Strong synth + loop/mix/seek
+                │   └── BackingTrackPlayer.android.kt # Android MediaPlayer backing track
                 └── tools/AudioToolsEngine.android.kt # AudioTrack click + AudioRecord mic
 ```
 
@@ -201,13 +213,13 @@ Maps 1:1 to GPIF XML (`.gpx`/`.gp`) and GP3–GP5:
 
 ```text
 Score
- ├── masterBars: List<MasterBar>   (timeSignature, keySignature, repeatStart/count, alternateEndingMask, marker, tripletFeel)
+ ├── masterBars: List<MasterBar>   (timeSignature, keySignature, repeatStart/count, alternateEndingMask, marker, tripletFeel, directions)
  ├── midiChannels: List<MidiChannel>
  └── tracks: List<Track>           (strings: MIDI pitches high->low, capo, fretCount, isPercussion, channel)
       └── bars: List<Bar>          (masterBarIndex)
            └── voices: List<Voice> (2 voices in GP5; up to 4 in GPIF)
-                └── beats: List<Beat>   (duration, isDotted, tuplet, isRest, isEmpty, chordName, text, BeatEffects)
-                     └── notes: List<Note> (string 1-based, fret, isTied, isDead, isGhost, dynamic, NoteEffects)
+                └── beats: List<Beat>   (duration, isDotted, tuplet, isRest, isEmpty, chordName, text, BeatEffects, automation)
+                     └── notes: List<Note> (string 1-based, fret, isTied, isDead, isGhost, dynamic, NoteEffects [graceNote, leftFinger, rightFinger, ...])
 ```
 
 - `Rational(numerator, denominator)` normalizes via GCD (intended for tuplet/tick math; target 960 PPQ internally for future sequencer).
@@ -272,6 +284,10 @@ Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCR
 - [x] **Milestone 4:** Playback engine (`ScoreSequencer` at 960 PPQ + repeats/ties/bends + `TrackMixState`) + `ScoreAudioPlayer` (Desktop: `javax.sound` Gervill + `.sf2` picker; Android: 44.1 kHz Karplus-Strong plucked-string & multi-drum synth) + Play/Pause/Stop/Seek/A–B Loop/Mixer/Tempo-scale UI in `App.kt` + SMF Format 1 `.mid` export (`MidiWriter`).
 - [x] **Milestone 5:** Tab editor (`ScoreEditor`, `ScoreCursor`, `CommandStack` undo/redo, `FretInputBuffer` 2-digit keyboard shortcuts, fret/duration/effect toolbar, amber cursor in `TabView`) + `.gp` writer (`GpifWriter` + `Gp7Writer`) verified by round-trip tests in `Gp7WriterTest`.
 - [x] **Milestone 6:** Audio tools — YIN chromatic tuner (`YinPitchDetector`, `TuningReference`, `MicPitchCapturer`) and sample-accurate metronome (`MetronomePlayer` + Tap Tempo in `ToolsPanel`).
+- [x] **Milestone 7 (`v1.1.0`–`v1.2.0`):** PDF/SVG/WAV/MusicXML/JSON import & export, synchronized Backing Track, `BendCurveEditorDialog`, `PercussionMap`, `StudioIcons`, `CommandPaletteDialog`, `BarCheckDialog`, `ScaleFinderDialog`, `PianoKeyboardPanel`, `DrumKitPanel`, Dependabot/CI/Release automation.
+- [x] **Milestone 8 (`v2.0.0`):** Wave 3 GP8 Pro Parity (`BarDirection`, `BeatAutomation`, `WhammyBarEditorDialog`, `MultirestGrouper`, `BeatSelection` range editing, Focus/Horizontal modes, `BackingWaveformBar`, `DesktopScorePrinter`) + coordinated upgrade to Gradle `9.9.3`, AGP `9.5.3`, Kotlin `2.5.0`, Compose `1.13.0`, `compileSdk 37.2`, and `:androidApp`.
+- [x] **Milestone 9 (`v2.1.0`):** Wave 4 GPIF Wave 3/4 `.gp` persistence, `ScoreAsciiWriter` (`.txt`), `ScorePngExporter` (`.png`), `GraceNote` + `LeftHandFinger`/`RightHandFinger`, `GraceNoteDialog`, `SectionNavigatorDialog`, custom tuplets, optional Android Release signing (`.apk`/`.aab`), and `20` suites / `108` verified JUnit tests.
+- [ ] **Next (see `docs/CLAUDE_HANDOFF.md`):** Interactive tablet UX validation on Lenovo TB361FU / AVD `medium_phone`, configure GitHub signing secrets for production `.apk`/`.aab`, and optional Wave 5 GP8 pro polish.
 
 ---
 
