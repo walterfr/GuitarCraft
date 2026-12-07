@@ -1821,7 +1821,7 @@ fun GuitarCraftApp(
                     CommandAction("view.global", "Exibir", "Alternar Global View / Mixer", "F8") {
                         bottomDock = if (bottomDock == BottomDock.GLOBAL) BottomDock.NONE else BottomDock.GLOBAL
                     },
-                    CommandAction("view.fretboard", "Exibir", "Alternar Braço de Guitarra", "F9") {
+                    CommandAction("view.fretboard", "Exibir", "Alternar Braço do Instrumento", "F9") {
                         bottomDock = if (bottomDock == BottomDock.FRETBOARD) BottomDock.NONE else BottomDock.FRETBOARD
                     },
                     CommandAction("view.piano", "Exibir", "Alternar Teclado Piano") {
@@ -2312,7 +2312,7 @@ private fun TopMenuBar(
             MenuItem(if (showPalette) "✓ Paleta Lateral (F2)" else "Paleta Lateral (F2)") { onOpenMenu(null); onTogglePalette() }
             MenuItem(if (showInspector) "✓ Inspetor (F5)" else "Inspetor (F5)") { onOpenMenu(null); onToggleInspector() }
             MenuItem(if (bottomDock == BottomDock.GLOBAL) "✓ Global View (F8)" else "Global View (F8)") { onOpenMenu(null); onToggleDock(BottomDock.GLOBAL) }
-            MenuItem(if (bottomDock == BottomDock.FRETBOARD) "✓ Braço de Guitarra (F9)" else "Braço de Guitarra (F9)") { onOpenMenu(null); onToggleDock(BottomDock.FRETBOARD) }
+            MenuItem(if (bottomDock == BottomDock.FRETBOARD) "✓ Braço do Instrumento (F9)" else "Braço do Instrumento (F9)") { onOpenMenu(null); onToggleDock(BottomDock.FRETBOARD) }
             MenuItem(if (bottomDock == BottomDock.PIANO) "✓ Teclado Piano" else "Teclado Piano") { onOpenMenu(null); onToggleDock(BottomDock.PIANO) }
             MenuItem(if (bottomDock == BottomDock.DRUMS) "✓ Kit de Bateria" else "Kit de Bateria") { onOpenMenu(null); onToggleDock(BottomDock.DRUMS) }
             HorizontalDivider()
