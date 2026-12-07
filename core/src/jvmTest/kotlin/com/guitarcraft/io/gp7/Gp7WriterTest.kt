@@ -54,6 +54,29 @@ class Gp7WriterTest {
     }
 
     @Test
+    fun roundTripsReEntrantFourStringTunings() {
+        val base = buildRichSyntheticScore()
+        val guitar = base.tracks.first()
+        for (preset in listOf("Ukulele (G C E A)", "Cavaquinho (D G B D)")) {
+            val strings = com.guitarcraft.theory.MusicTheory.TUNING_PRESETS.toMap().getValue(preset)
+            val score = base.copy(
+                tracks = listOf(
+                    guitar.copy(
+                        strings = strings,
+                        capo = 0,
+                        bars = guitar.bars.map { Bar(masterBarIndex = it.masterBarIndex, voices = emptyList()) },
+                    ),
+                ),
+                midiChannels = base.midiChannels.take(1),
+            )
+            val fromGp = ScoreLoader().read(Gp7Writer().write(score))
+            assertEquals(strings, fromGp.tracks.single().strings, "$preset .gp order")
+            val fromXml = ScoreLoader().read(com.guitarcraft.io.musicxml.MusicXmlWriter().write(score))
+            assertEquals(strings, fromXml.tracks.single().strings, "$preset MusicXML order")
+        }
+    }
+
+    @Test
     fun roundTripsWave3AndWave4Features() {
         val guitarStrings = listOf(64, 59, 55, 50, 45, 40)
         val masterBars = listOf(

@@ -143,6 +143,11 @@ object MusicTheory {
         "7-String Standard" to listOf(64, 59, 55, 50, 45, 40, 35),
         "4-String Bass" to listOf(43, 38, 33, 28),
         "5-String Bass" to listOf(43, 38, 33, 28, 23),
+        "Cavaquinho (D G B D)" to listOf(74, 71, 67, 62),
+        // Re-entrant: 4th string (G4) is higher than the 3rd (C4); strings stay ordered by index, not pitch.
+        "Ukulele (G C E A)" to listOf(69, 64, 60, 67),
+        "Ukulele Baritone (D G B E)" to listOf(64, 59, 55, 50),
+        "Mandolin (G D A E)" to listOf(76, 69, 62, 55),
     )
 
     private fun normalizePitchClass(pitchClass: Int): Int = ((pitchClass % 12) + 12) % 12

@@ -15,7 +15,7 @@ This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (
     - `GuitarCRAFT-v2.1.0-windows-x64.msi`
     - `GuitarCRAFT-v2.1.0-windows-x64-portable.zip`
 - **Verified Test Baseline (`.\gradlew.bat :core:jvmTest`):**
-  - **20 JUnit suites / 110 tests**, `0` failures, `0` errors, `0` skipped (post-`v2.1.0` `main`: +2 MusicXML direction/grace/fingering round-trip tests).
+  - **20 JUnit suites / 111 tests**, `0` failures, `0` errors, `0` skipped (post-`v2.1.0` `main`: +2 MusicXML direction/grace/fingering round-trip tests, +1 re-entrant 4-string tuning round-trip).
   - `CorpusStressTest` safely no-ops when `GUITARCRAFT_CORPUS_DIR` is unset.
 - **Release Evolution Summary:**
   - `v1.0.0`: KMP + Compose MP core, GP3/GP4/GP5/GPX/GP7/MusicXML/JSON import, `.gp`/`.musicxml`/`.mid` export, Bravura SMuFL rendering, 960 PPQ sequencer, Gervill `.sf2` (Desktop) & Karplus-Strong `AudioTrack` (Android), YIN tuner, metronome, MSI/EXE/APK.
@@ -112,4 +112,5 @@ Get-ChildItem "core\build\test-results\jvmTest\TEST-*.xml" | ForEach-Object { [x
 3. **Optional Wave 5 — Remaining GP8 Pro Feature Gaps & Tech Debt:**
    - **Notation & Score Model:** Free Time bars, Anacrusis (pickup bars), double-dotted durations, forced accidentals (`#`/`b`/`=`), custom barlines, Piano Grand Staff multi-staff rendering, dedicated Lyrics Editor panel, Design Mode manual bar width handles.
    - **Formats & Audio:** Per-track Amp/Pedalboard DSP (EQ, overdrive, reverb), GP5 binary reader/writer support for grace notes & fingerings (keeping `remainingBytes == 0`). (MusicXML round-trip for `BarDirection`/`GraceNote`/fingerings: done post-`v2.1.0`.)
+   - **Free Tuning Editor (deferred, user-requested 2026-12-07):** Inspector `Afinação` only offers fixed `MusicTheory.TUNING_PRESETS` (guitar 6/7, bass 4/5, cavaquinho, ukulele soprano/baritone, mandolin). Add a per-string editor in `InspectorPanel.kt`: string count (1–10, add/remove), per-string pitch spinner (note + octave, MIDI 0–127), "save as custom" list persisted via `AppPreferences`. Apply through existing `onUpdateTrack(strings = ...)` → `ScoreEditor.updateCurrentTrack`. Rules: keep `Track.strings` index-ordered high→low by string number, **not** sorted by pitch (re-entrant tunings like ukulele G4 must survive; see `Gp7WriterTest.roundTripsReEntrantFourStringTunings`); when string count shrinks, decide whether to drop or block notes on removed strings (undoable via `CommandStack`); `FretboardPanel` hard-codes `MAX_FRET = 22` — consider using `track.fretCount`.
    - **UI & Quality:** Mouse/touch drag range selection directly on `TabView`, multi-voice copy/paste (`V1–V4`), automatic finger positioning optimizer, Compose UI instrumented tests, and cleanup of Compose 1.13 deprecation warnings (`Slider` → `SliderState` and `BasicTextField` → `TextFieldState` need semantic migration; `compose.desktop.currentOs` has no OS-neutral replacement; unused `runCatching` warnings already fixed).

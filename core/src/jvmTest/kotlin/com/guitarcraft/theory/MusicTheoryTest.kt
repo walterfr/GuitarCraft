@@ -110,7 +110,7 @@ class MusicTheoryTest {
         assertTrue(33 to "Finger Bass" in MusicTheory.GM_INSTRUMENTS)
         assertTrue(48 to "String Ensemble" in MusicTheory.GM_INSTRUMENTS)
 
-        assertEquals(11, MusicTheory.TUNING_PRESETS.size)
+        assertEquals(15, MusicTheory.TUNING_PRESETS.size)
         val presets = MusicTheory.TUNING_PRESETS.toMap()
         assertEquals(listOf(64, 59, 55, 50, 45, 40), presets["Standard E 6c"])
         assertEquals(listOf(64, 59, 55, 50, 45, 38), presets["Drop D"])
@@ -123,5 +123,9 @@ class MusicTheoryTest {
         assertEquals(listOf(64, 59, 55, 50, 45, 40, 35), presets["7-String Standard"])
         assertEquals(listOf(43, 38, 33, 28), presets["4-String Bass"])
         assertEquals(listOf(43, 38, 33, 28, 23), presets["5-String Bass"])
+        assertEquals(listOf(74, 71, 67, 62), presets["Cavaquinho (D G B D)"])
+        assertEquals(listOf(69, 64, 60, 67), presets["Ukulele (G C E A)"])
+        assertEquals(listOf(64, 59, 55, 50), presets["Ukulele Baritone (D G B E)"])
+        assertEquals(listOf(76, 69, 62, 55), presets["Mandolin (G D A E)"])
     }
 }
