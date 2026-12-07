@@ -1023,7 +1023,7 @@ fun GuitarCraftApp(
                         if (isPlaying) stopPlayback()
                         editor.arrangeCurrentTrackBars()
                         syncFromEditor(true)
-                        statusMessage = tr("Bars rearranged (Bar Arranger)")
+                        statusMessage = tr("Bars rearranged")
                     },
                     onOpenScaleFinder = { showScaleFinderDialog = true },
                     onOpenChords = { showChordDialog = true },
@@ -1894,13 +1894,13 @@ fun GuitarCraftApp(
                         syncFromEditor(true)
                         statusMessage = tr("Rests adjusted in bars")
                     },
-                    CommandAction("tools.arrangebars", tr("Tools"), tr("Rearrange bars (Bar Arranger)"), enabled = hasScoreLoaded) {
+                    CommandAction("tools.arrangebars", tr("Tools"), tr("Rearrange bars"), enabled = hasScoreLoaded) {
                         if (isPlaying) stopPlayback()
                         editor.arrangeCurrentTrackBars()
                         syncFromEditor(true)
                         statusMessage = tr("Bars rearranged")
                     },
-                    CommandAction("tools.scalefinder", tr("Tools"), tr("Scale Finder"), enabled = hasScoreLoaded) { showScaleFinderDialog = true },
+                    CommandAction("tools.scalefinder", tr("Tools"), tr("Scale Detector"), enabled = hasScoreLoaded) { showScaleFinderDialog = true },
                     CommandAction("tools.chords", tr("Tools"), tr("Chord Library..."), enabled = hasScoreLoaded) { showChordDialog = true },
                     CommandAction("fx.bend", tr("Effects"), tr("Bend Curve Editor..."), enabled = hasScoreLoaded) { showBendCurveDialog = true },
                     CommandAction("fx.whammy", tr("Effects"), tr("Whammy Bar Editor..."), enabled = hasScoreLoaded) { showWhammyDialog = true },
@@ -2398,7 +2398,7 @@ private fun TopMenuBar(
         MenuChip(tr("Sound"), TopMenu.SOUND, openMenu, onOpenMenu) {
             MenuItem(if (countInEnabled) "✓ " + tr("Count-in (1-2-3-4)") else tr("Count-in (1-2-3-4)")) { onOpenMenu(null); onToggleCountIn() }
             MenuItem(if (playbackMetronome) "✓ " + tr("Metronome on Play") else tr("Metronome on Play")) { onOpenMenu(null); onToggleClick() }
-            MenuItem(if (speedTrainerEnabled) "✓ " + tr("Speed Trainer (60→100%)") else tr("Speed Trainer (60→100%)")) { onOpenMenu(null); onToggleSpeedTrainer() }
+            MenuItem(if (speedTrainerEnabled) "✓ " + tr("Practice Ramp (60→100%)") else tr("Practice Ramp (60→100%)")) { onOpenMenu(null); onToggleSpeedTrainer() }
             if (hasSoundFontPicker) {
                 HorizontalDivider()
                 MenuItem(tr("Configure SoundFont (.sf2)...")) { onOpenMenu(null); onOpenSoundFontGuide() }
@@ -2433,10 +2433,10 @@ private fun TopMenuBar(
             HorizontalDivider()
             MenuItem(tr("Check Bar Durations (F4)..."), enabled = hasScore) { onOpenMenu(null); onOpenBarCheck() }
             MenuItem(tr("Complete / Reduce Rests"), enabled = hasScore) { onOpenMenu(null); onCompleteReduceRests() }
-            MenuItem(tr("Rearrange Bars (Bar Arranger)"), enabled = hasScore) { onOpenMenu(null); onArrangeBars() }
+            MenuItem(tr("Rearrange Bars"), enabled = hasScore) { onOpenMenu(null); onArrangeBars() }
             HorizontalDivider()
             MenuItem(tr("Chord Library..."), enabled = hasScore) { onOpenMenu(null); onOpenChords() }
-            MenuItem(tr("Scale Finder..."), enabled = hasScore) { onOpenMenu(null); onOpenScaleFinder() }
+            MenuItem(tr("Scale Detector..."), enabled = hasScore) { onOpenMenu(null); onOpenScaleFinder() }
             MenuItem(tr("Fretboard & Scales (F9)")) { onOpenMenu(null); onToggleDock(BottomDock.FRETBOARD) }
             MenuItem(tr("Piano Keyboard")) { onOpenMenu(null); onToggleDock(BottomDock.PIANO) }
             MenuItem(tr("Drum Kit")) { onOpenMenu(null); onToggleDock(BottomDock.DRUMS) }
@@ -2625,7 +2625,7 @@ private fun TransportAndLcdBar(
                     selected = speedTrainerEnabled,
                     onClick = onToggleSpeedTrainer,
                     leadingIcon = { Icon(StudioIcons.Gauge, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                    label = { Text(tr("Trainer"), fontSize = 11.sp) },
+                    label = { Text(tr("Ramp"), fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = tempoScale != 1.0f,

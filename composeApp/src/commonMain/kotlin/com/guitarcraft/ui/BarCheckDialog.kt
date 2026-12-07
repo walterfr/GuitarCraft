@@ -203,7 +203,7 @@ fun BarCheckDialog(
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text(tr("Bar Arranger"), fontSize = 12.sp)
+                        Text(tr("Rearrange"), fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = onDismiss,
