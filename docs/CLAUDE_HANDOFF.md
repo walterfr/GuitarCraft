@@ -15,7 +15,7 @@ This document captures the verified state of `GuitarCRAFT` at commit `1680c19` (
     - `GuitarCRAFT-v2.1.0-windows-x64.msi`
     - `GuitarCRAFT-v2.1.0-windows-x64-portable.zip`
 - **Verified Test Baseline (`.\gradlew.bat :core:jvmTest`):**
-  - **20 JUnit suites / 108 tests**, `0` failures, `0` errors, `0` skipped.
+  - **20 JUnit suites / 110 tests**, `0` failures, `0` errors, `0` skipped (post-`v2.1.0` `main`: +2 MusicXML direction/grace/fingering round-trip tests).
   - `CorpusStressTest` safely no-ops when `GUITARCRAFT_CORPUS_DIR` is unset.
 - **Release Evolution Summary:**
   - `v1.0.0`: KMP + Compose MP core, GP3/GP4/GP5/GPX/GP7/MusicXML/JSON import, `.gp`/`.musicxml`/`.mid` export, Bravura SMuFL rendering, 960 PPQ sequencer, Gervill `.sf2` (Desktop) & Karplus-Strong `AudioTrack` (Android), YIN tuner, metronome, MSI/EXE/APK.
@@ -104,13 +104,12 @@ Get-ChildItem "core\build\test-results\jvmTest\TEST-*.xml" | ForEach-Object { [x
 ## 6. Pending Work & Recommended Next Steps
 
 1. **Interactive Tablet UX & Audio Validation:**
-   - The `v2.1.0` debug APK was installed and launched on the user's connected Lenovo `TB361FU` tablet (Android 16, ADB serial `adb-HND2KQKK-RYUn3l._adb-tls-connect._tcp`) with zero fatal logcat errors while the screen was sleeping.
-   - Next check when tablet screen is unlocked: verify touch scrolling/zoom on `TabView`, `AudioTrack` Karplus-Strong playback, compact vs wide tablet responsive breakpoints, SAF file open/save, and `RECORD_AUDIO` mic tuner.
-   - Optionally validate against emulator AVD `medium_phone` if physical tablet is disconnected.
+   - **Done (2026-12-07, ADB-driven):** `v2.1.0` debug APK on Lenovo `TB361FU` (portrait) and AVD `medium_phone` (portrait + landscape): launch, scroll, zoom buttons, playback cursor + `AudioTrack` logs, SAF picker, `RECORD_AUDIO` denial handling — all PASS, zero crashes.
+   - Still manual-only: pinch zoom, audible audio quality, SAF save, tuner pitch with mic granted, tablet landscape. Phone portrait menus/transport overflow horizontally (scrollable, by design).
 2. **Production Signed Android Release Secrets (GitHub Ops):**
    - `androidApp/build.gradle.kts` and `.github/workflows/release.yml` are ready for signed `.apk` + `.aab` builds.
    - Generate a production upload keystore (`keytool -genkeypair ...`) and add the 4 GitHub Repository Secrets documented in `CONTRIBUTING.md`: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 3. **Optional Wave 5 — Remaining GP8 Pro Feature Gaps & Tech Debt:**
    - **Notation & Score Model:** Free Time bars, Anacrusis (pickup bars), double-dotted durations, forced accidentals (`#`/`b`/`=`), custom barlines, Piano Grand Staff multi-staff rendering, dedicated Lyrics Editor panel, Design Mode manual bar width handles.
-   - **Formats & Audio:** Per-track Amp/Pedalboard DSP (EQ, overdrive, reverb), GP5 binary reader/writer support for grace notes & fingerings (keeping `remainingBytes == 0`), MusicXML round-trip for `BarDirection`/`GraceNote`/`LeftHandFinger`/`RightHandFinger`.
-   - **UI & Quality:** Mouse/touch drag range selection directly on `TabView`, multi-voice copy/paste (`V1–V4`), automatic finger positioning optimizer, Compose UI instrumented tests, and cleanup of Compose 1.13 deprecation warnings (`Slider`, `BasicTextField`, `compose.desktop.currentOs`).
+   - **Formats & Audio:** Per-track Amp/Pedalboard DSP (EQ, overdrive, reverb), GP5 binary reader/writer support for grace notes & fingerings (keeping `remainingBytes == 0`). (MusicXML round-trip for `BarDirection`/`GraceNote`/fingerings: done post-`v2.1.0`.)
+   - **UI & Quality:** Mouse/touch drag range selection directly on `TabView`, multi-voice copy/paste (`V1–V4`), automatic finger positioning optimizer, Compose UI instrumented tests, and cleanup of Compose 1.13 deprecation warnings (`Slider` → `SliderState` and `BasicTextField` → `TextFieldState` need semantic migration; `compose.desktop.currentOs` has no OS-neutral replacement; unused `runCatching` warnings already fixed).
