@@ -1,0 +1,16 @@
+# Append one row to each matching file in storytold/craft-launcher/crates/ui-egui/src/i18n/.
+# Format: context<TAB>source tagline<TAB>translation; context and source must match catalog exactly.
+bs	Multitrack tablature and score editor	Uređivač višestaznih tabulatura i notnih zapisa
+cs	Multitrack tablature and score editor	Editor s více stopami pro tabulatury a notový zápis
+de	Multitrack tablature and score editor	Mehrspuriger Editor für Tabulaturen und Noten
+es	Multitrack tablature and score editor	Editor multipista de tablaturas y partituras
+fr	Multitrack tablature and score editor	Éditeur multipiste de tablatures et de partitions
+hu	Multitrack tablature and score editor	Többsávos tabulatúra- és kottaszerkesztő
+ja	Multitrack tablature and score editor	マルチトラックのタブ譜・楽譜エディター
+ka	Multitrack tablature and score editor	მრავალტრეკიანი ტაბულატურისა და სანოტო ჩანაწერის რედაქტორი
+pl	Multitrack tablature and score editor	Wielościeżkowy edytor tabulatur i zapisu nutowego
+pt-BR	Multitrack tablature and score editor	Editor multipista de tablaturas e partituras
+ru	Multitrack tablature and score editor	Многодорожечный редактор табулатур и партитур
+uk	Multitrack tablature and score editor	Багатодоріжковий редактор табулатур і нотного запису
+zh-CN	Multitrack tablature and score editor	多轨吉他六线谱与乐谱编辑器
+zh-TW	Multitrack tablature and score editor	多軌吉他六線譜與樂譜編輯器

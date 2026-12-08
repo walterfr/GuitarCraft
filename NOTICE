@@ -1,0 +1,18 @@
+GuitarCRAFT — Third-Party Notices
+
+GuitarCRAFT application code is distributed under the MIT License; see LICENSE.
+
+This product includes the Bravura music-notation font, copyright © Steinberg Media
+Technologies GmbH, with Reserved Font Name “Bravura”. Bravura is distributed under
+the SIL Open Font License 1.1; see licenses/Bravura-OFL-1.1.txt and
+https://github.com/steinbergmedia/bravura/blob/master/LICENSE.txt.
+
+This product uses Kotlin Standard Library (JetBrains), Compose Multiplatform
+(JetBrains), and AndroidX Activity Compose (Google), distributed under the Apache
+License 2.0; its full text is in licenses/Apache-2.0.txt. Versions are recorded
+in gradle/libs.versions.toml. Their upstream notices and additional third-party
+information are documented in THIRD_PARTY_NOTICES.md.
+
+The app icon and store illustrations are original GuitarCRAFT artwork under MIT;
+see ATTRIBUTION.md and assets/app-icon/LICENSE.txt. No third-party song tabs or
+soundfonts are bundled.

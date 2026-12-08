@@ -1,0 +1,57 @@
+# Draft for storytold/craft-launcher-assets/catalog.toml.
+# This matches current community records. Confirm schema and launcher allowlisting before submission.
+[[apps]]
+bundle = "com.guitarcraft.app"
+color = [232, 162, 58]
+former_bundles = []
+former_ids = []
+former_names = []
+id = "guitarcraft"
+binary = "guitarcraft"
+website = "https://github.com/walterfr/GuitarCraft"
+windows_msi_publisher = "GuitarCRAFT"
+desktop_categories = ["AudioVideo", "Music"]
+startup_wm_class = "com.guitarcraft.app"
+icon_url = "https://getartcraft.com/launcher-app-icons/guitarcraft-ef43c7be7142dc14a1956812a0b775362aa71e775f625ebf78cd97cd400f7fe2.png"
+icon_sha256 = "ef43c7be7142dc14a1956812a0b775362aa71e775f625ebf78cd97cd400f7fe2"
+ink_dark = [255, 190, 90]
+ink_light = [132, 72, 0]
+kind = "community"
+msi_publisher = "GuitarCRAFT"
+name = "GuitarCRAFT"
+publisher = "Walter Rebouças"
+repo = "walterfr/GuitarCraft"
+site = "https://github.com/walterfr/GuitarCraft"
+tagline = "Multitrack tablature and score editor"
+
+[apps.details]
+headline = "A native tablature and score editor for guitar and strings."
+about = "Edit tablature and standard notation, arrange multitrack scores, and play them back. Open GP3–GP5, GPX, GP7/8, MusicXML, and local JSON files. Open source and offline."
+platforms = "Windows, Android"
+
+[[apps.details.features]]
+title = "Edit scores your way"
+text = "Work with tablature, standard notation, multiple voices, lyrics, and piano grand staff."
+
+[[apps.details.features]]
+title = "Open familiar formats"
+text = "Import GP3–GP5, GPX, GP7/8, MusicXML, and local tab JSON; export .gp, MusicXML, MIDI, and more."
+
+[[apps.details.features]]
+title = "Play and export"
+text = "Play multitrack scores and export MIDI, WAV, PDF, SVG, PNG, and plain-text tablature."
+
+[[apps.details.shots]]
+caption = "The multitrack score workspace"
+key = "studio"
+url = "https://getartcraft.com/launcher-screenshots/v1/guitarcraft/studio.jpg"
+
+[[apps.details.shots]]
+caption = "Grand staff and lyrics"
+key = "grandstaff-lyrics"
+url = "https://getartcraft.com/launcher-screenshots/v1/guitarcraft/grandstaff-lyrics.jpg"
+
+[[apps.details.shots]]
+caption = "Light paper score view"
+key = "light-paper"
+url = "https://getartcraft.com/launcher-screenshots/v1/guitarcraft/light-paper.jpg"

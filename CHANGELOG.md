@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Compose desktop visual tests (`EnglishUiLyricsAndVoicesTest`) verifying English UI, `Track.lyrics` rendering, and `V1`–`V4` switching, plus opt-in `StoreScreenshotGeneratorTest` generating Fastlane (`en-US`, `pt-BR`) and itch.io screenshots.
   - `MainActivityInstrumentedTest` in `:androidApp/src/androidTest` (`assembleDebugAndroidTest`).
 
+### Changed
+- **Release packages:** Windows MSI and portable ZIP use ArtCraft Launcher's lowercase asset names; release publishes `SHA256SUMS.txt`. Android `versionCode` is advanced to `4` for the next release.
+
 ### Fixed
 - **Editing Palette Button Widths:** Wrapped `TooltipBox` inside `Box(modifier = modifier, propagateMinConstraints = true)` in `EditingPalettePanel.PaletteBtn` so `RowScope.weight(1f)` is no longer swallowed by Material3 `TooltipBox` (which previously caused the first hinted button in a row, e.g. `V1`, to claim 100% width and squish sibling buttons to `0px`).
 
