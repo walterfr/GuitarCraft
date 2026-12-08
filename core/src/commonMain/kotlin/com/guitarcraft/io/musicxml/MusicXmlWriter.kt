@@ -1,5 +1,6 @@
 package com.guitarcraft.io.musicxml
 
+import com.guitarcraft.layout.isBassStaffPitch
 import com.guitarcraft.model.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -175,6 +176,9 @@ class MusicXmlWriter {
                 sb.append("        <rest measure=\"yes\" />\n")
                 sb.append("        <duration>").append(barTicks).append("</duration>\n")
                 sb.append("        <voice>1</voice>\n")
+                if (track.grandStaff && !track.isPercussion) {
+                    sb.append("        <staff>1</staff>\n")
+                }
                 sb.append("      </note>\n")
             } else {
                 var prevVoiceTotalTicks = 0
@@ -183,6 +187,20 @@ class MusicXmlWriter {
                     if (emittedIdx > 0 && prevVoiceTotalTicks > 0) {
                         sb.append("      <backup><duration>").append(prevVoiceTotalTicks).append("</duration></backup>\n")
                     }
+
+                    val hasTrebleNote = voice.beats.any { b ->
+                        b.notes.any { n ->
+                            val stringPitch = track.strings.getOrNull(n.string - 1) ?: 60
+                            !isBassStaffPitch((stringPitch + track.capo + n.fret).coerceIn(0, 127))
+                        }
+                    }
+                    val hasBassNote = voice.beats.any { b ->
+                        b.notes.any { n ->
+                            val stringPitch = track.strings.getOrNull(n.string - 1) ?: 60
+                            isBassStaffPitch((stringPitch + track.capo + n.fret).coerceIn(0, 127))
+                        }
+                    }
+                    val voiceRestStaff = if (hasBassNote && !hasTrebleNote) 2 else 1
 
                     var voiceTicks = 0
                     for ((bIdx, beat) in voice.beats.withIndex()) {
@@ -193,6 +211,9 @@ class MusicXmlWriter {
                                 sb.append("        <rest measure=\"yes\" />\n")
                                 sb.append("        <duration>").append(computeNominalBarTicks(mb.timeSignature)).append("</duration>\n")
                                 sb.append("        <voice>").append(vIdx + 1).append("</voice>\n")
+                                if (track.grandStaff && !track.isPercussion) {
+                                    sb.append("        <staff>").append(voiceRestStaff).append("</staff>\n")
+                                }
                                 sb.append("      </note>\n")
                                 voiceTicks += computeNominalBarTicks(mb.timeSignature)
                             } else {
@@ -214,7 +235,7 @@ class MusicXmlWriter {
                         }
 
                         if (beat.isRest || beat.notes.isEmpty()) {
-                            writeRestNote(sb, beat, beatTicks, vIdx + 1)
+                            writeRestNote(sb, beat, beatTicks, vIdx + 1, track.grandStaff && !track.isPercussion, voiceRestStaff)
                         } else {
                             if (!track.isPercussion) {
                                 for (note in beat.notes) {
@@ -282,6 +303,10 @@ class MusicXmlWriter {
         if (isFirstMeasure) {
             if (track.isPercussion) {
                 sb.append("        <clef><sign>percussion</sign><line>2</line></clef>\n")
+            } else if (track.grandStaff) {
+                sb.append("        <staves>2</staves>\n")
+                sb.append("        <clef number=\"1\"><sign>G</sign><line>2</line></clef>\n")
+                sb.append("        <clef number=\"2\"><sign>F</sign><line>4</line></clef>\n")
             } else if (track.strings.isNotEmpty()) {
                 sb.append("        <clef><sign>TAB</sign><line>5</line></clef>\n")
                 sb.append("        <staff-details>\n")
@@ -394,7 +419,14 @@ class MusicXmlWriter {
         sb.append("      </harmony>\n")
     }
 
-    private fun writeRestNote(sb: StringBuilder, beat: Beat, beatTicks: Int, voiceNumber: Int) {
+    private fun writeRestNote(
+        sb: StringBuilder,
+        beat: Beat,
+        beatTicks: Int,
+        voiceNumber: Int,
+        grandStaff: Boolean = false,
+        staffNumber: Int = 1,
+    ) {
         sb.append("      <note>\n")
         sb.append("        <rest />\n")
         sb.append("        <duration>").append(beatTicks).append("</duration>\n")
@@ -407,6 +439,9 @@ class MusicXmlWriter {
             sb.append("          <actual-notes>").append(tuplet.enters).append("</actual-notes>\n")
             sb.append("          <normal-notes>").append(tuplet.times).append("</normal-notes>\n")
             sb.append("        </time-modification>\n")
+        }
+        if (grandStaff) {
+            sb.append("        <staff>").append(staffNumber).append("</staff>\n")
         }
         sb.append("      </note>\n")
     }
@@ -429,11 +464,12 @@ class MusicXmlWriter {
         if (noteIndex > 0) {
             sb.append("        <chord />\n")
         }
-        if (track.isPercussion) {
+        val midiPitch: Int? = if (track.isPercussion) {
             sb.append("        <unpitched>\n")
             sb.append("          <display-step>C</display-step>\n")
             sb.append("          <display-octave>5</display-octave>\n")
             sb.append("        </unpitched>\n")
+            null
         } else {
             val midi = if (note.string in 1..track.strings.size) {
                 (track.strings[note.string - 1] + track.capo + note.fret).coerceIn(0, 127)
@@ -448,6 +484,7 @@ class MusicXmlWriter {
             }
             sb.append("          <octave>").append(octave).append("</octave>\n")
             sb.append("        </pitch>\n")
+            midi
         }
 
         sb.append("        <duration>").append(beatTicks).append("</duration>\n")
@@ -474,6 +511,9 @@ class MusicXmlWriter {
             sb.append("        <notehead>x</notehead>\n")
         } else if (note.isGhost) {
             sb.append("        <notehead parenthesis=\"yes\">normal</notehead>\n")
+        }
+        if (track.grandStaff && midiPitch != null) {
+            sb.append("        <staff>").append(if (isBassStaffPitch(midiPitch)) 2 else 1).append("</staff>\n")
         }
 
         val hasArticulations = fx.staccato || fx.accent || fx.heavyAccent
@@ -563,7 +603,8 @@ class MusicXmlWriter {
 
     private fun writeGraceNote(sb: StringBuilder, track: Track, note: Note, g: GraceNote, voiceNumber: Int) {
         val base = if (note.string in 1..track.strings.size) track.strings[note.string - 1] + track.capo else 60
-        val (step, alter, octave) = midiToPitch((base + g.fret).coerceIn(0, 127))
+        val midiPitch = (base + g.fret).coerceIn(0, 127)
+        val (step, alter, octave) = midiToPitch(midiPitch)
         sb.append("      <note>\n")
         sb.append("        <grace").append(if (g.onBeat) "" else " slash=\"yes\"").append(" />\n")
         sb.append("        <pitch>\n")
@@ -573,6 +614,9 @@ class MusicXmlWriter {
         sb.append("        </pitch>\n")
         sb.append("        <voice>").append(voiceNumber).append("</voice>\n")
         sb.append("        <type>").append(mapDurationToXmlType(g.duration)).append("</type>\n")
+        if (track.grandStaff && !track.isPercussion) {
+            sb.append("        <staff>").append(if (isBassStaffPitch(midiPitch)) 2 else 1).append("</staff>\n")
+        }
         sb.append("        <notations>\n")
         if (g.isSlide) sb.append("          <slide type=\"start\" />\n")
         sb.append("          <technical>\n")

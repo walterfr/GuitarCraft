@@ -28,6 +28,7 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = appVersion
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     val releaseKeystoreFile = releaseKeystorePath?.let(::file)?.takeIf { it.isFile }
@@ -63,4 +64,7 @@ android {
 dependencies {
     implementation(project(":composeApp"))
     implementation(libs.androidx.activity.compose)
+    androidTestImplementation(project(":core"))
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }

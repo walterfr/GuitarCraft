@@ -5,6 +5,8 @@ internal val ptBR: Map<String, String> = mapOf(
     "Language: Automatic (system)" to "Idioma: Automático (sistema)",
     "Voice 1" to "Voz 1",
     "Voice 2" to "Voz 2",
+    "Voice 3" to "Voz 3",
+    "Voice 4" to "Voz 4",
     "Dotted" to "Pontuada",
     "Double-dotted" to "Duplamente pontuada",
     "Delete note" to "Apagar nota",

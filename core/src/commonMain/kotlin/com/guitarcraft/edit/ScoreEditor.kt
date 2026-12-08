@@ -844,16 +844,16 @@ class ScoreEditor(
     }
 
     fun selectVoice(voiceIndex: Int) {
-        val targetVoice = voiceIndex.coerceIn(0, 1)
+        val targetVoice = voiceIndex.coerceIn(0, 3)
         val c = clampCursor(score, cursor)
         val track = score.tracks.getOrNull(c.trackIndex) ?: return
         val bar = track.bars.getOrNull(c.barIndex) ?: return
         if (targetVoice != c.voiceIndex) {
             selection = null
         }
-        if (targetVoice == 1 && bar.voices.size < 2) {
+        if (targetVoice >= bar.voices.size) {
             val paddedVoices = bar.voices.toMutableList().apply {
-                while (size < 2) add(defaultRestVoice())
+                while (size <= targetVoice) add(defaultRestVoice())
             }
             val updatedBars = track.bars.mapIndexed { idx, b ->
                 if (idx == c.barIndex) b.copy(voices = paddedVoices) else b
@@ -861,7 +861,7 @@ class ScoreEditor(
             val updatedTracks = score.tracks.mapIndexed { idx, t ->
                 if (idx == c.trackIndex) t.copy(bars = updatedBars) else t
             }
-            applyCommand("Add voice 2", score.copy(tracks = updatedTracks))
+            applyCommand("Add voice ${targetVoice + 1}", score.copy(tracks = updatedTracks))
         }
         cursor = clampCursor(score, c.copy(voiceIndex = targetVoice))
     }
@@ -1086,7 +1086,7 @@ class ScoreEditor(
         if (beats.isEmpty()) return
         val c = clampCursor(score, cursor)
         val track = score.tracks.getOrNull(c.trackIndex) ?: return
-        if (track.bars.isEmpty() || c.voiceIndex !in 0..1) return
+        if (track.bars.isEmpty() || c.voiceIndex !in 0..3) return
 
         val sanitized = beats.map { sanitizeBeatForTrack(it, track) }
         val mutableBars = track.bars.toMutableList()
@@ -1457,7 +1457,7 @@ class ScoreEditor(
     ): Score? {
         val track = targetScore.tracks.getOrNull(c.trackIndex) ?: return null
         val bar = track.bars.getOrNull(c.barIndex) ?: return null
-        if (c.voiceIndex !in 0..1) return null
+        if (c.voiceIndex !in 0..3) return null
         val baseVoices = if (c.voiceIndex < bar.voices.size) {
             bar.voices
         } else {

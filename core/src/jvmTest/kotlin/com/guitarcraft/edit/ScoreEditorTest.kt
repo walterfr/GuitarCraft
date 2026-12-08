@@ -1443,4 +1443,63 @@ class ScoreEditorTest {
         assertTrue(editor.undo())
         assertEquals(before, editor.score)
     }
+
+    @Test
+    fun fourVoicesSelectionEditingUndoRedoAndBarCopyPaste() {
+        val original = ScoreEditor.createBlankScore(barCount = 2)
+        val editor = ScoreEditor(original)
+
+        editor.setFret(3)
+        // Jumping directly from V1 to V3 pads V2 and V3 in one command
+        editor.selectVoice(2)
+        assertEquals(2, editor.cursor.voiceIndex)
+        assertEquals(3, editor.score.tracks[0].bars[0].voices.size)
+        assertTrue(editor.score.tracks[0].bars[0].voices[1].beats[0].isRest)
+        assertTrue(currentBeat(editor).isRest)
+        editor.setFret(7)
+        assertEquals(7, editor.score.tracks[0].bars[0].voices[2].beats[0].notes.single().fret)
+
+        // Select V4 and insert a note
+        editor.selectVoice(3)
+        assertEquals(3, editor.cursor.voiceIndex)
+        assertEquals(4, editor.score.tracks[0].bars[0].voices.size)
+        editor.setFret(12)
+        assertEquals(12, editor.score.tracks[0].bars[0].voices[3].beats[0].notes.single().fret)
+
+        // Verify bar copy/paste preserves all 4 voices
+        val copiedBar = editor.copyCurrentBar()!!
+        assertEquals(4, copiedBar.voices.size)
+        editor.setCursor(barIndex = 1, beatIndex = 0, string = 1)
+        val beforePaste = editor.score
+        editor.pasteBar(copiedBar, targetBarIndex = 1)
+        val pastedBar = editor.score.tracks[0].bars[1]
+        assertEquals(4, pastedBar.voices.size)
+        assertEquals(3, pastedBar.voices[0].beats[0].notes.single().fret)
+        assertTrue(pastedBar.voices[1].beats[0].isRest)
+        assertEquals(7, pastedBar.voices[2].beats[0].notes.single().fret)
+        assertEquals(12, pastedBar.voices[3].beats[0].notes.single().fret)
+
+        // Undo paste, return cursor to bar 0 (V4), then undo V4 note, V4 creation, V3 note, V3 creation, V1 note
+        assertTrue(editor.undo())
+        assertEquals(beforePaste, editor.score)
+        editor.setCursor(barIndex = 0, beatIndex = 0, string = 1)
+        editor.selectVoice(3)
+        assertTrue(editor.undo()) // V4 fret 12
+        assertTrue(editor.undo()) // Add voice 4
+        assertEquals(3, editor.score.tracks[0].bars[0].voices.size)
+        assertEquals(2, editor.cursor.voiceIndex)
+        assertTrue(editor.undo()) // V3 fret 7
+        assertTrue(editor.undo()) // Add voice 3
+        assertEquals(1, editor.score.tracks[0].bars[0].voices.size)
+        assertEquals(0, editor.cursor.voiceIndex)
+        assertTrue(editor.undo()) // V1 fret 3
+        assertEquals(original, editor.score)
+        assertFalse(editor.canUndo)
+
+        // Redo back through V4 note
+        repeat(5) { assertTrue(editor.redo()) }
+        assertEquals(4, editor.score.tracks[0].bars[0].voices.size)
+        assertEquals(7, editor.score.tracks[0].bars[0].voices[2].beats[0].notes.single().fret)
+        assertEquals(12, editor.score.tracks[0].bars[0].voices[3].beats[0].notes.single().fret)
+    }
 }

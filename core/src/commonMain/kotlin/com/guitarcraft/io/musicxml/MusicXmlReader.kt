@@ -107,6 +107,9 @@ class MusicXmlReader {
         var currentDynamic: Int = 95,
         var activeEndingMask: Int = 0,
         var lastUsedString: Int? = null,
+        var staves: Int = 1,
+        var grandStaff: Boolean = false,
+        var hasMultiStaffNotes: Boolean = false,
         /** Alter set earlier in the current measure, keyed by step+octave. */
         val measureAlters: MutableMap<String, Int> = HashMap(),
     )
@@ -317,6 +320,7 @@ class MusicXmlReader {
             channel = if (state.isPercussion) 10 else header.channel,
             bars = bars,
             lyrics = parseLyrics(measureEls),
+            grandStaff = state.grandStaff,
         )
         val midiChannel = MidiChannel(
             instrument = if (state.isPercussion) 0 else header.program,
@@ -374,9 +378,15 @@ class MusicXmlReader {
         var pendingGraces = mutableListOf<Pair<Int, GraceNote>>()
         val beatGraces = mutableMapOf<Pair<String, Int>, List<Pair<Int, GraceNote>>>()
 
+        if (measureEl.children("note").any { (it.childText("staff")?.trim()?.toIntOrNull() ?: 1) > 1 }) {
+            state.hasMultiStaffNotes = true
+        }
+
         var tickCursor = 0
         val voices = LinkedHashMap<String, VoiceAccumulator>()
         var lastVoiceKey = "1"
+        var lastStaffNum = 1
+        var lastAccKey: String? = null
         val beatUsedStrings = mutableMapOf<Pair<String, Int>, MutableSet<Int>>()
 
         for (child in measureEl.children) {
@@ -439,10 +449,12 @@ class MusicXmlReader {
                 "backup" -> {
                     val dur = child.childText("duration")?.trim()?.toIntOrNull() ?: 0
                     tickCursor = (tickCursor - dur).coerceAtLeast(0)
+                    lastAccKey = null
                 }
                 "forward" -> {
                     val dur = child.childText("duration")?.trim()?.toIntOrNull() ?: 0
                     tickCursor += dur.coerceAtLeast(0)
+                    lastAccKey = null
                 }
                 "note" -> {
                     val graceEl = child.child("grace")
@@ -467,7 +479,17 @@ class MusicXmlReader {
                     val isChord = child.child("chord") != null
                     val voiceKey = child.childText("voice")?.trim()?.takeIf { it.isNotEmpty() } ?: lastVoiceKey
                     lastVoiceKey = voiceKey
-                    val acc = voices.getOrPut(voiceKey) { VoiceAccumulator() }
+                    val rawStaffNum = child.childText("staff")?.trim()?.toIntOrNull()
+                    val staffNum = rawStaffNum ?: if (isChord) lastStaffNum else 1
+                    if (!isChord) lastStaffNum = staffNum
+                    val isMultiStaff = state.staves >= 2 || state.hasMultiStaffNotes
+                    val accKey = if (isMultiStaff) "$staffNum:$voiceKey" else voiceKey
+                    val effectiveKey = if (isChord && lastAccKey != null && voices[lastAccKey]?.beats?.isNotEmpty() == true) {
+                        lastAccKey!!
+                    } else {
+                        accKey
+                    }
+                    val acc = voices.getOrPut(effectiveKey) { VoiceAccumulator() }
 
                     val durDiv = child.childText("duration")?.trim()?.toIntOrNull() ?: 0
                     val isRest = child.child("rest") != null
@@ -493,7 +515,7 @@ class MusicXmlReader {
                         val prevIdx = acc.beats.lastIndex
                         val prevBeat = acc.beats[prevIdx]
                         if (!isRest) {
-                            val usedStrings = beatUsedStrings.getOrPut(voiceKey to prevIdx) {
+                            val usedStrings = beatUsedStrings.getOrPut(effectiveKey to prevIdx) {
                                 prevBeat.notes.map { it.string }.toMutableSet()
                             }
                             val note = parseNoteElement(child, state, prevBeat.dynamic, usedStrings)
@@ -522,7 +544,7 @@ class MusicXmlReader {
                             val n = parseNoteElement(child, state, beatDynamic, usedStrings)
                             if (n != null) {
                                 usedStrings.add(n.string)
-                                beatUsedStrings[voiceKey to acc.beats.size] = usedStrings
+                                beatUsedStrings[effectiveKey to acc.beats.size] = usedStrings
                                 listOf(n)
                             } else {
                                 emptyList()
@@ -546,10 +568,11 @@ class MusicXmlReader {
                         pendingChordName = null
 
                         if (pendingGraces.isNotEmpty()) {
-                            beatGraces[voiceKey to acc.beats.size] = pendingGraces
+                            beatGraces[effectiveKey to acc.beats.size] = pendingGraces
                             pendingGraces = mutableListOf()
                         }
                         acc.beats.add(beat)
+                        lastAccKey = effectiveKey
                         tickCursor += durDiv
                         acc.endTick = tickCursor
                     }
@@ -574,9 +597,19 @@ class MusicXmlReader {
             state.activeEndingMask = 0
         }
 
-        val sortedVoiceEntries = voices.entries.sortedWith(
-            compareBy({ it.key.toIntOrNull() ?: Int.MAX_VALUE }, { it.key }),
-        )
+        val sortedVoiceEntries = if (state.staves >= 2 || state.hasMultiStaffNotes) {
+            voices.entries.sortedWith(
+                compareBy(
+                    { it.key.substringBefore(':').toIntOrNull() ?: Int.MAX_VALUE },
+                    { it.key.substringAfter(':', "").toIntOrNull() ?: Int.MAX_VALUE },
+                    { it.key },
+                ),
+            )
+        } else {
+            voices.entries.sortedWith(
+                compareBy({ it.key.toIntOrNull() ?: Int.MAX_VALUE }, { it.key }),
+            )
+        }
         val builtVoices = sortedVoiceEntries.take(4).map { Voice(beats = it.value.beats) }
 
         val bar = Bar(masterBarIndex = mbIdx, voices = builtVoices)
@@ -613,11 +646,27 @@ class MusicXmlReader {
                 state.timeSignature = TimeSignature(beats, beatType)
             }
         }
+        attrEl.childText("staves")?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let {
+            state.staves = it
+            if (it >= 2) {
+                state.grandStaff = true
+            }
+        }
+        var clef1Sign: String? = null
+        var clef2Sign: String? = null
         for (clefEl in attrEl.children("clef")) {
             val sign = clefEl.childText("sign")?.trim()?.lowercase()
             if (sign == "percussion") {
                 state.isPercussion = true
             }
+            when (clefEl.attr("number")?.trim()) {
+                "1" -> clef1Sign = sign
+                "2" -> clef2Sign = sign
+            }
+        }
+        if (clef1Sign == "g" && clef2Sign == "f") {
+            state.grandStaff = true
+            if (state.staves < 2) state.staves = 2
         }
         val staffDetails = attrEl.child("staff-details")
         if (staffDetails != null) {

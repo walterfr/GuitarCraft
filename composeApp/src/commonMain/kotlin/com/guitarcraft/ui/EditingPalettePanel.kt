@@ -136,7 +136,7 @@ private val BEND_ITEMS = listOf(
 
 /** Full names for short palette labels: tooltip (hover / long-press) and screen-reader label. */
 private val PALETTE_HINTS = mapOf(
-    "V1" to "Voice 1", "V2" to "Voice 2",
+    "V1" to "Voice 1", "V2" to "Voice 2", "V3" to "Voice 3", "V4" to "Voice 4",
     "." to "Dotted", ".." to "Double-dotted",
     "Del" to "Delete note", "+Beat" to "Insert beat after", "-Beat" to "Delete beat",
     "Tie" to "Tie to previous note", "X" to "Dead note", "( )" to "Ghost note",
@@ -254,35 +254,33 @@ fun EditingPalettePanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        PaletteBtn(
-                            label = "V1",
-                            selected = cursor.voiceIndex == 0,
-                            amber = true,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            editor.selectVoice(0)
-                            onNavigated()
+                        for (voiceIdx in 0..3) {
+                            PaletteBtn(
+                                label = "V${voiceIdx + 1}",
+                                selected = cursor.voiceIndex == voiceIdx,
+                                amber = true,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                editor.selectVoice(voiceIdx)
+                                onNavigated()
+                            }
                         }
-                        PaletteBtn(
-                            label = "V2",
-                            selected = cursor.voiceIndex == 1,
-                            amber = true,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            editor.selectVoice(1)
-                            onNavigated()
-                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         PaletteBtn(
                             label = tr("Undo"),
                             enabled = editor.canUndo,
-                            modifier = Modifier.weight(1.4f),
+                            modifier = Modifier.weight(1f),
                         ) {
                             if (editor.undo()) onMutated()
                         }
                         PaletteBtn(
                             label = tr("Redo"),
                             enabled = editor.canRedo,
-                            modifier = Modifier.weight(1.4f),
+                            modifier = Modifier.weight(1f),
                         ) {
                             if (editor.redo()) onMutated()
                         }
@@ -989,13 +987,15 @@ private fun PaletteBtn(
     onClick: () -> Unit,
 ) {
     if (hint == null) return PaletteBtnBody(label, modifier, selected, enabled, amber, glyph, smuflFont, glyphSize, glyphBaselineEm, showLabelWithGlyph, fontSize, null, onClick)
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(tr(hint)) } },
-        state = rememberTooltipState(),
-        modifier = modifier,
-    ) {
-        PaletteBtnBody(label, Modifier.fillMaxWidth(), selected, enabled, amber, glyph, smuflFont, glyphSize, glyphBaselineEm, showLabelWithGlyph, fontSize, tr(hint), onClick)
+    Box(modifier = modifier, propagateMinConstraints = true) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = { PlainTooltip { Text(tr(hint)) } },
+            state = rememberTooltipState(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            PaletteBtnBody(label, Modifier.fillMaxWidth(), selected, enabled, amber, glyph, smuflFont, glyphSize, glyphBaselineEm, showLabelWithGlyph, fontSize, tr(hint), onClick)
+        }
     }
 }
 

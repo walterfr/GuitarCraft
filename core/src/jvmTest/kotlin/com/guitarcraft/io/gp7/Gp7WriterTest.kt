@@ -4,7 +4,13 @@ import com.guitarcraft.fixtures.GeneratedFixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.gpif.GpifReader
 import com.guitarcraft.model.*
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -474,6 +480,216 @@ class Gp7WriterTest {
             }
         }
     }
+
+    @Test
+    fun strictXmlValidationOfCustomGcExtensionsAndRoundTrip() {
+        val fx = TrackFx(lowDb = -1.5f, midDb = 2f, highDb = 4.5f, drive = 0.35f, reverb = 0.25f)
+        val lyrics = listOf(LyricLine(0, "La-la <test> & more"), LyricLine(1, "Bar two"))
+        val score = Score(
+            title = "Strict XML & Extensions",
+            tempo = 120,
+            masterBars = listOf(
+                MasterBar(
+                    index = 0,
+                    timeSignature = TimeSignature(4, 4),
+                    barline = BarlineStyle.DASHED,
+                    widthScale = 1.6f,
+                ),
+                MasterBar(
+                    index = 1,
+                    timeSignature = TimeSignature(4, 4),
+                    barline = BarlineStyle.FINAL,
+                ),
+            ),
+            tracks = listOf(
+                Track(
+                    index = 0,
+                    name = "Grand Guitar",
+                    isPercussion = false,
+                    strings = listOf(64, 59, 55, 50, 45, 40),
+                    channel = 0,
+                    lyrics = lyrics,
+                    fx = fx,
+                    grandStaff = true,
+                    bars = listOf(
+                        Bar(
+                            masterBarIndex = 0,
+                            voices = listOf(
+                                Voice(
+                                    beats = listOf(
+                                        Beat(
+                                            duration = Duration.QUARTER,
+                                            notes = listOf(
+                                                Note(string = 1, fret = 6, forcedAccidental = ForcedAccidental.SHARP),
+                                                Note(string = 2, fret = 6, forcedAccidental = ForcedAccidental.FLAT),
+                                            ),
+                                        ),
+                                        Beat(
+                                            duration = Duration.QUARTER,
+                                            notes = listOf(
+                                                Note(string = 3, fret = 4, forcedAccidental = ForcedAccidental.NATURAL),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                        Bar(
+                            masterBarIndex = 1,
+                            voices = listOf(
+                                Voice(
+                                    beats = listOf(
+                                        Beat(
+                                            duration = Duration.WHOLE,
+                                            notes = listOf(Note(string = 1, fret = 5)),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            midiChannels = listOf(
+                MidiChannel(instrument = 25, volume = 100, balance = 64, chorus = 0, reverb = 0, phaser = 0, tremolo = 0),
+            ),
+        )
+
+        val gpBytes = Gp7Writer().write(score)
+        var gpifBytes: ByteArray? = null
+        ZipInputStream(ByteArrayInputStream(gpBytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (entry.name == "Content/score.gpif") {
+                    gpifBytes = zis.readBytes()
+                    break
+                }
+                entry = zis.nextEntry
+            }
+        }
+        val xmlBytes = assertNotNull(gpifBytes, "Expected Content/score.gpif entry in .gp archive")
+
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            isValidating = false
+        }
+        val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(xmlBytes))
+        doc.documentElement.normalize()
+        assertEquals("GPIF", doc.documentElement.tagName)
+
+        val barlines = doc.getElementsByTagName("GcBarline")
+        assertEquals(2, barlines.length)
+        assertEquals(listOf("DASHED", "FINAL"), (0 until barlines.length).map { barlines.item(it).textContent.trim() })
+
+        val barWidths = doc.getElementsByTagName("GcBarWidth")
+        assertEquals(1, barWidths.length)
+        assertEquals("1.6", barWidths.item(0).textContent.trim())
+
+        val grandStaffNodes = doc.getElementsByTagName("GcGrandStaff")
+        assertEquals(1, grandStaffNodes.length)
+
+        val trackFxNodes = doc.getElementsByTagName("GcTrackFx")
+        assertEquals(1, trackFxNodes.length)
+        val fxEl = trackFxNodes.item(0) as Element
+        assertEquals("-1.5", fxEl.getAttribute("low"))
+        assertEquals("2.0", fxEl.getAttribute("mid"))
+        assertEquals("4.5", fxEl.getAttribute("high"))
+        assertEquals("0.35", fxEl.getAttribute("drive"))
+        assertEquals("0.25", fxEl.getAttribute("reverb"))
+
+        val accidentalNodes = doc.getElementsByTagName("Accidental")
+        assertEquals(3, accidentalNodes.length)
+        assertEquals(
+            listOf("Sharp", "Flat", "Natural"),
+            (0 until accidentalNodes.length).map { accidentalNodes.item(it).textContent.trim() },
+        )
+
+        val lyricsNodes = doc.getElementsByTagName("Lyrics")
+        assertEquals(1, lyricsNodes.length)
+        val lyricsEl = lyricsNodes.item(0) as Element
+        assertEquals("true", lyricsEl.getAttribute("dispatched"))
+        val lineNodes = lyricsEl.getElementsByTagName("Line")
+        assertEquals(2, lineNodes.length)
+        assertEquals(
+            "La-la <test> & more",
+            (lineNodes.item(0) as Element).getElementsByTagName("Text").item(0).textContent,
+        )
+        assertEquals(
+            "0",
+            (lineNodes.item(0) as Element).getElementsByTagName("Offset").item(0).textContent,
+        )
+        assertEquals(
+            "Bar two",
+            (lineNodes.item(1) as Element).getElementsByTagName("Text").item(0).textContent,
+        )
+        assertEquals(
+            "1",
+            (lineNodes.item(1) as Element).getElementsByTagName("Offset").item(0).textContent,
+        )
+
+        val reloaded = Gp7Reader().read(gpBytes)
+        assertEquals(score, reloaded)
+        assertEquals(BarlineStyle.DASHED, reloaded.masterBars[0].barline)
+        assertEquals(1.6f, reloaded.masterBars[0].widthScale)
+        assertEquals(BarlineStyle.FINAL, reloaded.masterBars[1].barline)
+        assertTrue(reloaded.tracks[0].grandStaff)
+        assertEquals(fx, reloaded.tracks[0].fx)
+        assertEquals(lyrics, reloaded.tracks[0].lyrics)
+        assertEquals(ForcedAccidental.SHARP, reloaded.tracks[0].bars[0].voices[0].beats[0].notes[0].forcedAccidental)
+        assertEquals(ForcedAccidental.FLAT, reloaded.tracks[0].bars[0].voices[0].beats[0].notes[1].forcedAccidental)
+        assertEquals(ForcedAccidental.NATURAL, reloaded.tracks[0].bars[0].voices[0].beats[1].notes[0].forcedAccidental)
+    }
+
+    @Test
+    fun icnsArchiveBinaryStructureIsValid() {
+        val icnsFile = listOf(
+            File("assets/app-icon/guitarcraft.icns"),
+            File("../assets/app-icon/guitarcraft.icns"),
+        ).firstOrNull { it.isFile }
+        assertNotNull(icnsFile, "Expected assets/app-icon/guitarcraft.icns to exist")
+
+        val bytes = icnsFile.readBytes()
+        assertTrue(bytes.size >= 16, "ICNS archive too small: ${bytes.size}")
+        assertEquals("icns", bytes.copyOfRange(0, 4).decodeToString(), "Expected 'icns' header magic")
+        val declaredTotalLength = readBeInt(bytes, 4)
+        assertEquals(bytes.size, declaredTotalLength, "ICNS declared length must match file size")
+
+        val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val pngChunkTypes = setOf("icp4", "icp5", "icp6", "ic07", "ic08", "ic09", "ic10", "ic11", "ic12", "ic13", "ic14")
+
+        var offset = 8
+        var chunkCount = 0
+        var pngChunkCount = 0
+        while (offset < bytes.size) {
+            assertTrue(offset + 8 <= bytes.size, "Truncated ICNS chunk header at offset $offset")
+            val chunkType = bytes.copyOfRange(offset, offset + 4).decodeToString()
+            val chunkSize = readBeInt(bytes, offset + 4)
+            assertTrue(chunkSize >= 8, "Invalid ICNS chunk size $chunkSize for '$chunkType' at offset $offset")
+            assertTrue(offset + chunkSize <= bytes.size, "ICNS chunk '$chunkType' exceeds EOF at offset $offset")
+
+            if (chunkType in pngChunkTypes) {
+                assertTrue(chunkSize >= 16, "PNG icon chunk '$chunkType' too small: $chunkSize")
+                assertContentEquals(
+                    pngSignature,
+                    bytes.copyOfRange(offset + 8, offset + 16),
+                    "Chunk '$chunkType' must start with PNG signature",
+                )
+                pngChunkCount++
+            }
+            chunkCount++
+            offset += chunkSize
+        }
+
+        assertEquals(bytes.size, offset, "ICNS chunk walk must end at exact EOF")
+        assertTrue(chunkCount > 0, "Expected at least one ICNS chunk")
+        assertTrue(pngChunkCount > 0, "Expected at least one embedded PNG icon chunk")
+    }
+
+    private fun readBeInt(bytes: ByteArray, offset: Int): Int =
+        ((bytes[offset].toInt() and 0xFF) shl 24) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
+            (bytes[offset + 3].toInt() and 0xFF)
 
     private fun buildRichSyntheticScore(): Score {
         val guitarStrings = listOf(64, 59, 55, 50, 45, 40)

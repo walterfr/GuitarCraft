@@ -4,6 +4,20 @@ All notable changes to **GuitarCRAFT** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **MusicXML Multi-Staff Grand Staff (`:core`):** `MusicXmlWriter` exports `Track.grandStaff` tracks with `<staves>2</staves>`, treble (G/2) + bass (F/4) clefs, and per-voice `<staff>1`/`2</staff>` notes and rests; `MusicXmlReader` imports two-staff MusicXML (including shared `<voice>1</voice>` across staves separated by `<backup>`).
+- **4-Voice Editing `V1`–`V4` (`:core` + `:composeApp`):** `ScoreEditor.selectVoice` expanded to voices `0..3` with undoable voice creation; `EditingPalettePanel` now exposes `V1`–`V4` buttons with `pt-BR` translations.
+- **Validation & Store Assets (`:core`, `:composeApp`, `:cli`, `:androidApp`):**
+  - `McpSubprocessClientTest`: real out-of-process MCP JSON-RPC client integration test over stdin/stdout against `guitarcraft-cli mcp`.
+  - Strict XML DOM validation for GuitarCRAFT `<Gc*>` `.gp` extensions and binary validation of `assets/app-icon/guitarcraft.icns` in `Gp7WriterTest`.
+  - Compose desktop visual tests (`EnglishUiLyricsAndVoicesTest`) verifying English UI, `Track.lyrics` rendering, and `V1`–`V4` switching, plus opt-in `StoreScreenshotGeneratorTest` generating Fastlane (`en-US`, `pt-BR`) and itch.io screenshots.
+  - `MainActivityInstrumentedTest` in `:androidApp/src/androidTest` (`assembleDebugAndroidTest`).
+
+### Fixed
+- **Editing Palette Button Widths:** Wrapped `TooltipBox` inside `Box(modifier = modifier, propagateMinConstraints = true)` in `EditingPalettePanel.PaletteBtn` so `RowScope.weight(1f)` is no longer swallowed by Material3 `TooltipBox` (which previously caused the first hinted button in a row, e.g. `V1`, to claim 100% width and squish sibling buttons to `0px`).
+
 ## [2.2.0] - 2026-12-07
 
 ### Added

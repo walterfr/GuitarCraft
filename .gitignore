@@ -8,10 +8,11 @@ build/
 # Local environment
 local.properties
 
-# IDEs
+# IDEs & tooling
 .idea/
 *.iml
 .vscode/
+.codegraph/
 
 # Android / Signing / Native
 *.apk

@@ -559,4 +559,167 @@ class MusicXmlReaderWriterTest {
             }
         }
     }
+
+    @Test
+    fun roundTripsGrandStaffWithTrebleAndBassNotes() {
+        fun midiOf(track: Track, note: Note): Int =
+            track.strings[note.string - 1] + track.capo + note.fret
+
+        val trebleVoice = Voice(
+            beats = listOf(
+                Beat(
+                    duration = Duration.QUARTER,
+                    notes = listOf(
+                        Note(
+                            string = 1,
+                            fret = 0, // E4 = 64
+                            effects = NoteEffects(graceNote = GraceNote(fret = 3, duration = Duration.EIGHTH, onBeat = false)),
+                        ),
+                    ),
+                ),
+                Beat(duration = Duration.QUARTER, isRest = true),
+                Beat(duration = Duration.HALF, notes = listOf(Note(string = 2, fret = 1))), // C4 = 60 (boundary -> staff 1)
+            ),
+        )
+        val bassVoice = Voice(
+            beats = listOf(
+                Beat(duration = Duration.QUARTER, notes = listOf(Note(string = 5, fret = 3))), // C3 = 48
+                Beat(duration = Duration.QUARTER, notes = listOf(Note(string = 3, fret = 4))), // B3 = 59 (boundary -> staff 2)
+                Beat(duration = Duration.HALF, isRest = true),
+            ),
+        )
+        val originalTrack = Track(
+            index = 0,
+            name = "Grand Piano",
+            isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            bars = listOf(Bar(masterBarIndex = 0, voices = listOf(trebleVoice, bassVoice))),
+            grandStaff = true,
+        )
+        val score = Score(
+            title = "Grand Staff Round-Trip",
+            masterBars = listOf(MasterBar(index = 0, timeSignature = TimeSignature(4, 4))),
+            tracks = listOf(originalTrack),
+            midiChannels = listOf(MidiChannel(0, 100, 64, 0, 0, 0, 0)),
+        )
+
+        val xmlBytes = MusicXmlWriter().write(score)
+        val xmlText = xmlBytes.decodeToString()
+        assertTrue("<staves>2</staves>" in xmlText)
+        assertTrue("<clef number=\"1\"><sign>G</sign><line>2</line></clef>" in xmlText)
+        assertTrue("<clef number=\"2\"><sign>F</sign><line>4</line></clef>" in xmlText)
+        assertTrue("<staff>1</staff>" in xmlText)
+        assertTrue("<staff>2</staff>" in xmlText)
+        assertFalse("<sign>TAB</sign>" in xmlText)
+
+        val loaded = MusicXmlReader().read(xmlBytes)
+        assertEquals(1, loaded.tracks.size)
+        val loadedTrack = loaded.tracks[0]
+        assertTrue(loadedTrack.grandStaff)
+        assertEquals(2, loadedTrack.bars[0].voices.size)
+
+        val loadedV0Pitches = loadedTrack.bars[0].voices[0].beats.flatMap { b -> b.notes.map { midiOf(loadedTrack, it) } }
+        val loadedV1Pitches = loadedTrack.bars[0].voices[1].beats.flatMap { b -> b.notes.map { midiOf(loadedTrack, it) } }
+        assertEquals(listOf(64, 60), loadedV0Pitches)
+        assertEquals(listOf(48, 59), loadedV1Pitches)
+        assertNotNull(loadedTrack.bars[0].voices[0].beats[0].notes[0].effects.graceNote)
+    }
+
+    @Test
+    fun importsTwoStaffMusicXmlWithSharedVoiceNumbersSeparatedByBackup() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <score-partwise version="4.0">
+              <part-list>
+                <score-part id="P1"><part-name>Keyboard</part-name></score-part>
+                <score-part id="P2"><part-name>Clef Only Keyboard</part-name></score-part>
+              </part-list>
+              <part id="P1">
+                <measure number="1">
+                  <attributes>
+                    <divisions>960</divisions>
+                    <key><fifths>0</fifths></key>
+                    <time><beats>4</beats><beat-type>4</beat-type></time>
+                    <staves>2</staves>
+                    <clef number="1"><sign>G</sign><line>2</line></clef>
+                    <clef number="2"><sign>F</sign><line>4</line></clef>
+                  </attributes>
+                  <note>
+                    <pitch><step>E</step><octave>4</octave></pitch>
+                    <duration>1920</duration>
+                    <voice>1</voice>
+                    <type>half</type>
+                    <staff>1</staff>
+                  </note>
+                  <note>
+                    <pitch><step>G</step><octave>4</octave></pitch>
+                    <duration>1920</duration>
+                    <voice>1</voice>
+                    <type>half</type>
+                    <staff>1</staff>
+                  </note>
+                  <backup><duration>3840</duration></backup>
+                  <note>
+                    <pitch><step>C</step><octave>3</octave></pitch>
+                    <duration>1920</duration>
+                    <voice>1</voice>
+                    <type>half</type>
+                    <staff>2</staff>
+                  </note>
+                  <note>
+                    <pitch><step>E</step><octave>2</octave></pitch>
+                    <duration>1920</duration>
+                    <voice>1</voice>
+                    <type>half</type>
+                    <staff>2</staff>
+                  </note>
+                </measure>
+              </part>
+              <part id="P2">
+                <measure number="1">
+                  <attributes>
+                    <divisions>960</divisions>
+                    <time><beats>4</beats><beat-type>4</beat-type></time>
+                    <clef number="1"><sign>G</sign><line>2</line></clef>
+                    <clef number="2"><sign>F</sign><line>4</line></clef>
+                  </attributes>
+                  <note>
+                    <pitch><step>C</step><octave>4</octave></pitch>
+                    <duration>3840</duration>
+                    <voice>1</voice>
+                    <type>whole</type>
+                    <staff>1</staff>
+                  </note>
+                  <backup><duration>3840</duration></backup>
+                  <note>
+                    <pitch><step>A</step><octave>2</octave></pitch>
+                    <duration>3840</duration>
+                    <voice>1</voice>
+                    <type>whole</type>
+                    <staff>2</staff>
+                  </note>
+                </measure>
+              </part>
+            </score-partwise>
+        """.trimIndent()
+
+        val score = MusicXmlReader().read(xml.encodeToByteArray())
+        assertEquals(2, score.tracks.size)
+
+        val p1 = score.tracks[0]
+        assertTrue(p1.grandStaff)
+        assertEquals(2, p1.bars[0].voices.size)
+        val p1Staff1Pitches = p1.bars[0].voices[0].beats.flatMap { b -> b.notes.map { p1.strings[it.string - 1] + it.fret } }
+        val p1Staff2Pitches = p1.bars[0].voices[1].beats.flatMap { b -> b.notes.map { p1.strings[it.string - 1] + it.fret } }
+        assertEquals(listOf(64, 67), p1Staff1Pitches)
+        assertEquals(listOf(48, 40), p1Staff2Pitches)
+
+        val p2 = score.tracks[1]
+        assertTrue(p2.grandStaff)
+        assertEquals(2, p2.bars[0].voices.size)
+        val p2Staff1Pitches = p2.bars[0].voices[0].beats.flatMap { b -> b.notes.map { p2.strings[it.string - 1] + it.fret } }
+        val p2Staff2Pitches = p2.bars[0].voices[1].beats.flatMap { b -> b.notes.map { p2.strings[it.string - 1] + it.fret } }
+        assertEquals(listOf(60), p2Staff1Pitches)
+        assertEquals(listOf(45), p2Staff2Pitches)
+    }
 }
