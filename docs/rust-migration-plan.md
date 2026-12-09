@@ -1,6 +1,6 @@
 # GuitarCRAFT — Rust migration plan
 
-Status: **plan, not started** (2026-12-09). Goal: rewrite GuitarCRAFT in Rust on the shared Craft stack (`storytold/craft-libs`, egui, AccessKit) so it can apply to join the Craft apps as a member. RFC-0115 was closed because the Kotlin app cannot share code with the suite; a Rust rewrite removes that reason.
+Status: **plan, not started** (2026-12-09). Goal: rewrite GuitarCRAFT in Rust, as **GuitarCraft**, on the shared Craft stack (`storytold/craft-libs`, egui, AccessKit) so it can apply to join the Craft apps as a member. RFC-0115 was closed because the Kotlin app cannot share code with the suite; a Rust rewrite removes that reason.
 
 Facts below were checked on 2026-12-09 against `storytold/soundcraft`, `storytold/stencilcraft`, `storytold/craft-libs`, `storytold/craft-contrib`, `storytold/craft-fonts` and `storytold/craft-i18n`. Re-check them before each phase: the Craft repositories move fast.
 
@@ -57,13 +57,13 @@ Invariants that must survive the port: exact byte consumption for GP3/GP4/GP5 (`
 | --- | --- | --- | --- |
 | D1 | **Android** | owner + maintainers | (a) Drop Android in the Rust app and keep the Kotlin Android build on maintenance until (c). (b) Be the first Craft app on Android via eframe `android-activity` + cpal AAudio + our own packaging — needs an RFC, and it is real risk. (c) Revisit when the suite plans mobile. **Recommend (a) now, (b) as a later RFC.** |
 | D2 | Repository home | maintainers | Stay at `walterfr/GuitarCraft` or move to `storytold/guitarcraft`. No written rule; every current app is under `storytold`. Ask before Phase 1. |
-| D3 | Name | owner | Craft apps are named `SoundCraft`, `StencilCraft`…; decide `GuitarCraft` vs `GuitarCRAFT` before crate names, binaries and i18n file names are fixed. |
-| D4 | Licence | owner | Craft apps are `MIT OR Apache-2.0`; we are MIT. Dual-licensing our own code is a one-line owner decision (no third-party code to relicense). |
+| D3 | Name | owner | **Decided (2026-12-09): `GuitarCraft`**, following `SoundCraft`, `StencilCraft`. Crates `guitarcraft-*`, binaries `guitarcraft` / `guitarcraft-cli`, i18n file `guitarcraft.tsv`. |
+| D4 | Licence | owner | **Decided and applied (2026-12-09): `MIT OR Apache-2.0`**, like the Craft apps: `LICENSE-MIT` + `LICENSE-APACHE` at the root, README and NOTICE updated. |
 | D5 | Bravura in craft-fonts | craft-fonts maintainers | PR adding `bravura/` (OFL-1.1, unmodified, version 1.482, `ATTRIBUTION.md` row). Blocks the screen renderer and every export. |
 | D6 | Kotlin app during the port | owner | Recommend: feature freeze after `v2.3.0`, bug fixes only; the Kotlin repo stays the reference implementation for differential tests (§6). |
 | D7 | Admission timing | owner | Recommend: open the new-app RFC once Phase 5 runs on desktop (maintainers can try it), not before. |
 
-Suggested message to the maintainers (on the related-projects PR or a new discussion), after D1–D3 are settled by the owner: "We plan a Rust rewrite on craft-libs; is Android acceptable as a later RFC, and should the repository move under storytold?"
+Suggested message to the maintainers (on the related-projects PR or a new discussion), after D1 is settled by the owner: "We plan a Rust rewrite on craft-libs; is Android acceptable as a later RFC, and should the repository move under storytold?"
 
 ## 4. Target layout
 
@@ -161,7 +161,7 @@ Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose 
 
 ## 9. First concrete steps
 
-1. Owner decides D1, D3, D4, D6.
+1. Owner decides D1 and D6 (D3 name and D4 licence are decided).
 2. Ask maintainers D2 (and D1 if Android is wanted) — one comment, after step 1.
 3. Open the Bravura PR in `storytold/craft-fonts`.
 4. Add `dump-score` to the Kotlin CLI and commit canonical dumps for the 12 fixtures (they become the Rust test oracles).
