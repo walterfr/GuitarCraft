@@ -1,0 +1,168 @@
+# GuitarCRAFT — Rust migration plan
+
+Status: **plan, not started** (2026-12-09). Goal: rewrite GuitarCRAFT in Rust on the shared Craft stack (`storytold/craft-libs`, egui, AccessKit) so it can apply to join the Craft apps as a member. RFC-0115 was closed because the Kotlin app cannot share code with the suite; a Rust rewrite removes that reason.
+
+Facts below were checked on 2026-12-09 against `storytold/soundcraft`, `storytold/stencilcraft`, `storytold/craft-libs`, `storytold/craft-contrib`, `storytold/craft-fonts` and `storytold/craft-i18n`. Re-check them before each phase: the Craft repositories move fast.
+
+---
+
+## 1. What we start from
+
+| Area | Kotlin today | Lines (main) |
+| --- | --- | ---: |
+| Model, theory | `model/`, `theory/` | ~480 |
+| Formats | GP3/GP4/GP5, GPX (BCFZ/BCFS), GPIF read/write, `.gp` ZIP, MusicXML/.mxl read/write, JSON tab, ASCII | ~6,000 |
+| Notation layout | `ScoreLayoutEngine`, `MultirestGrouper`, `PercussionMap` | ~760 |
+| Renderers | `TabView` (screen), `ScoreSvgWriter`, `ScorePdfWriter`, `ScorePngExporter` (+2 platform actuals), `DesktopScorePrinter` | ~9,900 (mostly the same drawing written five times) |
+| Editing | `ScoreEditor`, `ScoreTools`, `FretOptimizer`, `FretInputBuffer` | ~2,370 |
+| Audio | `ScoreSequencer` (960 PPQ), `WavAudioRenderer`, `TrackFxProcessor`, `MidiWriter`, waveform, desktop Gervill/SF2 player, Android Karplus-Strong player, backing track | ~3,900 |
+| Tools | YIN `PitchDetector`, metronome + mic capture (2 platforms) | ~900 |
+| UI | `App.kt`, palette, inspector, docks, 13 dialogs, icons, i18n table | ~12,000 |
+| CLI | `guitarcraft-cli mcp` with read/write roots | ~280 |
+| Tests | 199 tests, generated fixtures (`ScoreGenerator`, `GpBinaryWriter`, `GpxContainerWriter`) | ~7,700 |
+
+Invariants that must survive the port: exact byte consumption for GP3/GP4/GP5 (`remainingBytes == 0`), GPX BCFS directory traversal from sector 1, GPIF low-to-high string order vs. model high-to-low, round-trip of `.gp` including our `<Gc*>` elements, generated (never third-party) test media, clean room (AGENTS.md §1).
+
+## 2. What the Craft stack gives us, and what it does not
+
+**Reuse from craft-libs** (one shared `rev`, listed per crate in `[workspace.dependencies]`, as SoundCraft and StencilCraft do):
+
+| Need | Crate | Fit |
+| --- | --- | --- |
+| `.gp` and `.mxl` containers | `craft-zip` (bounded reader, deterministic writer) | good |
+| GPIF and MusicXML | `craft-xml` (bounded tree, pull reader, writer, no DTD/entities) | good |
+| GP3–GP5 strings | `craft-codepage` (`cp1252`) | good |
+| MIDI export | `craft-midi` (`write_timed_smf`, format 1) | good |
+| SVG / PNG / WAV export | `craft-svg`, `craft-png`, `craft-audio` (PCM encode) | good |
+| PDF export | `craft-pdf` `write` feature (krilla) | **unverified**: test it with an embedded SMuFL font first |
+| SF2 | `craft-sf2` (reader only: samples + preset regions) | reader only; we write the sampler |
+| Effects | `craft-audio-dsp` (biquad, FFT, resample, pan) | EQ/reverb building blocks |
+| UI | `craft-ui` (contract, widgets, panels, canvas, shell), `craft-menu`, `craft-keymap`, `craft-theme`, `craft-settings`, `craft-dialogs`, `craft-host` | the app shell and every panel |
+| Text | `craft-i18n` + `i18n-build`; catalogs in `storytold/craft-i18n` (`locales/pt-br/` already exists) | replaces `Tr.kt` |
+| Automation | `craft-mcp-server`, `craft-control`, `craft-automation` | replaces our `:cli` MCP code |
+| Updates/release | `craft-update`, `storytold/craft-common-actions` (`gate.yml`, `release.yml`) | replaces our workflows |
+
+**Not in the stack — we write it** (and may later offer it to craft-libs under RFC-0010, whose interoperability exception covers file-format parsers):
+
+- GP3/GP4/GP5 readers, GPX BCFZ decompressor + BCFS file system, GPIF reader/writer. Nothing named bcfz, gpif or Guitar Pro exists in craft-libs.
+- Notation model and layout (beams, tuplets, TAB, voices, effects, grand staff, multirests). `craft-score` only writes simple MusicXML/SVG from a 16th-note grid; it cannot carry our model.
+- Real-time audio: no shared device crate. SoundCraft uses a storytold fork of `cpal` (+ `midir`) inside its own `soundcraft-playback` crate; we do the same. Sequencer, SF2 sampler, Karplus-Strong voice, metronome and the YIN tuner are ours.
+- A SMuFL font: `craft-fonts` has 42 families and **no music font**. Fonts must live there, not in the app (house rule 3). Bravura (OFL-1.1, unmodified) has to be added to `storytold/craft-fonts` by PR first.
+
+**Platforms:** Craft apps ship Windows (x64/x86/arm64), macOS, Linux, FreeBSD and web/wasm. **No Craft app or crate targets Android**, and no RFC plans mobile. This is the largest open question (see §3).
+
+## 3. Decisions before any code
+
+| # | Decision | Who | Options / recommendation |
+| --- | --- | --- | --- |
+| D1 | **Android** | owner + maintainers | (a) Drop Android in the Rust app and keep the Kotlin Android build on maintenance until (c). (b) Be the first Craft app on Android via eframe `android-activity` + cpal AAudio + our own packaging — needs an RFC, and it is real risk. (c) Revisit when the suite plans mobile. **Recommend (a) now, (b) as a later RFC.** |
+| D2 | Repository home | maintainers | Stay at `walterfr/GuitarCraft` or move to `storytold/guitarcraft`. No written rule; every current app is under `storytold`. Ask before Phase 1. |
+| D3 | Name | owner | Craft apps are named `SoundCraft`, `StencilCraft`…; decide `GuitarCraft` vs `GuitarCRAFT` before crate names, binaries and i18n file names are fixed. |
+| D4 | Licence | owner | Craft apps are `MIT OR Apache-2.0`; we are MIT. Dual-licensing our own code is a one-line owner decision (no third-party code to relicense). |
+| D5 | Bravura in craft-fonts | craft-fonts maintainers | PR adding `bravura/` (OFL-1.1, unmodified, version 1.482, `ATTRIBUTION.md` row). Blocks the screen renderer and every export. |
+| D6 | Kotlin app during the port | owner | Recommend: feature freeze after `v2.3.0`, bug fixes only; the Kotlin repo stays the reference implementation for differential tests (§6). |
+| D7 | Admission timing | owner | Recommend: open the new-app RFC once Phase 5 runs on desktop (maintainers can try it), not before. |
+
+Suggested message to the maintainers (on the related-projects PR or a new discussion), after D1–D3 are settled by the owner: "We plan a Rust rewrite on craft-libs; is Android acceptable as a later RFC, and should the repository move under storytold?"
+
+## 4. Target layout
+
+Same shape as SoundCraft/StencilCraft: edition 2024, resolver 3, `crates/*`, `apps/*`, `xtask`, layers checked by `cargo xtask layers` (nothing below the UI layer may depend on egui, eframe, winit or rfd).
+
+```text
+guitarcraft/
+├── Cargo.toml                # workspace; craft-libs crates at one rev
+├── AGENTS.md                 # generated craft-agents block + "This repository"
+├── ATTRIBUTION.md  NOTICE  LICENSE-MIT  LICENSE-APACHE  README.md  ROADMAP.md
+├── clippy.toml  rustfmt.toml  .cargo/config.toml (xtask alias)
+├── contributors/             # people.toml (only with each person's consent)
+├── crates/
+│   ├── model/        L1  Score, MasterBar, Track, Bar, Voice, Beat, Note, effects, lyrics, theory (scales, chords, tunings, GM)
+│   ├── gp-format/    L2  GP3/GP4/GP5 readers, GPX (BCFZ+BCFS), GPIF read/write, .gp ZIP     ← candidate for craft-libs
+│   ├── formats/      L2  MusicXML/.mxl read/write, JSON tab, ASCII TAB, loader (sniffing)
+│   ├── notation/     L3  layout engine, multirests, percussion map, grand staff split
+│   ├── render/       L3  one display list (glyphs, lines, curves, text) from a layout
+│   ├── export/       L4  SVG / PDF / PNG / MIDI / WAV writers from the display list and sequence
+│   ├── edit/         L4  editor, cursor, selection, undo stack, tools, fret optimizer, fret input buffer
+│   ├── playback/     L4  sequencer (960 PPQ), mixer, SF2 sampler, Karplus-Strong, track fx, metronome, cpal I/O, backing track
+│   ├── tuner/        L4  YIN pitch detection + mic capture
+│   ├── engine/       L5  document + command registry (ids, labels, menu paths, shortcuts, enabled, run)
+│   ├── ui-egui/      L6  score canvas (+ AccessKit nodes), palette, inspector, docks, dialogs
+│   └── testkit/          fixture generators (port of ScoreGenerator, GpBinaryWriter, GpxContainerWriter)
+├── apps/
+│   ├── guitarcraft/      eframe GUI
+│   └── guitarcraft-cli/  headless commands + `mcp` (requires --automation-read-root/--automation-write-root)
+├── xtask/                ci = fmt, clippy -D warnings, test, doctest, assets, layers (+ wasm later)
+├── packaging/            WiX MSI, portable ZIP, macOS dmg, AppImage/deb/rpm via craft-common-actions
+└── docs/
+```
+
+The biggest structural gain: today the score is drawn five times (screen, SVG, PDF, PNG, print). In Rust, `notation` → `render` produces one display list, and the screen canvas, every exporter and printing (through PDF) consume it.
+
+## 5. Kotlin → Rust map
+
+| Kotlin | Rust crate | Notes |
+| --- | --- | --- |
+| `model/ScoreModel.kt`, `model/Lyrics.kt`, `theory/MusicTheory.kt` | `model` | `Rational`, `Duration::from_gp_value`; no panics on bad input |
+| `io/gp5/BinaryReader.kt`, `io/gp5/Gp5Reader.kt`, `io/gp4/Gp3Gp4Reader.kt` | `gp-format` | little-endian cursor returning `Result`; `craft-codepage` for strings; keep the v5.00/v5.10 rules in AGENTS.md §5 |
+| `io/gpx/GpxReader.kt`, `io/gpif/*`, `io/gp7/*` | `gp-format` | BCFZ LZ + BCFS from sector 1; `craft-xml`, `craft-zip` |
+| `io/musicxml/*`, `io/json/*`, `io/xml/SimpleXmlParser.kt`, `io/ScoreLoader.kt` | `formats` | drop our XML and JSON parsers (`craft-xml`, `serde_json` or craft-libs `jsonc`) |
+| `export/ScoreAsciiWriter.kt` | `formats` | text only |
+| `layout/*` | `notation` | |
+| `app/TabView.kt` (drawing part), `export/ScoreSvgWriter.kt`, `ScorePdfWriter.kt`, `ScorePngExporter*.kt`, `DesktopScorePrinter.kt` | `render` + `export` | one display list; printing = PDF + `craft-print` |
+| `edit/*` | `edit` | commands become `engine` command ids |
+| `audio/ScoreSequencer.kt`, `TrackMixState.kt`, `PlaybackFeatures.kt`, `TrackFxProcessor.kt`, `WavAudioRenderer.kt`, `WavWaveformAnalyzer.kt`, `ScoreAudioPlayer.*`, `BackingTrackPlayer.*` | `playback` (+ `export` for WAV) | one synth path for desktop and offline render; `craft-sf2` samples |
+| `audio/MidiWriter.kt` | `export` | `craft-midi` |
+| `tools/PitchDetector.kt`, `AudioToolsEngine.*` | `tuner` (+ metronome in `playback`) | cpal input |
+| `app/App.kt`, `ui/*`, `tools/ToolsPanel.kt`, `app/MixerPanel.kt` | `ui-egui` | craft-ui components; menus/shortcuts from `engine` commands |
+| `i18n/*` | `storytold/craft-i18n` `locales/*/guitarcraft.tsv` | English keys already; pt-BR table converts to TSV |
+| `app/AppPreferences*.kt` | `craft-settings` | recent files, SoundFont path, paper theme, language, custom tunings |
+| `app/SmuflFont*.kt`, `ui/StudioIcons.kt` | `ui-egui` + craft-fonts Bravura | icons redrawn as vector paths or craft-ui icons |
+| `cli/*` | `apps/guitarcraft-cli` | `craft-mcp-server` |
+| `androidApp/*` | — | see D1 |
+
+## 6. How we keep behaviour identical (differential testing)
+
+1. **Port the fixture generators first** (`testkit`): the Rust `ScoreGenerator`/`GpBinaryWriter`/`GpxContainerWriter` must produce byte-identical files to the Kotlin ones (compare SHA-256 of each of the 12 fixtures). From then on both implementations read the same bytes.
+2. **Canonical score dump.** Add to the Kotlin CLI (last Kotlin feature) a `dump-score <file>` command that prints the parsed `Score` as canonical JSON (sorted keys, fixed number format). The Rust CLI gets the same command. A test compares both dumps for every fixture, and an optional job compares them over the external corpus (`GUITARCRAFT_CORPUS_DIR`, 470 files: `.gp5` 68/68, `.gpx` 2/2, `.gp4` 199/200, `.gp3` 195/200 today — Rust must not do worse).
+3. **Layout dump.** Same idea for `ScoreLayoutEngine` output (bar x positions, beam groups, staff steps) rounded to 0.01.
+4. **Sequence dump.** MIDI event list from `ScoreSequencer` (tick, kind, channel, key, value) must match exactly.
+5. **Port every Kotlin test** whose behaviour still exists; keep the `remainingBytes == 0` assertions. Add `craft-testkit` hostile-input hammering to every reader (house rule: never crash, bounded allocations).
+6. Visual checks for render/export: compare PNGs from both apps at the same zoom with a tolerance; review by eye per phase.
+
+## 7. Phases
+
+Each phase ends green on `cargo xtask ci` and its exit check. Phases 1–4 are headless (rule 14: every feature works without the GUI), so they can run in parallel worktrees per AGENTS.md §8.
+
+| Phase | Work | Exit check | Size |
+| --- | --- | --- | --- |
+| 0. Decisions & bootstrap | D1–D7; Bravura PR to craft-fonts; repo, workspace, `xtask`, CI via `craft-common-actions/gate.yml`, AGENTS block, clippy deny set (`unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`), licences, empty crates with layers | CI green on an empty workspace | S |
+| 1. Model + formats | `model`, `gp-format`, `formats`, `testkit`; Kotlin `dump-score` | 12 fixtures byte-identical; score dumps equal on fixtures and corpus; hostile-input tests | L |
+| 2. Notation + render + export | `notation`, `render`, `export` (SVG, PDF, PNG, MIDI, ASCII) | layout dumps equal; SVG/PDF/PNG reviewed against Kotlin output; PDF opens in 3 viewers | L |
+| 3. Editing engine + CLI | `edit`, `engine` command registry, `guitarcraft-cli` (open, convert, export, edit commands, `mcp`) | ported `ScoreEditorTest`/`ScoreToolsTest`/`FretOptimizerTest`; every command runnable from CLI and MCP | M |
+| 4. Playback + tuner | `playback` (sequencer, SF2 sampler on `craft-sf2`, Karplus-Strong, fx, metronome, count-in, loop, speed ramp, backing track), WAV render, `tuner` | sequence dumps equal; WAV renderer tests ported; latency and CPU measured on Windows/macOS/Linux | L |
+| 5. Desktop UI | eframe app on craft-ui: score canvas with AccessKit nodes per bar/beat/note, palette, inspector, fretboard/piano/drums docks, mixer, command palette, all dialogs, menus/keymap from commands, settings, drag and drop, i18n via craft-i18n (pt-BR TSV) | kittest tests for each panel; keyboard-only walkthrough; contrast checks in both themes; side-by-side with Kotlin app | XL |
+| 6. Packaging & release | `craft-common-actions/release.yml`: MSI + ZIP (Windows), dmg (macOS), AppImage/deb/rpm/tar.gz; `craft-update`; file associations | signed artefacts install and open the sample; Kotlin `.gp` files open unchanged | M |
+| 7. Admission | new-app RFC in craft-contrib (7-day period); register with artcraft-services when accepted | RFC merged | S |
+| 8. Android (only if D1 = b) | eframe android-activity, cpal AAudio, SAF file access, touch UI | APK runs on the Lenovo tablet and AVD | L |
+| 9. Kotlin sunset | last Kotlin release with a notice; archive or keep Android-only (per D1); user notes (settings do not migrate automatically, files do) | — | S |
+
+Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose UI (~12k lines) is rebuilt, not translated.
+
+## 8. Risks
+
+- **Android** (D1): no precedent in the suite; may block membership or split the product.
+- **Score canvas accessibility**: AccessKit needs a node tree for a drawn score (bars, beats, notes with names like "Bar 3, beat 2, fret 5 on string 2"). No Craft app has done this for music; budget design time in Phase 5.
+- **Real-time audio**: Gervill (desktop) gave us a full GM synth for free; the Rust app needs its own SF2 sampler with envelopes, loops, pitch bend and reverb. Quality and CPU are unknown until measured.
+- **PDF with SMuFL glyphs** through `craft-pdf`/krilla: unverified.
+- **Moving target**: craft-libs changes often and the UI framework is migrating (branch `next`); pin one `rev` and move it in its own PR.
+- **Two codebases** during the port: freeze Kotlin features (D6) or the reference keeps moving.
+- **Clean room**: the GP readers are re-implemented from our own Kotlin (ours) and public specs; do not consult other projects' Rust code beyond what AGENTS.md §1 allows.
+
+## 9. First concrete steps
+
+1. Owner decides D1, D3, D4, D6.
+2. Ask maintainers D2 (and D1 if Android is wanted) — one comment, after step 1.
+3. Open the Bravura PR in `storytold/craft-fonts`.
+4. Add `dump-score` to the Kotlin CLI and commit canonical dumps for the 12 fixtures (they become the Rust test oracles).
+5. Bootstrap the workspace (Phase 0) and start Phase 1 with `model` + `gp-format` in parallel worktrees.
