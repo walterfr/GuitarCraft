@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/walterfr/GuitarCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/walterfr/GuitarCraft/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/walterfr/GuitarCraft)](https://github.com/walterfr/GuitarCraft/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-yellow.svg)](LICENSE-MIT)
 [![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF.svg)](https://kotlinlang.org/docs/multiplatform.html)
 [![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-4285F4.svg)](https://www.jetbrains.com/compose-multiplatform/)
 
@@ -146,4 +146,4 @@ Escaneie o QR code no app do seu banco, ou use a chave **copia e cola** abaixo:
 ## Contributing & License
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
-Released under the [MIT License](LICENSE).
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Required notices are in [NOTICE](NOTICE).
