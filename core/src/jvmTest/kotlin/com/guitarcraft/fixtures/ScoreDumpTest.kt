@@ -1,0 +1,49 @@
+package com.guitarcraft.fixtures
+
+import com.guitarcraft.io.ScoreLoader
+import com.guitarcraft.io.json.SimpleJsonParser
+import com.guitarcraft.io.json.dumpScore
+import com.guitarcraft.model.*
+import java.io.File
+import java.security.MessageDigest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * `fixtures/dumps/` holds what the Rust port must reproduce: the hash of each generated fixture and the score read from it.
+ * Regenerate with `GUITARCRAFT_WRITE_DUMPS=1` set when running `:core:jvmTest`.
+ */
+class ScoreDumpTest {
+    private val dir = generateSequence(File("").absoluteFile) { it.parentFile }
+        .first { File(it, "settings.gradle.kts").isFile }.resolve("fixtures/dumps")
+
+    @Test
+    fun committedDumpsMatchTheFixtures() {
+        val expected = GeneratedFixtures.all.associate { "${it.name}.json" to dumpScore(ScoreLoader().read(it.bytes)) } +
+            ("SHA256SUMS.txt" to GeneratedFixtures.all.joinToString("") { "${sha256(it.bytes)}  ${it.name}\n" })
+        if (System.getenv("GUITARCRAFT_WRITE_DUMPS") == "1") expected.forEach { (name, text) -> File(dir, name).writeText(text) }
+        for ((name, text) in expected) {
+            val actual = File(dir, name).takeIf { it.isFile }?.readText()?.replace("\r\n", "\n")
+            // Not assertEquals: a failure would print both dumps.
+            check(actual == text) { "fixtures/dumps/$name is stale; rerun with GUITARCRAFT_WRITE_DUMPS=1" }
+            if (name.endsWith(".json")) SimpleJsonParser.parse(text)
+        }
+        assertEquals(expected.keys + "README.md", dir.list()!!.toSet())
+    }
+
+    @Test
+    fun dumpIsCanonical() {
+        val score = Score(
+            title = "a\"\\\n\u0001é",
+            masterBars = listOf(MasterBar(index = 0, directions = linkedSetOf(BarDirection.SEGNO, BarDirection.CODA), widthScale = 1.5f)),
+        )
+        assertEquals(
+            """{"album":"","artist":"","copyright":"","instructions":"","masterBars":[
+{"alternateEndingMask":0,"barline":"NORMAL","directions":["CODA","SEGNO"],"index":0,"isAnacrusis":false,"isDoubleBar":false,"isFreeTime":false,"isRepeatStart":false,"keySignature":0,"marker":null,"repeatCount":0,"timeSignature":{"denominator":4,"numerator":4},"tripletFeel":"NONE","widthScale":1.5000}],"midiChannels":[],"music":"","notices":[],"subtitle":"","tabAuthor":"","tempo":120,"tempoName":"","title":"a\"\\\u000a\u0001é","tracks":[],"words":""}
+""",
+            dumpScore(score),
+        )
+    }
+
+    private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+}

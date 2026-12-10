@@ -1,5 +1,7 @@
 package com.guitarcraft.cli
 
+import com.guitarcraft.io.ScoreLoader
+import com.guitarcraft.io.json.dumpScore
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.PrintStream
@@ -8,16 +10,29 @@ import java.nio.file.Paths
 import kotlin.system.exitProcess
 
 private const val USAGE = """Usage: guitarcraft-cli mcp --automation-read-root <dir> --automation-write-root <dir>
+       guitarcraft-cli dump-score <file>
 
-Starts an MCP server on stdio. Both roots are required; no file outside them is ever read or written."""
+mcp: starts an MCP server on stdio. Both roots are required; no file outside them is ever read or written.
+dump-score: prints the parsed score as canonical JSON (see fixtures/dumps/README.md)."""
 
 fun main(args: Array<String>) {
     exitProcess(run(args, System.`in`, System.out, System.err))
 }
 
-/** Testable entry point; returns the process exit code. stdout carries protocol messages only. */
+/** Testable entry point; returns the process exit code. stdout carries only protocol messages or the dump. */
 fun run(args: Array<String>, stdin: InputStream, stdout: OutputStream, stderr: OutputStream): Int {
     val err = PrintStream(stderr, true, "UTF-8")
+    if (args.firstOrNull() == "dump-score" && args.size == 2) {
+        val json = try {
+            dumpScore(ScoreLoader().read(Files.readAllBytes(Paths.get(args[1]))))
+        } catch (e: Exception) {
+            err.println("Cannot read ${args[1]}: $e")
+            return 1
+        }
+        stdout.write(json.toByteArray(Charsets.UTF_8))
+        stdout.flush()
+        return 0
+    }
     if (args.firstOrNull() != "mcp") {
         err.println(USAGE)
         return 2

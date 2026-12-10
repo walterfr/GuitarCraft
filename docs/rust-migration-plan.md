@@ -164,5 +164,5 @@ Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose 
 1. Owner decides D1 and D6 (D3 name and D4 licence are decided).
 2. Ask maintainers D2 (and D1 if Android is wanted) — one comment, after step 1.
 3. Open the Bravura PR in `storytold/craft-fonts`.
-4. Add `dump-score` to the Kotlin CLI and commit canonical dumps for the 12 fixtures (they become the Rust test oracles).
+4. ~~Add `dump-score` to the Kotlin CLI and commit canonical dumps for the 12 fixtures~~ **done**: `fixtures/dumps/` (format in its README), guarded by `ScoreDumpTest`.
 5. Bootstrap the workspace (Phase 0) and start Phase 1 with `model` + `gp-format` in parallel worktrees.

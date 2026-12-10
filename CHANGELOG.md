@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **`guitarcraft-cli dump-score <file>`:** prints the parsed score as canonical JSON, with reference dumps of the generated fixtures in `fixtures/dumps/` for the Rust port.
+
 ## [2.3.0] - 2026-12-10
 
 ### Added

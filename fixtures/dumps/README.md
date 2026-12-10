@@ -1,0 +1,18 @@
+# Score dumps
+
+Reference output for the Rust port, generated from the fixtures in `core/src/jvmTest/kotlin/com/guitarcraft/fixtures/`.
+
+- `SHA256SUMS.txt`: hash of each generated fixture file. The Rust generators must write the same bytes.
+- `<fixture>.json`: the score the Kotlin readers return for that fixture, as printed by `guitarcraft-cli dump-score <file>`.
+
+`ScoreDumpTest` fails when these files no longer match the code. Regenerate with `GUITARCRAFT_WRITE_DUMPS=1` set
+when running `:core:jvmTest`, and review the diff: it is a change in what the app reads.
+
+## Format
+
+UTF-8 JSON, LF line ends, newline at the end, no other white space except one newline before each object in an array.
+
+- Every stored field of the model (`ScoreModel.kt`) is present, including defaults; keys are sorted. Computed properties are left out.
+- Integers as is; `Float` fields with exactly 4 decimals (`1.0000`).
+- Enums by constant name (`EIGHTH`); sets as arrays of names sorted alphabetically; absent values as `null`.
+- Strings escape only `"`, `\` and characters below U+0020 (as `\u00xx`, lowercase hex).

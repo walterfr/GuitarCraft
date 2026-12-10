@@ -2,6 +2,7 @@ package com.guitarcraft.cli
 
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.gp7.Gp7Writer
+import com.guitarcraft.io.json.dumpScore
 import com.guitarcraft.model.*
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -43,6 +44,24 @@ class CliTest {
         assertTrue(startExit("mcp", "--automation-write-root", writeRoot.toString()).first != 0)
         val (code, err) = startExit("mcp", "--automation-read-root", readRoot.toString(), "--automation-write-root", tmp.resolve("missing").toString())
         assertTrue(code != 0 && "Usage" in err)
+    }
+
+    @Test
+    fun dumpScorePrintsTheParsedScoreOrFailsWithoutOutput() {
+        val out = ByteArrayOutputStream()
+        val noInput = ByteArrayInputStream(ByteArray(0))
+        assertEquals(0, run(arrayOf("dump-score", secret.toString()), noInput, out, ByteArrayOutputStream()))
+        assertEquals(dumpScore(ScoreLoader().read(Files.readAllBytes(secret))), out.toString("UTF-8"))
+
+        out.reset()
+        val bad = Files.write(tmp.resolve("bad.gp5"), ByteArray(40))
+        for (path in listOf(bad, tmp.resolve("missing.gp5"))) {
+            val err = ByteArrayOutputStream()
+            assertEquals(1, run(arrayOf("dump-score", path.toString()), noInput, out, err))
+            assertTrue(path.toString() in err.toString())
+        }
+        assertEquals(0, out.size())
+        assertEquals(2, startExit("dump-score").first)
     }
 
     @Test

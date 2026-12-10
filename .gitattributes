@@ -4,6 +4,8 @@ gradlew text eol=lf
 *.sh text eol=lf
 *.bat text eol=crlf
 
+fixtures/dumps/** text eol=lf linguist-generated
+
 *.gp3 binary
 *.gp4 binary
 *.gp5 binary
