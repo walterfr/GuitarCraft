@@ -103,7 +103,7 @@ actual object AppPreferences {
             val file = prefsFile
             file.parentFile?.mkdirs()
             OutputStreamWriter(file.outputStream(), Charsets.UTF_8).use { writer ->
-                props.store(writer, "GuitarCRAFT preferences")
+                props.store(writer, "GuitarCraft preferences")
             }
         } catch (_: Throwable) {}
     }

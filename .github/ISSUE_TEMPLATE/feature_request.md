@@ -6,7 +6,7 @@ labels: enhancement
 ---
 
 ## Summary
-Describe the feature you would like added to GuitarCRAFT.
+Describe the feature you would like added to GuitarCraft.
 
 ## Use Case
 How does this help guitarists, composers, or transcribers?

@@ -1,4 +1,4 @@
-# GuitarCRAFT
+# GuitarCraft
 
 [![CI](https://github.com/walterfr/GuitarCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/walterfr/GuitarCraft/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/walterfr/GuitarCraft)](https://github.com/walterfr/GuitarCraft/releases)
@@ -53,7 +53,7 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
 ## Architecture
 
 ```text
-GuitarCRAFT/
+GuitarCraft/
 ├── core/                  # Pure Kotlin Multiplatform library (jvm + android)
 │   └── src/
 │       ├── commonMain/    # ScoreModel, MusicTheory, ScoreEditor, ScoreTools, ScoreLayoutEngine,
@@ -119,7 +119,7 @@ Optional external corpus stress test (`CorpusStressTest`): set `GUITARCRAFT_CORP
 
 ## Clean-Room Policy & Notices
 
-GuitarCRAFT is developed strictly from open specifications and clean-room reverse engineering principles:
+GuitarCraft is developed strictly from open specifications and clean-room reverse engineering principles:
 
 - No proprietary binaries, soundbanks (`.gpbank`), fonts, icons, or branding are extracted or bundled.
 - No third-party copyleft source code is copied.

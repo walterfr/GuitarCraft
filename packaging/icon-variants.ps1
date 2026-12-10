@@ -1,4 +1,4 @@
-﻿# Writes the GuitarCRAFT icon SVG masters (tile, small, Android foreground/monochrome, store art)
+﻿# Writes the GuitarCraft icon SVG masters (tile, small, Android foreground/monochrome, store art)
 # from the single harpy-eagle drawing below. Then run packaging\icons.ps1 to rasterize.
 # Usage: powershell -ExecutionPolicy Bypass -File packaging\icon-variants.ps1
 $out = Join-Path (Split-Path $PSScriptRoot -Parent) 'assets\app-icon'
@@ -62,7 +62,7 @@ $defs = @"
 
 function Tile([bool]$detail) { @"
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <!-- GuitarCRAFT app icon: an engraved Brazilian harpy eagle whose head is a guitar pick. Original artwork. -->
+  <!-- GuitarCraft app icon: an engraved Brazilian harpy eagle whose head is a guitar pick. Original artwork. -->
   <defs>
 $defs  </defs>
   <g clip-path="url(#tile)">
@@ -105,7 +105,7 @@ $defs    <clipPath id="frame"><rect width="$w" height="$h"/></clipPath>
     <rect width="$w" height="$h" fill="$FIELD"/>
     <g transform="translate($artX $artY) scale($artScale)">
 $(Art $INK $PAPER $true)    </g>
-    <text x="$tx" y="$ty" text-anchor="$anchor" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="$fs" fill="$INK">GuitarCRAFT</text>
+    <text x="$tx" y="$ty" text-anchor="$anchor" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="$fs" fill="$INK">GuitarCraft</text>
     <text x="$tx" y="$($ty + $fs * 0.62)" text-anchor="$anchor" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="$([int]($fs * 0.36))" fill="$INK">tabs · score · playback</text>
   </g>
 </svg>
@@ -127,7 +127,7 @@ $defs    <clipPath id="frame"><rect width="630" height="500"/></clipPath>
     <g transform="translate(115 -6) scale(0.78)">
 $(Art $INK $PAPER $true)    </g>
     <rect x="-10" y="392" width="650" height="120" fill="$PAPER" stroke="$INK" stroke-width="8"/>
-    <text x="315" y="448" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="54" fill="$INK">GuitarCRAFT</text>
+    <text x="315" y="448" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="54" fill="$INK">GuitarCraft</text>
     <text x="315" y="480" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="20" fill="$INK">tabs · score · playback</text>
   </g>
 </svg>

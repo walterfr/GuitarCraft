@@ -1,6 +1,6 @@
-The GuitarCRAFT app icon artwork in this directory (SVG masters and all
+The GuitarCraft app icon artwork in this directory (SVG masters and all
 generated rasters) is licensed like the rest of the repository: MIT OR Apache-2.0, at your option
-(see ../../LICENSE-MIT and ../../LICENSE-APACHE). Copyright (c) 2026 the GuitarCRAFT authors.
+(see ../../LICENSE-MIT and ../../LICENSE-APACHE). Copyright (c) 2026 the GuitarCraft authors.
 
 The artwork is original. It reuses only the framing template of the
 "Crafting Apps" icon family, never any of its artwork.

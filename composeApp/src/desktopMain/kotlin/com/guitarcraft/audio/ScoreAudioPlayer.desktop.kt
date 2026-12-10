@@ -110,7 +110,7 @@ actual class ScoreAudioPlayer {
                 gen = playGeneration
                 val thread = Thread(
                     { runPlaybackLoop(seq, gen, shouldCountIn, onPosition, onFinished) },
-                    "GuitarCRAFT-MidiPlayer",
+                    "GuitarCraft-MidiPlayer",
                 ).apply {
                     isDaemon = true
                 }

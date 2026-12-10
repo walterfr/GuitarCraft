@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-GuitarCRAFT includes or implements the following open-source assets and open specifications:
+GuitarCraft includes or implements the following open-source assets and open specifications:
 
 ## Bravura SMuFL Music Font
 

@@ -1,17 +1,21 @@
 # Changelog
 
-All notable changes to **GuitarCRAFT** are documented in this file.
+All notable changes to **GuitarCraft** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+- **Name:** the app is now called **GuitarCraft** (was GuitarCRAFT) everywhere it shows its name. The Android package, the Windows upgrade code and saved preferences are unchanged, so updates install over earlier versions.
+- **Licence:** dual-licensed as MIT OR Apache-2.0 (was MIT).
 
 ### Added
 - **MusicXML Multi-Staff Grand Staff (`:core`):** `MusicXmlWriter` exports `Track.grandStaff` tracks with `<staves>2</staves>`, treble (G/2) + bass (F/4) clefs, and per-voice `<staff>1`/`2</staff>` notes and rests; `MusicXmlReader` imports two-staff MusicXML (including shared `<voice>1</voice>` across staves separated by `<backup>`).
 - **4-Voice Editing `V1`–`V4` (`:core` + `:composeApp`):** `ScoreEditor.selectVoice` expanded to voices `0..3` with undoable voice creation; `EditingPalettePanel` now exposes `V1`–`V4` buttons with `pt-BR` translations.
 - **Validation & Store Assets (`:core`, `:composeApp`, `:cli`, `:androidApp`):**
   - `McpSubprocessClientTest`: real out-of-process MCP JSON-RPC client integration test over stdin/stdout against `guitarcraft-cli mcp`.
-  - Strict XML DOM validation for GuitarCRAFT `<Gc*>` `.gp` extensions and binary validation of `assets/app-icon/guitarcraft.icns` in `Gp7WriterTest`.
+  - Strict XML DOM validation for GuitarCraft `<Gc*>` `.gp` extensions and binary validation of `assets/app-icon/guitarcraft.icns` in `Gp7WriterTest`.
   - Compose desktop visual tests (`EnglishUiLyricsAndVoicesTest`) verifying English UI, `Track.lyrics` rendering, and `V1`–`V4` switching, plus opt-in `StoreScreenshotGeneratorTest` generating Fastlane (`en-US`, `pt-BR`) and itch.io screenshots.
   - `MainActivityInstrumentedTest` in `:androidApp/src/androidTest` (`assembleDebugAndroidTest`).
 

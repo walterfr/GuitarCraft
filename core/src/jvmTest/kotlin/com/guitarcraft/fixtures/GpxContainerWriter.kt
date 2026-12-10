@@ -25,7 +25,7 @@ internal object GpxContainerWriter {
 
     /** Files a real `.gpx` carries next to `score.gpif`; their content is irrelevant to the reader. */
     fun companionFiles(): Map<String, ByteArray> = linkedMapOf(
-        "misc.xml" to "<?xml version=\"1.0\"?><Misc><Generator>GuitarCRAFT tests</Generator></Misc>".encodeToByteArray(),
+        "misc.xml" to "<?xml version=\"1.0\"?><Misc><Generator>GuitarCraft tests</Generator></Misc>".encodeToByteArray(),
         "BinaryStylesheet" to ByteArray(300) { (it * 7).toByte() },
         "PartConfiguration" to ByteArray(120) { (it % 5).toByte() },
         "LayoutConfiguration" to ByteArray(64) { 1 },

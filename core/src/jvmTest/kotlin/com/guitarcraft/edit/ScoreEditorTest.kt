@@ -413,13 +413,13 @@ class ScoreEditorTest {
         editor.updateSongMetadata(
             title = "New Title",
             subtitle = "Unplugged",
-            artist = "GuitarCRAFT",
+            artist = "GuitarCraft",
             album = "Sessions",
             tempo = 152,
         )
         assertEquals("New Title", editor.score.title)
         assertEquals("Unplugged", editor.score.subtitle)
-        assertEquals("GuitarCRAFT", editor.score.artist)
+        assertEquals("GuitarCraft", editor.score.artist)
         assertEquals("Sessions", editor.score.album)
         assertEquals(152, editor.score.tempo)
 

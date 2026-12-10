@@ -1,6 +1,6 @@
-GuitarCRAFT — Third-Party Notices
+GuitarCraft — Third-Party Notices
 
-GuitarCRAFT application code is dual-licensed under the MIT License or the Apache
+GuitarCraft application code is dual-licensed under the MIT License or the Apache
 License 2.0, at your option; see LICENSE-MIT and LICENSE-APACHE.
 
 This product includes the Bravura music-notation font, copyright © Steinberg Media
@@ -14,6 +14,6 @@ License 2.0; its full text is in licenses/Apache-2.0.txt. Versions are recorded
 in gradle/libs.versions.toml. Their upstream notices and additional third-party
 information are documented in THIRD_PARTY_NOTICES.md.
 
-The app icon and store illustrations are original GuitarCRAFT artwork under MIT OR Apache-2.0;
+The app icon and store illustrations are original GuitarCraft artwork under MIT OR Apache-2.0;
 see ATTRIBUTION.md and assets/app-icon/LICENSE.txt. No third-party song tabs or
 soundfonts are bundled.

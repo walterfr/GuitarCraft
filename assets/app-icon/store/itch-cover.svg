@@ -42,7 +42,7 @@
     <circle cx="303" cy="237" r="5" fill="#efe9dc"/>
     <path d="M222 260 C 222 300, 240 330, 256 358 C 272 330, 290 300, 290 260 C 270 250, 242 250, 222 260 Z" fill="#0b0b0c" stroke="#0b0b0c" stroke-width="4" stroke-linejoin="round"/>    </g>
     <rect x="-10" y="392" width="650" height="120" fill="#efe9dc" stroke="#0b0b0c" stroke-width="8"/>
-    <text x="315" y="448" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="54" fill="#0b0b0c">GuitarCRAFT</text>
+    <text x="315" y="448" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="54" fill="#0b0b0c">GuitarCraft</text>
     <text x="315" y="480" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="20" fill="#0b0b0c">tabs · score · playback</text>
   </g>
 </svg>

@@ -44,7 +44,7 @@ fun main(args: Array<String>) {
     Window(
         onCloseRequest = ::exitApplication,
         state = windowState,
-        title = "GuitarCRAFT",
+        title = "GuitarCraft",
         icon = windowIcon,
     ) {
         var recentFiles by remember { mutableStateOf(AppPreferences.loadRecentFiles()) }

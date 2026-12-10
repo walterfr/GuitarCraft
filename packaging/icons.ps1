@@ -58,7 +58,7 @@ foreach ($n in $sizes) {
 Render 'guitarcraft.svg' 1024 1024 "$icons\guitarcraft-1024.png"
 $ico = 16, 24, 32, 48, 64, 128, 256 | ForEach-Object { "$work\$_.png" }
 python "$PSScriptRoot\pack_icons.py" ico "$icons\guitarcraft.ico" @ico
-Copy-Item "$icons\guitarcraft.ico" (Join-Path $root 'composeApp\src\desktopMain\resources\icons\GuitarCRAFT.ico') -Force
+Copy-Item "$icons\guitarcraft.ico" (Join-Path $root 'composeApp\src\desktopMain\resources\icons\GuitarCraft.ico') -Force
 Copy-Item "$work\256.png" (Join-Path $root 'composeApp\src\desktopMain\resources\icons\guitarcraft-256.png') -Force
 
 # icns (macOS grid: tile = 824/1024 of canvas, centred)
@@ -115,7 +115,7 @@ foreach ($p in $script:expected.Keys) {
     if ("$($d[0])x$($d[1])" -ne $script:expected[$p]) { Write-Host "BAD $p"; $bad++ }
 }
 foreach ($p in "$icons\guitarcraft.ico", "$icons\guitarcraft.icns", "$icons\hicolor\scalable\apps\com.guitarcraft.app.svg",
-               (Join-Path $root 'composeApp\src\desktopMain\resources\icons\GuitarCRAFT.ico')) {
+               (Join-Path $root 'composeApp\src\desktopMain\resources\icons\GuitarCraft.ico')) {
     if (-not (Test-Path $p) -or (Get-Item $p).Length -lt 100) { Write-Host "MISSING $p"; $bad++ }
 }
 $ib = [IO.File]::ReadAllBytes("$icons\guitarcraft.ico")

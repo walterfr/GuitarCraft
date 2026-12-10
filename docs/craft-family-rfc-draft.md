@@ -1,12 +1,12 @@
-# RFC-NNNN: Add GuitarCRAFT to the Craft apps (draft)
+# RFC-NNNN: Add GuitarCraft to the Craft apps (draft)
 
 > Sent on 2026-12-07 as https://github.com/storytold/craft-contrib/pull/115 (RFC-0115). The text in that pull request is the current one; this draft is kept for history.
 > When it is opened as a pull request in `storytold/craft-contrib`, it becomes `rfcs/NNNN-add-guitarcraft.md`, where NNNN is that pull request's number (RFC-0000 §1.1). Adding an app has a 7-day comment period (RFC-0000 §3.1).
 
 ## 1. Summary
 
-1. GuitarCRAFT is an open-source (MIT) guitar tablature and score editor and player for Android and Windows desktop: <https://github.com/walterfr/GuitarCraft>.
-2. This RFC proposes that GuitarCRAFT join the Craft apps as an **exception to the Rust-only rule** (app-agents.md §11), with a written list of which family standards it follows now, which it cannot follow, and what would close each gap.
+1. GuitarCraft is an open-source (MIT OR Apache-2.0) guitar tablature and score editor and player for Android and Windows desktop: <https://github.com/walterfr/GuitarCraft>.
+2. This RFC proposes that GuitarCraft join the Craft apps as an **exception to the Rust-only rule** (app-agents.md §11), with a written list of which family standards it follows now, which it cannot follow, and what would close each gap.
 
 ## 2. What the app does
 
@@ -17,11 +17,11 @@
 
 ## 3. Why the family
 
-1. There is no music-notation app in the family. GuitarCRAFT would be the first one for musicians.
+1. There is no music-notation app in the family. GuitarCraft would be the first one for musicians.
 2. It already follows the family's clean-room approach. Formats are implemented from public specifications, never from another implementation's source and never from the commercial app's binary. Notation uses the SMuFL Bravura font (SIL OFL).
 3. Its `AGENTS.md` §9 already adopts the parts of the standards that fit a Kotlin project: instructions as data, one change per pull request, honesty in the UI, naming (RFC-0029), accessibility goals, licences and tests.
 
-## 4. Standards: where GuitarCRAFT stands
+## 4. Standards: where GuitarCraft stands
 
 | Standard | Status | Note |
 | --- | --- | --- |
@@ -39,8 +39,8 @@
 
 ## 5. The exception asked for
 
-1. **Language and UI toolkit.** GuitarCRAFT stays Kotlin + Compose Multiplatform, because Android is a first-class target and a rewrite would stop feature work for a long time. Standards that name egui, AccessKit or kittest are met with their Compose equivalents and the same intent (§4).
-2. **Shared libraries.** GuitarCRAFT depends on no Craft crate, and no Craft app depends on it. If a Rust app later needs Guitar Pro or MusicXML parsing, the Kotlin readers can serve as a clean-room reference written by the same project. Because they are our own code, this does not break clean-room.md §5.
+1. **Language and UI toolkit.** GuitarCraft stays Kotlin + Compose Multiplatform, because Android is a first-class target and a rewrite would stop feature work for a long time. Standards that name egui, AccessKit or kittest are met with their Compose equivalents and the same intent (§4).
+2. **Shared libraries.** GuitarCraft depends on no Craft crate, and no Craft app depends on it. If a Rust app later needs Guitar Pro or MusicXML parsing, the Kotlin readers can serve as a clean-room reference written by the same project. Because they are our own code, this does not break clean-room.md §5.
 3. **Everything else applies as written**: naming, clean room, licences, honesty, the pull-request rules and the decision process.
 
 ## 6. What changes if accepted
@@ -52,7 +52,7 @@
 
 ## 7. Alternatives
 
-1. **Do not add it.** GuitarCRAFT stays independent and keeps following the standards it already adopted. Nothing changes for the family.
+1. **Do not add it.** GuitarCraft stays independent and keeps following the standards it already adopted. Nothing changes for the family.
 2. **"Related project" listing only.** It is linked from craft-contrib without being a member: no exception to §11, and no maintainer obligations.
 3. **Rust rewrite.** This meets §11 fully, but it is the costliest option and puts the Android app at risk.
 

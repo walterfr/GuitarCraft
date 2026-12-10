@@ -1,6 +1,6 @@
 # ArtCraft Launcher Community App readiness
 
-Local preparation for GuitarCRAFT to join ArtCraft Launcher and the Craft App family rules.
+Local preparation for GuitarCraft to join ArtCraft Launcher and the Craft App family rules.
 This checklist does not publish a release, create a tag, or open external pull requests.
 
 ## Status (2026-12-08)
@@ -17,7 +17,7 @@ This checklist does not publish a release, create a tag, or open external pull r
 
 The release workflow keeps existing Android APK and desktop JAR names. It renames the Windows MSI and portable ZIP to the launcher's lowercase, no-`v` convention. The final publish job hashes every staged release artifact after downloading and merging both build jobs; the checksum file does not hash itself. Existing `v2.2.0` assets are untouched.
 
-The Windows package metadata remains `vendor = "GuitarCRAFT"` and `perUserInstall = true`. The catalog publisher must match the MSI vendor exactly: `GuitarCRAFT`.
+The Windows package metadata remains `vendor = "GuitarCraft"` and `perUserInstall = true`. The catalog publisher must match the MSI vendor exactly: `GuitarCraft`.
 
 The full Gradle verification gate passed. Local packaging with `appVersion=2.3.0` generated the APK, Windows distribution, and `GuitarCRAFT-2.3.0.msi`. A release-shaped local staging check verified `guitarcraft-2.3.0-windows-x64.msi`, `guitarcraft-2.3.0-windows-x64-portable.zip`, `GuitarCRAFT.exe` at the ZIP root, MSI `Manufacturer=GuitarCRAFT`, and checksums for all four binaries. The YAML workflow parsed locally. Creating/publishing a new release requires a later reviewed tag and is not part of local preparation.
 

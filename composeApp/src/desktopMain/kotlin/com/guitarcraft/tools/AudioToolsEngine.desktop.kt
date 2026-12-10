@@ -60,7 +60,7 @@ actual class MetronomePlayer {
             gen = generation
             val thread = Thread(
                 { runLoop(openedLine, gen, onBeat) },
-                "GuitarCRAFT-DesktopMetronome",
+                "GuitarCraft-DesktopMetronome",
             ).apply {
                 isDaemon = true
             }
@@ -220,7 +220,7 @@ actual class MicPitchCapturer {
             gen = generation
             val thread = Thread(
                 { runCaptureLoop(openedLine, gen, onReading, onError) },
-                "GuitarCRAFT-DesktopTuner",
+                "GuitarCraft-DesktopTuner",
             ).apply {
                 isDaemon = true
             }

@@ -939,11 +939,11 @@ class Gp7WriterTest {
         return Score(
             title = "Test & <Title> \"1\" 'A'",
             subtitle = "Sub & Title",
-            artist = "GuitarCRAFT <Artist>",
+            artist = "GuitarCraft <Artist>",
             album = "Album '2026'",
             words = "Lyricist & Co",
             music = "Composer <1>",
-            copyright = "© 2026 GuitarCRAFT",
+            copyright = "© 2026 GuitarCraft",
             tabAuthor = "Tabber",
             instructions = "Play with capo on fret 2",
             notices = listOf("Line 1 & more", "Line 2 <end>"),

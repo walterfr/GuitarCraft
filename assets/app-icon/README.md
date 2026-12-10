@@ -1,4 +1,4 @@
-# GuitarCRAFT app icon
+# GuitarCraft app icon
 
 - **Animal:** Brazilian harpy eagle (harpia, *Harpia harpyja*), frontal portrait: split double crest running off the top, black chest band and pale belly running off the bottom. Its head is drawn as a **guitar pick** (rounded triangle, tip below the beak).
 - **Style:** engraving-style (hatched) line art in the Crafting Apps family framing: full-bleed colour field, head/body filling the tile, parts running off the edges. Original artwork; no copied or traced elements.
@@ -33,5 +33,5 @@ The drawing itself lives in `packaging/icon-variants.ps1`: one harpy eagle with 
 - `hicolor/<size>/apps/com.guitarcraft.app.png` (16-512) and `hicolor/scalable/apps/com.guitarcraft.app.svg`
 - `store/play-icon-512.png`, `store/feature-graphic.png`, `store/itch-cover-630x500.png`, `store/itch-thumb-315x250.png`
 - Android: `androidApp/src/main/res/mipmap-*/ic_launcher{,_round,_foreground,_monochrome}.png`, `mipmap-anydpi-v26/*.xml`, `values/ic_launcher_background.xml`
-- Windows: `composeApp/src/desktopMain/resources/icons/GuitarCRAFT.ico`; desktop window icon `guitarcraft-256.png` (same folder)
+- Windows: `composeApp/src/desktopMain/resources/icons/GuitarCraft.ico`; desktop window icon `guitarcraft-256.png` (same folder)
 - F-Droid: `fastlane/metadata/android/{en-US,pt-BR}/images/{icon,featureGraphic}.png`

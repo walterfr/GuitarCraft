@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 class McpSubprocessClientTest {
     private fun sampleScore(): Score = Score(
         title = "Subproc Test",
-        artist = "GuitarCRAFT",
+        artist = "GuitarCraft",
         tempo = 120,
         masterBars = listOf(MasterBar(index = 0)),
         tracks = listOf(

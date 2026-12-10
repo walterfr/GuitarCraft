@@ -83,7 +83,7 @@ class JsonTabReaderTest {
         val json = """
             {
               "title": "Solo Study",
-              "artist": "GuitarCRAFT",
+              "artist": "GuitarCraft",
               "tempo": 132,
               "instrument": "Electric Guitar (distortion)",
               "tuning": [40, 45, 50, 55, 59, 64],
@@ -155,7 +155,7 @@ class JsonTabReaderTest {
 
         val score = JsonTabReader().read(json.encodeToByteArray())
         assertEquals("Solo Study", score.title)
-        assertEquals("GuitarCRAFT", score.artist)
+        assertEquals("GuitarCraft", score.artist)
         assertEquals(132, score.tempo)
         assertEquals(1, score.tracks.size)
         assertEquals(2, score.masterBars.size)

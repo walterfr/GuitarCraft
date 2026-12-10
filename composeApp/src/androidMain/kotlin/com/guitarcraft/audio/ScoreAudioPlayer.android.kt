@@ -151,7 +151,7 @@ actual class ScoreAudioPlayer {
                 try { activeTrack?.play() } catch (_: Throwable) {}
                 val thread = Thread(
                     { runAudioLoop(seq, gen, shouldCountIn, onPosition, onFinished) },
-                    "GuitarCRAFT-AndroidAudio",
+                    "GuitarCraft-AndroidAudio",
                 ).apply {
                     isDaemon = true
                 }

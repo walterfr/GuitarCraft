@@ -1,4 +1,4 @@
-GuitarCRAFT is an open-source guitar tablature and score editor and player for Android and Windows.
+GuitarCraft is an open-source guitar tablature and score editor and player for Android and Windows.
 
 Open: .gp3, .gp4, .gp5, .gpx and .gp files, MusicXML (.musicxml, .xml, .mxl) and local tab JSON.
 Export: .gp, MusicXML, MIDI, PDF, SVG, PNG, WAV and plain-text ASCII tab.

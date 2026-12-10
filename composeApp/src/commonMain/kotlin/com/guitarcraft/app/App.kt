@@ -2258,7 +2258,7 @@ private fun TopMenuBar(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
-            text = "GuitarCRAFT",
+            text = "GuitarCraft",
             color = Color(0xFFE8A23A),
             fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -2678,7 +2678,7 @@ private fun TransportAndLcdBar(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val title = score.title.ifBlank { loadedName }.ifBlank { "GuitarCRAFT" }
+                        val title = score.title.ifBlank { loadedName }.ifBlank { "GuitarCraft" }
                         val extra = statusMessage ?: soundFontLabel?.let { "SF2: $it" } ?: score.artist
                         Text(
                             text = if (extra.isNotBlank()) "$title · $extra" else title,

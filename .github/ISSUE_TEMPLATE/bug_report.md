@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a bug in GuitarCRAFT (parsing, playback, UI, or build)
+about: Report a bug in GuitarCraft (parsing, playback, UI, or build)
 title: "[Bug] "
 labels: bug
 ---
@@ -14,6 +14,6 @@ A clear description of what happened vs. what you expected.
 3. Steps to reproduce...
 
 ## Environment
-- GuitarCRAFT version / commit:
+- GuitarCraft version / commit:
 - OS / Device:
 - JDK / SoundFont (if Desktop audio):

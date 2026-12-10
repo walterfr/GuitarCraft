@@ -98,7 +98,7 @@ class ScoreExportWriterTest {
         )
         return Score(
             title = "Crafted Etude <No. 1> & Variations",
-            artist = "GuitarCRAFT (Test) — Ensemble",
+            artist = "GuitarCraft (Test) — Ensemble",
             tempo = 128,
             masterBars = masterBars,
             tracks = listOf(track),
@@ -119,7 +119,7 @@ class ScoreExportWriterTest {
         assertTrue(svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\""))
         assertTrue(svg.trimEnd().endsWith("</svg>"))
         assertTrue(svg.contains("Crafted Etude &lt;No. 1&gt; &amp; Variations"))
-        assertTrue(svg.contains("GuitarCRAFT (Test)"))
+        assertTrue(svg.contains("GuitarCraft (Test)"))
         assertTrue(svg.contains(">12</text>"))
         assertTrue(svg.contains(">15</text>"))
         assertTrue(svg.contains("Em"))
@@ -154,7 +154,7 @@ class ScoreExportWriterTest {
 
         // Verify escaped parentheses and backslash in track/artist strings
         assertTrue(pdfText.contains("""Lead \(Guitar\) \\ 1"""))
-        assertTrue(pdfText.contains("""GuitarCRAFT \(Test\) - Ensemble"""))
+        assertTrue(pdfText.contains("""GuitarCraft \(Test\) - Ensemble"""))
 
         assertValidPdfXref(pdfBytes)
     }

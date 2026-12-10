@@ -243,12 +243,12 @@ class GpifWriter {
             }
             if (!track.fx.isBypass) {
                 val fx = track.fx
-                // GuitarCRAFT-specific; other GPIF consumers are expected to ignore unknown elements.
+                // GuitarCraft-specific; other GPIF consumers are expected to ignore unknown elements.
                 sb.append("      <GcTrackFx low=\"").append(fx.lowDb).append("\" mid=\"").append(fx.midDb)
                     .append("\" high=\"").append(fx.highDb).append("\" drive=\"").append(fx.drive)
                     .append("\" reverb=\"").append(fx.reverb).append("\"/>\n")
             }
-            if (track.grandStaff) sb.append("      <GcGrandStaff/>\n") // GuitarCRAFT-specific, ignored by other consumers
+            if (track.grandStaff) sb.append("      <GcGrandStaff/>\n") // GuitarCraft-specific, ignored by other consumers
             sb.append("    </Track>\n")
         }
         sb.append("  </Tracks>\n")
@@ -278,7 +278,7 @@ class GpifWriter {
         if (style == BarlineStyle.DOUBLE) {
             sb.append("      <DoubleBar />\n")
         } else if (style != BarlineStyle.NORMAL) {
-            // GuitarCRAFT extension; GP ignores unknown MasterBar children
+            // GuitarCraft extension; GP ignores unknown MasterBar children
             sb.append("      <GcBarline>").append(style.name).append("</GcBarline>\n")
         }
         if (mb.widthScale != 1f) {
@@ -491,7 +491,7 @@ class GpifWriter {
         }
         sb.append("      </Properties>\n")
 
-        // UNVERIFIED: <Note><Accidental> is GuitarCRAFT's own element; checked-in .gpx GPIF has no accidental spelling.
+        // UNVERIFIED: <Note><Accidental> is GuitarCraft's own element; checked-in .gpx GPIF has no accidental spelling.
         when (note.forcedAccidental) {
             ForcedAccidental.SHARP -> sb.append("      <Accidental>Sharp</Accidental>\n")
             ForcedAccidental.FLAT -> sb.append("      <Accidental>Flat</Accidental>\n")

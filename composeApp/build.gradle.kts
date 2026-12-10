@@ -56,16 +56,16 @@ compose.desktop {
         mainClass = "com.guitarcraft.app.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
-            packageName = "GuitarCRAFT"
+            packageName = "GuitarCraft"
             packageVersion = appVersion.substringBefore('-')
-            vendor = "GuitarCRAFT"
+            vendor = "GuitarCraft"
             description = "Guitar Tablature and Score Editor"
 
-            val windowsIcon = project.file("src/desktopMain/resources/icons/GuitarCRAFT.ico")
+            val windowsIcon = project.file("src/desktopMain/resources/icons/GuitarCraft.ico")
             windows {
                 menu = true
                 shortcut = true
-                menuGroup = "GuitarCRAFT"
+                menuGroup = "GuitarCraft"
                 perUserInstall = true
                 upgradeUuid = "9B7E4B2D-6C4A-4C93-9E14-7A2F5C8E31D0"
                 iconFile.set(windowsIcon)

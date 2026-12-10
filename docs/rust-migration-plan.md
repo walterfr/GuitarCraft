@@ -1,6 +1,6 @@
-# GuitarCRAFT — Rust migration plan
+# GuitarCraft — Rust migration plan
 
-Status: **plan, not started** (2026-12-09). Goal: rewrite GuitarCRAFT in Rust, as **GuitarCraft**, on the shared Craft stack (`storytold/craft-libs`, egui, AccessKit) so it can apply to join the Craft apps as a member. RFC-0115 was closed because the Kotlin app cannot share code with the suite; a Rust rewrite removes that reason.
+Status: **plan, not started** (2026-12-09). Goal: rewrite GuitarCraft in Rust on the shared Craft stack (`storytold/craft-libs`, egui, AccessKit) so it can apply to join the Craft apps as a member. RFC-0115 was closed because the Kotlin app cannot share code with the suite; a Rust rewrite removes that reason.
 
 Facts below were checked on 2026-12-09 against `storytold/soundcraft`, `storytold/stencilcraft`, `storytold/craft-libs`, `storytold/craft-contrib`, `storytold/craft-fonts` and `storytold/craft-i18n`. Re-check them before each phase: the Craft repositories move fast.
 

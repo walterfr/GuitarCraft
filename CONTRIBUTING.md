@@ -1,6 +1,6 @@
-# Contributing to GuitarCRAFT
+# Contributing to GuitarCraft
 
-Thank you for helping improve GuitarCRAFT!
+Thank you for helping improve GuitarCraft!
 
 ## Clean-Room & Legal Requirements
 

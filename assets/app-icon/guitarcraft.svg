@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <!-- GuitarCRAFT app icon: an engraved Brazilian harpy eagle whose head is a guitar pick. Original artwork. -->
+  <!-- GuitarCraft app icon: an engraved Brazilian harpy eagle whose head is a guitar pick. Original artwork. -->
   <defs>
     <path id="head" d="M256 422 C 228 422, 116 314, 110 226 C 104 148, 178 116, 256 116 C 334 116, 408 148, 402 226 C 396 314, 284 422, 256 422 Z"/>
     <clipPath id="headClip"><use href="#head"/></clipPath>

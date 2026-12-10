@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 
 /**
  * Clean-room pure-Kotlin reader for local JSON tablature exports
- * (Songsterr-style, GuitarCRAFT, and generic multi-track / single-track JSON shapes).
+ * (Songsterr-style, GuitarCraft, and generic multi-track / single-track JSON shapes).
  */
 class JsonTabReader {
 

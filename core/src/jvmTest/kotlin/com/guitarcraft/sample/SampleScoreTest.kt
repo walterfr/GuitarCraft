@@ -78,8 +78,8 @@ class SampleScoreTest {
             subtitle = "Sample arrangement for guitar and bass",
             artist = "Tradicional",
             music = "Traditional (16th century, public domain)",
-            tabAuthor = "GuitarCRAFT",
-            copyright = "Arrangement released with GuitarCRAFT; the tune is in the public domain.",
+            tabAuthor = "GuitarCraft",
+            copyright = "Arrangement released with GuitarCraft; the tune is in the public domain.",
             tempo = 90,
             masterBars = masterBars,
             tracks = listOf(

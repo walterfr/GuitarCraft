@@ -38,7 +38,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Desktop OS print renderer for GuitarCRAFT scores via Java2D [PrinterJob].
+ * Desktop OS print renderer for GuitarCraft scores via Java2D [PrinterJob].
  */
 object DesktopScorePrinter {
     private val COLOR_BG = Color.WHITE
@@ -77,7 +77,7 @@ object DesktopScorePrinter {
         includeStandardNotation: Boolean = true,
     ): Result<String> = runCatching {
         val job = PrinterJob.getPrinterJob()
-        job.jobName = score.title.trim().ifEmpty { "GuitarCRAFT Score" }
+        job.jobName = score.title.trim().ifEmpty { "GuitarCraft Score" }
 
         val printable = ScorePrintable(
             score = score,

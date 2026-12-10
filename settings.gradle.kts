@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GuitarCRAFT"
+rootProject.name = "GuitarCraft"
 include(":core", ":composeApp", ":androidApp", ":cli")
