@@ -1,0 +1,456 @@
+//! The score data model (layer 1): plain data, no I/O and no UI. Mirrors `ScoreModel.kt` field by field.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
+
+mod dump;
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+pub use dump::dump_score;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Score {
+    pub title: String,
+    pub subtitle: String,
+    pub artist: String,
+    pub album: String,
+    pub words: String,
+    pub music: String,
+    pub copyright: String,
+    pub tab_author: String,
+    pub instructions: String,
+    pub notices: Vec<String>,
+    pub tempo: i32,
+    pub tempo_name: String,
+    pub master_bars: Vec<MasterBar>,
+    pub tracks: Vec<Track>,
+    pub midi_channels: Vec<MidiChannel>,
+}
+
+impl Default for Score {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            subtitle: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            words: String::new(),
+            music: String::new(),
+            copyright: String::new(),
+            tab_author: String::new(),
+            instructions: String::new(),
+            notices: Default::default(),
+            tempo: 120,
+            tempo_name: String::new(),
+            master_bars: Default::default(),
+            tracks: Default::default(),
+            midi_channels: Default::default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BarDirection {
+    Segno,
+    Coda,
+    ToCoda,
+    Dc,
+    DcAlFine,
+    Ds,
+    DsAlCoda,
+    DsAlFine,
+    Fine,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BeatAutomation {
+    pub tempo_bpm: Option<i32>,
+    pub volume: Option<i32>,
+    pub balance: Option<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MasterBar {
+    pub index: i32,
+    pub time_signature: TimeSignature,
+    pub key_signature: i32,
+    pub is_repeat_start: bool,
+    pub repeat_count: i32,
+    pub alternate_ending_mask: i32,
+    pub is_double_bar: bool,
+    pub marker: Option<Marker>,
+    pub triplet_feel: TripletFeel,
+    #[serde(serialize_with = "dump::sorted_names")]
+    pub directions: BTreeSet<BarDirection>,
+    /// Free time (senza misura): no time signature shown, bar length = sum of beats.
+    pub is_free_time: bool,
+    /// Pickup (anacrusis) bar; only meaningful on bar 0. Bar length = sum of beats. Bars stay 1-based.
+    pub is_anacrusis: bool,
+    /// End barline style. NORMAL falls back to `is_double_bar`; repeats override at render time.
+    pub barline: BarlineStyle,
+    /// Manual width multiplier for this bar's content (1 = automatic proportional spacing).
+    pub width_scale: f32,
+}
+
+impl Default for MasterBar {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            time_signature: TimeSignature { numerator: 4, denominator: 4 },
+            key_signature: 0,
+            is_repeat_start: false,
+            repeat_count: 0,
+            alternate_ending_mask: 0,
+            is_double_bar: false,
+            marker: None,
+            triplet_feel: TripletFeel::None,
+            directions: Default::default(),
+            is_free_time: false,
+            is_anacrusis: false,
+            barline: BarlineStyle::Normal,
+            width_scale: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BarlineStyle {
+    #[default]
+    Normal,
+    Double,
+    Final,
+    Dashed,
+    Invisible,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TimeSignature {
+    pub numerator: i32,
+    pub denominator: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Marker {
+    pub title: String,
+    pub color_rgb: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TripletFeel {
+    #[default]
+    None,
+    Eighth,
+    Sixteenth,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MidiChannel {
+    pub instrument: i32,
+    pub volume: i32,
+    pub balance: i32,
+    pub chorus: i32,
+    pub reverb: i32,
+    pub phaser: i32,
+    pub tremolo: i32,
+}
+
+/// `strings` holds MIDI pitches ordered from highest string (string 1) to lowest string.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Track {
+    pub index: i32,
+    pub name: String,
+    pub is_percussion: bool,
+    pub strings: Vec<i32>,
+    pub capo: i32,
+    pub fret_count: i32,
+    pub port: i32,
+    pub channel: i32,
+    pub effect_channel: i32,
+    pub color_rgb: i32,
+    pub bars: Vec<Bar>,
+    /// Lyrics lines (GP3-GP5 hold up to 5 for one track; GPIF per track). Syllables follow the track's non-rest beats from `LyricLine::start_bar`.
+    pub lyrics: Vec<LyricLine>,
+    /// Per-track amp/pedalboard effects; defaults are bypass.
+    pub fx: TrackFx,
+    /// Standard notation on two staves (treble + bass, split at middle C); ignored for percussion.
+    pub grand_staff: bool,
+}
+
+impl Default for Track {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            name: String::new(),
+            is_percussion: false,
+            strings: Vec::new(),
+            capo: 0,
+            fret_count: 24,
+            port: 1,
+            channel: 1,
+            effect_channel: 2,
+            color_rgb: 0,
+            bars: Default::default(),
+            lyrics: Default::default(),
+            fx: Default::default(),
+            grand_staff: false,
+        }
+    }
+}
+
+/// 3-band EQ gains in dB (about -12..+12), overdrive `drive` 0..1 and reverb `reverb` mix 0..1. All zero = bypass.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TrackFx {
+    pub low_db: f32,
+    pub mid_db: f32,
+    pub high_db: f32,
+    pub drive: f32,
+    pub reverb: f32,
+}
+
+/// One lyrics line: `text` split into syllables (space or '-') attached to successive played beats starting at 0-based `start_bar`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LyricLine {
+    pub start_bar: i32,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Bar {
+    pub master_bar_index: i32,
+    pub voices: Vec<Voice>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Voice {
+    pub beats: Vec<Beat>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Beat {
+    pub duration: Duration,
+    pub is_dotted: bool,
+    /// Double augmentation dot (x 7/4); mutually exclusive with `is_dotted`.
+    pub is_double_dotted: bool,
+    pub tuplet: Option<Tuplet>,
+    pub is_rest: bool,
+    pub is_empty: bool,
+    pub text: Option<String>,
+    pub chord_name: Option<String>,
+    pub dynamic: i32,
+    pub notes: Vec<Note>,
+    pub effects: BeatEffects,
+    pub automation: Option<BeatAutomation>,
+}
+
+impl Default for Beat {
+    fn default() -> Self {
+        Self {
+            duration: Duration::Quarter,
+            is_dotted: false,
+            is_double_dotted: false,
+            tuplet: None,
+            is_rest: false,
+            is_empty: false,
+            text: None,
+            chord_name: None,
+            dynamic: 95,
+            notes: Default::default(),
+            effects: Default::default(),
+            automation: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Duration {
+    Whole,
+    Half,
+    #[default]
+    Quarter,
+    Eighth,
+    Sixteenth,
+    ThirtySecond,
+    SixtyFourth,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Tuplet {
+    pub enters: i32,
+    pub times: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BrushDirection {
+    #[default]
+    None,
+    Up,
+    Down,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PickStroke {
+    #[default]
+    None,
+    Up,
+    Down,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BeatEffects {
+    pub vibrato: bool,
+    pub fade_in: bool,
+    pub slap: bool,
+    pub pop: bool,
+    pub tapping: bool,
+    pub brush_direction: BrushDirection,
+    pub arpeggio: bool,
+    pub tremolo_bar: Vec<BendPoint>,
+    pub has_rasgueado: bool,
+    pub pick_stroke: PickStroke,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Note {
+    pub string: i32,
+    pub fret: i32,
+    pub is_tied: bool,
+    pub is_dead: bool,
+    pub is_ghost: bool,
+    pub dynamic: i32,
+    pub effects: NoteEffects,
+    pub forced_accidental: ForcedAccidental,
+}
+
+impl Default for Note {
+    fn default() -> Self {
+        Self {
+            string: 0,
+            fret: 0,
+            is_tied: false,
+            is_dead: false,
+            is_ghost: false,
+            dynamic: 95,
+            effects: Default::default(),
+            forced_accidental: ForcedAccidental::None,
+        }
+    }
+}
+
+/// User-forced spelling of a note in standard notation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ForcedAccidental {
+    #[default]
+    None,
+    Sharp,
+    Flat,
+    Natural,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GraceNote {
+    pub fret: i32,
+    pub duration: Duration,
+    pub on_beat: bool,
+    pub is_slide: bool,
+    pub is_hopo: bool,
+}
+
+impl Default for GraceNote {
+    fn default() -> Self {
+        Self { fret: 0, duration: Duration::Sixteenth, on_beat: false, is_slide: false, is_hopo: false }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LeftHandFinger {
+    Thumb,
+    Index,
+    Middle,
+    Ring,
+    Pinky,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RightHandFinger {
+    P,
+    I,
+    M,
+    A,
+    C,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NoteEffects {
+    pub bend_points: Vec<BendPoint>,
+    #[serde(serialize_with = "dump::sorted_names")]
+    pub slide_types: BTreeSet<SlideType>,
+    pub harmonic: Option<HarmonicType>,
+    pub vibrato: bool,
+    pub palm_mute: bool,
+    pub let_ring: bool,
+    pub hammer_on_pull_off: bool,
+    pub staccato: bool,
+    pub accent: bool,
+    pub heavy_accent: bool,
+    pub trill_fret: Option<i32>,
+    pub tremolo_picking: Option<Duration>,
+    pub grace_note: Option<GraceNote>,
+    pub left_finger: Option<LeftHandFinger>,
+    pub right_finger: Option<RightHandFinger>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BendPoint {
+    pub position: i32,
+    pub value: i32,
+    pub vibrato: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum HarmonicType {
+    Natural,
+    Artificial,
+    Tapped,
+    Pinch,
+    Semi,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SlideType {
+    Shift,
+    Legato,
+    OutDown,
+    OutUp,
+    InBelow,
+    InAbove,
+}
