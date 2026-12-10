@@ -83,15 +83,15 @@ jobs:
         run: |
           mkdir -p release-assets
           VERSION="${{ steps.meta.outputs.version }}"
-          cp androidApp/build/outputs/apk/debug/androidApp-debug.apk "release-assets/GuitarCRAFT-v${VERSION}-android-debug.apk"
+          cp androidApp/build/outputs/apk/debug/androidApp-debug.apk "release-assets/GuitarCraft-v${VERSION}-android-debug.apk"
           DESKTOP_JAR=$(ls composeApp/build/libs/*.jar | head -n 1)
-          cp "$DESKTOP_JAR" "release-assets/GuitarCRAFT-v${VERSION}-desktop.jar"
+          cp "$DESKTOP_JAR" "release-assets/GuitarCraft-v${VERSION}-desktop.jar"
           if [ "${{ steps.signing.outputs.has_signing }}" = "true" ]; then
             if [ -f androidApp/build/outputs/apk/release/androidApp-release.apk ]; then
-              cp androidApp/build/outputs/apk/release/androidApp-release.apk "release-assets/GuitarCRAFT-v${VERSION}-android-release.apk"
+              cp androidApp/build/outputs/apk/release/androidApp-release.apk "release-assets/GuitarCraft-v${VERSION}-android-release.apk"
             fi
             if [ -f androidApp/build/outputs/bundle/release/androidApp-release.aab ]; then
-              cp androidApp/build/outputs/bundle/release/androidApp-release.aab "release-assets/GuitarCRAFT-v${VERSION}-android-release.aab"
+              cp androidApp/build/outputs/bundle/release/androidApp-release.aab "release-assets/GuitarCraft-v${VERSION}-android-release.aab"
             fi
           fi
 
@@ -143,7 +143,7 @@ jobs:
           $ver = "${{ steps.meta.outputs.version }}"
           $msi = Get-ChildItem "composeApp\build\compose\binaries\main\msi\*.msi" | Select-Object -First 1
           Copy-Item $msi.FullName "release-assets\guitarcraft-$ver-windows-x64.msi"
-          Compress-Archive -Path "composeApp\build\compose\binaries\main\app\GuitarCRAFT\*" -DestinationPath "release-assets\guitarcraft-$ver-windows-x64-portable.zip" -Force
+          Compress-Archive -Path "composeApp\build\compose\binaries\main\app\GuitarCraft\*" -DestinationPath "release-assets\guitarcraft-$ver-windows-x64-portable.zip" -Force
 
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v7
@@ -172,6 +172,6 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.build-android-and-tests.outputs.release_tag }}
-          name: GuitarCRAFT ${{ needs.build-android-and-tests.outputs.release_tag }}
+          name: GuitarCraft ${{ needs.build-android-and-tests.outputs.release_tag }}
           generate_release_notes: true
           files: artifacts/*
