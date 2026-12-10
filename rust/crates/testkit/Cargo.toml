@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+guitarcraft-gp-format.workspace = true
 guitarcraft-model.workspace = true
 
 [dev-dependencies]

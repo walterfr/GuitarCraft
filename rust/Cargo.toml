@@ -11,11 +11,14 @@ repository = "https://github.com/walterfr/GuitarCraft"
 publish = false
 
 [workspace.dependencies]
+guitarcraft-gp-format = { path = "crates/gp-format" }
 guitarcraft-model = { path = "crates/model" }
 guitarcraft-testkit = { path = "crates/testkit" }
 
 # Every craft-libs crate is taken at this same rev.
 craft-codepage = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
+craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
+craft-zip = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

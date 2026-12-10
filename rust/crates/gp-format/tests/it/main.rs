@@ -1,3 +1,5 @@
+mod gpif;
+
 use std::path::Path;
 
 use guitarcraft_gp_format::{Error, read_binary};

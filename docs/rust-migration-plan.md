@@ -165,4 +165,4 @@ Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose 
 2. Ask maintainers D2 (and D1 if Android is wanted) — one comment, after step 1.
 3. Open the Bravura PR in `storytold/craft-fonts`.
 4. ~~Add `dump-score` to the Kotlin CLI and commit canonical dumps for the 12 fixtures~~ **done**: `fixtures/dumps/` (format in its README), guarded by `ScoreDumpTest`.
-5. Bootstrap the workspace (Phase 0): **done in `rust/`** for the workspace, `xtask`, lints and `model`; CI and the AGENTS block are not. Phase 1 so far: `testkit` (9 of 12 fixtures byte-identical) and the GP3/GP4/GP5 readers, equal to the Kotlin dumps. Next: GPIF read/write, `.gp` and `.gpx` (with the 3 GPX fixtures), then `formats`.
+5. Bootstrap the workspace (Phase 0): **done in `rust/`** for the workspace, `xtask`, lints and `model`; CI and the AGENTS block are not. Phase 1 so far: `testkit` (all 12 fixtures byte-identical) and `gp-format` (GP3/GP4/GP5, `.gpx` and `.gp` readers, equal to the Kotlin dumps; `.gp` writer). Next: `formats`. The external corpus has not been run.

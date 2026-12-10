@@ -1,19 +1,21 @@
 //! Test support: score files generated in code. The same fixtures as the Kotlin app's `GeneratedFixtures`, byte for byte.
 
 mod generator;
+mod gpx;
 mod writer;
 
 use guitarcraft_model::{Score, TripletFeel};
 
 pub use generator::{Dialect, Kind, ScoreSpec, generate};
+pub use gpx::{bcfs, bcfz, write_gpx};
 pub use writer::{GpVersion, write_binary};
 
 pub struct Fixture {
     pub name: &'static str,
-    /// Version number in the file header.
+    /// Version number in the file header; empty for `.gpx`.
     pub version: &'static str,
     pub bytes: Vec<u8>,
-    /// What the file was generated from: a reader must return this.
+    /// What the file was generated from: a reader must return this (from a `.gpx`, as far as the format can store it).
     pub score: Score,
 }
 
@@ -34,6 +36,24 @@ pub fn fixtures() -> Vec<Fixture> {
         fixture("gp5_v510_solo_no_final_linebreak.gp5", V5_10, &[Lead, Bass], 9, 90, none),
         fixture("gp5_v510_band.gp5", V5_10, &band, 15, 126, none),
     ]
+}
+
+/// Every `.gpx` fixture.
+pub fn gpx_fixtures() -> Vec<Fixture> {
+    use Kind::{Bass, Drums, Lead, SevenString};
+    let band = [Lead, Bass, Drums, SevenString];
+    [
+        ("gpx_solo.gpx", &band[..1], 12, 120, true),
+        ("gpx_band.gpx", &band[..], 15, 97, true),
+        ("gpx_band_uncompressed.gpx", &band[..3], 12, 100, false),
+    ]
+    .into_iter()
+    .map(|(name, kinds, bars, tempo, compressed)| {
+        let title = format!("Estudo em Mi – {name}");
+        let score = generate(&ScoreSpec { dialect: Dialect::Gpx, title: &title, kinds, bars, tempo, triplet_feel: TripletFeel::None });
+        Fixture { name, version: "", bytes: write_gpx(&score, compressed), score }
+    })
+    .collect()
 }
 
 fn fixture(name: &'static str, version: GpVersion, kinds: &[Kind], bars: usize, tempo: i32, triplet_feel: TripletFeel) -> Fixture {

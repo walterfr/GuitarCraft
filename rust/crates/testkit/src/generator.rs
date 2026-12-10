@@ -1,8 +1,8 @@
 //! Original test music (scales, arpeggios, fixed rhythm cells). Nothing here comes from a real song.
 
 use guitarcraft_model::{
-    Bar, Beat, BeatEffects, BendPoint, BrushDirection, Duration, GraceNote, HarmonicType, LeftHandFinger, LyricLine, Marker, MasterBar, MidiChannel,
-    Note, NoteEffects, PickStroke, RightHandFinger, Score, SlideType, TimeSignature, Track, TripletFeel, Tuplet, Voice,
+    Bar, Beat, BeatAutomation, BeatEffects, BendPoint, BrushDirection, Duration, GraceNote, HarmonicType, LeftHandFinger, LyricLine, Marker,
+    MasterBar, MidiChannel, Note, NoteEffects, PickStroke, RightHandFinger, Score, SlideType, TimeSignature, Track, TripletFeel, Tuplet, Voice,
 };
 
 /// What a generated score may use: a writer encodes only what its format can express.
@@ -11,6 +11,7 @@ pub enum Dialect {
     Gp3,
     Gp4,
     Gp5,
+    Gpx,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,7 +59,7 @@ pub struct ScoreSpec<'a> {
     /// More than 12 add key changes, 15 or more every tuplet cell.
     pub bars: usize,
     pub tempo: i32,
-    /// GP3 and GP4 only: the feel of every bar (GP5 sets its own per bar).
+    /// Not for GP5: the feel of every bar (GP5 fixtures have their own per bar).
     pub triplet_feel: TripletFeel,
 }
 
@@ -137,7 +138,7 @@ pub fn generate(spec: &ScoreSpec<'_>) -> Score {
         subtitle: "Generated fixture".into(),
         artist: "GuitarCraft Test Band".into(),
         album: "Álbum de Teste".into(),
-        words: if gp5 { "Original lyrics" } else { "" }.into(),
+        words: if spec.dialect >= Dialect::Gp5 { "Original lyrics" } else { "" }.into(),
         music: "Sintético".into(),
         copyright: "Public domain (generated in code)".into(),
         tab_author: "GuitarCraft tests".into(),
@@ -186,6 +187,8 @@ fn master_bar(i: usize, spec: &ScoreSpec<'_>) -> MasterBar {
         },
         is_double_bar: i == 9 && spec.bars > 9,
         marker: match i {
+            // GPIF stores no colour: its reader always gives this one.
+            0 if spec.dialect == Dialect::Gpx => marker("Intro", 0x60A5FA),
             0 => marker("Intro", 0xE8A23A),
             4 => marker("Verse", 0x60A5FA),
             _ => None,
@@ -236,7 +239,17 @@ fn bar(kind: Kind, k: usize, b: usize, master: &MasterBar, dialect: Dialect, eff
     } else {
         CELLS_4_4[(b * 5 + k * 3) % CELLS_4_4.len()]
     };
-    let beats = rhythm(cell).into_iter().enumerate().map(|(j, slot)| beat(slot, kind, k, b, j, effects)).collect();
+    let mut beats: Vec<_> = rhythm(cell).into_iter().enumerate().map(|(j, slot)| beat(slot, kind, k, b, j, effects)).collect();
+    if dialect == Dialect::Gpx {
+        // One dynamic per beat.
+        for beat in &mut beats {
+            let dynamic = beat.dynamic;
+            beat.notes.iter_mut().for_each(|note| note.dynamic = dynamic);
+        }
+        if (k, b) == (0, 4) {
+            beats[0].automation = Some(BeatAutomation { tempo_bpm: Some(140), ..BeatAutomation::default() });
+        }
+    }
     let mut voices = vec![Voice { beats }];
     if dialect == Dialect::Gp5 {
         let sounds = kind == Kind::Lead && b % 3 == 1 && time == FOUR_FOUR;
@@ -318,15 +331,19 @@ struct EffectPicker {
 impl EffectPicker {
     fn new(dialect: Dialect, kind: Kind, k: usize) -> Self {
         let drums = kind == Kind::Drums;
-        let note_effects = if drums {
+        let mut note_effects = if drums {
             DRUM_EFFECTS.to_vec()
         } else {
             match dialect {
                 Dialect::Gp3 => COMMON_EFFECTS.to_vec(),
                 Dialect::Gp4 => [&COMMON_EFFECTS[..], &GP4_EFFECTS].concat(),
-                Dialect::Gp5 => [&COMMON_EFFECTS[..], &GP4_EFFECTS, &GP5_EFFECTS].concat(),
+                Dialect::Gp5 | Dialect::Gpx => [&COMMON_EFFECTS[..], &GP4_EFFECTS, &GP5_EFFECTS].concat(),
             }
         };
+        if dialect == Dialect::Gpx && !drums {
+            // Positions out of 100, not 12.
+            note_effects[0] = |n| n.effects.bend_points = points(&[(0, 0), (50, 4), (100, 4)]);
+        }
         Self { drums, note_counter: k * 7, beat_counter: k * 3, note_effects, beat_effects: beat_effects(dialect) }
     }
 
@@ -359,7 +376,7 @@ fn beat_effects(dialect: Dialect) -> Vec<BeatEffects> {
     ];
     if dialect == Dialect::Gp3 {
         effects.push(BeatEffects { tremolo_bar: points(&[(0, -4)]), ..none() });
-    } else {
+    } else if dialect != Dialect::Gpx {
         effects.extend([
             BeatEffects { tremolo_bar: points(&[(0, 0), (6, -4), (12, 0)]), ..none() },
             BeatEffects { has_rasgueado: true, ..none() },
