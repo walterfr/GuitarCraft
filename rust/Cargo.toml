@@ -11,8 +11,15 @@ repository = "https://github.com/walterfr/GuitarCraft"
 publish = false
 
 [workspace.dependencies]
+guitarcraft-model = { path = "crates/model" }
+guitarcraft-testkit = { path = "crates/testkit" }
+
+# Every craft-libs crate is taken at this same rev.
+craft-codepage = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
+
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -22,3 +29,7 @@ cognitive_complexity = "deny"
 wildcard_imports = "deny"
 dbg_macro = "warn"
 too_many_arguments = "deny"
+
+# The hostile-input tests read thousands of files.
+[profile.dev]
+opt-level = 1

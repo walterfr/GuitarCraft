@@ -1,0 +1,18 @@
+[package]
+name = "guitarcraft-gp-format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+craft-codepage.workspace = true
+guitarcraft-model.workspace = true
+
+[dev-dependencies]
+guitarcraft-testkit.workspace = true
+
+[lints]
+workspace = true

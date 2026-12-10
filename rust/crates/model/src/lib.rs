@@ -290,6 +290,21 @@ pub enum Duration {
     SixtyFourth,
 }
 
+impl Duration {
+    /// Tablature files count powers of two from a quarter note: -2 = whole, 0 = quarter, 4 = 64th. Unknown values read as a quarter.
+    pub fn from_gp_value(value: i32) -> Self {
+        match value {
+            -2 => Self::Whole,
+            -1 => Self::Half,
+            1 => Self::Eighth,
+            2 => Self::Sixteenth,
+            3 => Self::ThirtySecond,
+            4 => Self::SixtyFourth,
+            _ => Self::Quarter,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Tuplet {

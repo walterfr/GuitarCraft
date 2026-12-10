@@ -1,6 +1,6 @@
 # GuitarCraft — Rust migration plan
 
-Status: **Phase 0 started** (2026-12-10): the workspace is in `rust/`, with the `model` crate. Goal: rewrite GuitarCraft in Rust on the shared Craft stack (`storytold/craft-libs`, egui, AccessKit) so it can apply to join the Craft apps as a member. RFC-0115 was closed because the Kotlin app cannot share code with the suite; a Rust rewrite removes that reason.
+Status: **Phase 0 started** (2026-12-10): the workspace is in `rust/`, with `model`, `testkit` and the GP3/GP4/GP5 readers of `gp-format`. Goal: rewrite GuitarCraft in Rust on the shared Craft stack (`storytold/craft-libs`, egui, AccessKit) so it can apply to join the Craft apps as a member. RFC-0115 was closed because the Kotlin app cannot share code with the suite; a Rust rewrite removes that reason.
 
 Facts below were checked on 2026-12-09 against `storytold/soundcraft`, `storytold/stencilcraft`, `storytold/craft-libs`, `storytold/craft-contrib`, `storytold/craft-fonts` and `storytold/craft-i18n`. Re-check them before each phase: the Craft repositories move fast.
 
@@ -165,4 +165,4 @@ Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose 
 2. Ask maintainers D2 (and D1 if Android is wanted) — one comment, after step 1.
 3. Open the Bravura PR in `storytold/craft-fonts`.
 4. ~~Add `dump-score` to the Kotlin CLI and commit canonical dumps for the 12 fixtures~~ **done**: `fixtures/dumps/` (format in its README), guarded by `ScoreDumpTest`.
-5. Bootstrap the workspace (Phase 0): **done in `rust/`** for the workspace, `xtask`, lints and `model`; CI and the AGENTS block are not. Then Phase 1: `testkit` and `gp-format`.
+5. Bootstrap the workspace (Phase 0): **done in `rust/`** for the workspace, `xtask`, lints and `model`; CI and the AGENTS block are not. Phase 1 so far: `testkit` (9 of 12 fixtures byte-identical) and the GP3/GP4/GP5 readers, equal to the Kotlin dumps. Next: GPIF read/write, `.gp` and `.gpx` (with the 3 GPX fixtures), then `formats`.
