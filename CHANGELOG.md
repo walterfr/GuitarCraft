@@ -6,9 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Changed
-- **Name:** the app is now called **GuitarCraft** (was GuitarCRAFT) everywhere it shows its name. The Android package, the Windows upgrade code and saved preferences are unchanged, so updates install over earlier versions.
-- **Licence:** dual-licensed as MIT OR Apache-2.0 (was MIT).
+## [2.3.0] - 2026-12-10
 
 ### Added
 - **MusicXML Multi-Staff Grand Staff (`:core`):** `MusicXmlWriter` exports `Track.grandStaff` tracks with `<staves>2</staves>`, treble (G/2) + bass (F/4) clefs, and per-voice `<staff>1`/`2</staff>` notes and rests; `MusicXmlReader` imports two-staff MusicXML (including shared `<voice>1</voice>` across staves separated by `<backup>`).
@@ -20,7 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - `MainActivityInstrumentedTest` in `:androidApp/src/androidTest` (`assembleDebugAndroidTest`).
 
 ### Changed
-- **Release packages:** Windows MSI and portable ZIP use ArtCraft Launcher's lowercase asset names; release publishes `SHA256SUMS.txt`. Android `versionCode` is advanced to `4` for the next release.
+- **Name:** the app is now called **GuitarCraft** (was GuitarCRAFT) everywhere it shows its name. The Android package, the Windows upgrade code and saved preferences are unchanged, so the Windows installer replaces earlier versions.
+- **Licence:** dual-licensed as MIT OR Apache-2.0 (was MIT).
+- **Release packages:** Windows MSI and portable ZIP use ArtCraft Launcher's lowercase asset names; release publishes `SHA256SUMS.txt`. Android `versionCode` is now `4`.
 
 ### Fixed
 - **Editing Palette Button Widths:** Wrapped `TooltipBox` inside `Box(modifier = modifier, propagateMinConstraints = true)` in `EditingPalettePanel.PaletteBtn` so `RowScope.weight(1f)` is no longer swallowed by Material3 `TooltipBox` (which previously caused the first hinted button in a row, e.g. `V1`, to claim 100% width and squish sibling buttons to `0px`).
