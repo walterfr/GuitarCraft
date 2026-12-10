@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - **`guitarcraft-cli dump-score <file>`:** prints the parsed score as canonical JSON, with reference dumps of the generated fixtures in `fixtures/dumps/` for the Rust port.
 
+### Fixed
+- **`.gp` files:** a melodic track on MIDI channel 9 (often the fifth track of a GP3, GP4 or GP5 file) became a drum track when saved as `.gp` and reopened.
+
 ## [2.3.0] - 2026-12-10
 
 ### Added

@@ -438,6 +438,14 @@ class Gp7WriterTest {
     }
 
     @Test
+    fun melodicTrackOnChannelNineStaysMelodic() {
+        val original = ScoreLoader().read(GeneratedFixtures.bytes(GeneratedFixtures.BAND_GP4))
+        assertTrue(original.tracks.any { it.channel == 9 && !it.isPercussion })
+        val reloaded = ScoreLoader().read(Gp7Writer().write(original))
+        assertEquals(original.tracks.map { it.isPercussion }, reloaded.tracks.map { it.isPercussion })
+    }
+
+    @Test
     fun roundTripsGeneratedFixturesAcrossGp4Gp5AndGpx() {
         val loader = ScoreLoader()
         val writer = Gp7Writer()

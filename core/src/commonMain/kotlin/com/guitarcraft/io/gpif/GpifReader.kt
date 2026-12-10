@@ -309,7 +309,8 @@ class GpifReader {
                 instRef.contains("perc", ignoreCase = true) ||
                 instSetType.equals("drumKit", ignoreCase = true) ||
                 instSetType.equals("percussion", ignoreCase = true) ||
-                channel == 9
+                // The channel counts only when nothing names the instrument: GP3-GP5 channels start at 1, and 9 is not the drums.
+                (channel == 9 && instRef.isEmpty() && instSetType.isEmpty())
 
             val staves = tEl.child("Staves")?.children("Staff").orEmpty()
             val staffCount = staves.size.coerceAtLeast(1)
