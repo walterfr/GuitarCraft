@@ -4,6 +4,7 @@ import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.json.SimpleJsonParser
 import com.guitarcraft.io.json.dumpScore
 import com.guitarcraft.export.ScorePageSize
+import com.guitarcraft.export.ScorePdfWriter
 import com.guitarcraft.export.ScoreSvgWriter
 import com.guitarcraft.io.musicxml.MusicXmlWriter
 import com.guitarcraft.layout.MultirestGrouper
@@ -17,7 +18,7 @@ import kotlin.test.assertEquals
 /**
  * `fixtures/dumps/` holds what the Rust port must reproduce: the hash of each generated fixture and the score read from it,
  * the scores read from the hand-written files in `fixtures/formats/`, the hashes of each fixture saved as MusicXML and read back,
- * the notation layout of every fixture and sample, and the hashes of their SVG pages.
+ * the notation layout of every fixture and sample, and the hashes of their SVG and PDF pages.
  * Regenerate with `GUITARCRAFT_WRITE_DUMPS=1` set when running `:core:jvmTest`.
  */
 class ScoreDumpTest {
@@ -34,6 +35,10 @@ class ScoreDumpTest {
             (
                 "SVG_SHA256SUMS.txt" to (GeneratedFixtures.all.map { it.name to it.bytes } + samples.map { it.name to it.readBytes() })
                     .sortedBy { it.first }.joinToString("") { (name, bytes) -> svgSums(name, ScoreLoader().read(bytes)) }
+            ) +
+            (
+                "PDF_SHA256SUMS.txt" to (GeneratedFixtures.all.map { it.name to it.bytes } + samples.map { it.name to it.readBytes() })
+                    .sortedBy { it.first }.joinToString("") { (name, bytes) -> pdfSums(name, ScoreLoader().read(bytes)) }
             ) +
             samples.associate { "${it.name}.layout.txt" to dumpLayout(ScoreLoader().read(it.readBytes())) } +
             ("SHA256SUMS.txt" to GeneratedFixtures.all.joinToString("") { "${sha256(it.bytes)}  ${it.name}\n" }) +
@@ -94,6 +99,12 @@ class ScoreDumpTest {
     private fun svgSums(name: String, score: Score): String = buildString {
         score.tracks.indices.forEach { append("${sha256(ScoreSvgWriter().write(score, it))}  $name.t$it.svg\n") }
         append("${sha256(ScoreSvgWriter().write(score, 0, includeStandardNotation = false, pageSize = ScorePageSize.LETTER))}  $name.tab.svg\n")
+    }
+
+    /** The same pages as [svgSums], as PDF. */
+    private fun pdfSums(name: String, score: Score): String = buildString {
+        score.tracks.indices.forEach { append("${sha256(ScorePdfWriter().write(score, it))}  $name.t$it.pdf\n") }
+        append("${sha256(ScorePdfWriter().write(score, 0, includeStandardNotation = false, pageSize = ScorePageSize.LETTER))}  $name.tab.pdf\n")
     }
 
     private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
