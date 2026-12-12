@@ -65,6 +65,17 @@ pub enum BarDirection {
     Fine,
 }
 
+impl BarDirection {
+    /// What the score shows.
+    pub fn symbol(self) -> &'static str {
+        ["\u{1D10B}", "\u{1D10C}", "To \u{1D10C}", "D.C.", "D.C. al Fine", "D.S.", "D.S. al Coda", "D.S. al Fine", "Fine"][self as usize]
+    }
+
+    pub fn label(self) -> &'static str {
+        ["Segno", "Coda", "To Coda", "Da Capo", "D.C. al Fine", "Dal Segno", "D.S. al Coda", "D.S. al Fine", "Fine"][self as usize]
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BeatAutomation {

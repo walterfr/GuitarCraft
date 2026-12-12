@@ -153,6 +153,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "guitarcraft-export"
+version = "0.0.0"
+dependencies = [
+ "guitarcraft-formats",
+ "guitarcraft-render",
+ "guitarcraft-testkit",
+ "sha2",
+]
+
+[[package]]
 name = "guitarcraft-formats"
 version = "0.0.0"
 dependencies = [
@@ -191,6 +201,14 @@ dependencies = [
  "guitarcraft-formats",
  "guitarcraft-model",
  "guitarcraft-testkit",
+]
+
+[[package]]
+name = "guitarcraft-render"
+version = "0.0.0"
+dependencies = [
+ "guitarcraft-model",
+ "guitarcraft-notation",
 ]
 
 [[package]]
