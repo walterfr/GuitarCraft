@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use guitarcraft_export::{write_pdf, write_svg};
+use guitarcraft_export::{write_ascii, write_pdf, write_svg};
 use guitarcraft_formats::load;
 use guitarcraft_render::{PageSize, render};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
@@ -16,13 +16,18 @@ fn sha256(bytes: &[u8]) -> String {
 
 /// Every track on A4 with notation, and the first one on Letter as tablature only; on a mismatch the file is left in
 /// `target/export-mismatch/` to compare with the Kotlin app's.
-fn check(ext: &str, write: fn(&guitarcraft_render::Document) -> Vec<u8>) {
+fn inputs() -> Vec<(String, Vec<u8>)> {
     let mut inputs: Vec<(String, Vec<u8>)> = fixtures().into_iter().chain(gpx_fixtures()).map(|f| (f.name.to_owned(), f.bytes)).collect();
     for entry in std::fs::read_dir(repo("fixtures/formats")).unwrap() {
         let path = entry.unwrap().path();
         inputs.push((path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&path).unwrap()));
     }
     inputs.sort();
+    inputs
+}
+
+fn check(ext: &str, write: fn(&guitarcraft_render::Document) -> Vec<u8>) {
+    let inputs = inputs();
     let mut actual = String::new();
     let mut files = Vec::new();
     for (name, bytes) in &inputs {
@@ -45,6 +50,37 @@ fn check(ext: &str, write: fn(&guitarcraft_render::Document) -> Vec<u8>) {
             std::fs::write(dir.join(file), data).unwrap();
         }
         panic!("{} of {} {ext} files differ from the Kotlin app: {wrong:?}", wrong.len(), files.len());
+    }
+    assert_eq!(actual.lines().count(), expected.lines().count());
+}
+
+fn sums(inputs: &[(String, Vec<u8>)]) -> String {
+    let mut out = String::new();
+    for (name, bytes) in inputs {
+        let score = load(bytes).unwrap();
+        for t in 0..score.tracks.len() {
+            out.push_str(&format!("{}  {name}.t{t}.txt\n", sha256(write_ascii(&score, t, 4).as_bytes())));
+        }
+        out.push_str(&format!("{}  {name}.bar.txt\n", sha256(write_ascii(&score, 0, 1).as_bytes())));
+    }
+    out
+}
+
+/// Every track 4 bars a line, and the first one a bar a line.
+#[test]
+fn text_tablature_matches_the_kotlin_app_byte_for_byte() {
+    let inputs = inputs();
+    let expected = std::fs::read_to_string(repo("fixtures/dumps/TXT_SHA256SUMS.txt")).unwrap();
+    let actual = sums(&inputs);
+    let wrong: Vec<&str> = actual.lines().zip(expected.lines()).filter(|(a, e)| a != e).map(|(a, _)| &a[66..]).collect();
+    if let Some(first) = wrong.first() {
+        let stem = first.trim_end_matches(".txt");
+        let (name, track, bars) = match stem.strip_suffix(".bar") {
+            Some(name) => (name, 0, 1),
+            None => stem.rsplit_once(".t").map(|(name, t)| (name, t.parse().unwrap(), 4)).unwrap(),
+        };
+        let (_, bytes) = inputs.iter().find(|(n, _)| n == name).unwrap();
+        panic!("{} text files differ from the Kotlin app: {wrong:?}\nfirst one:\n{}", wrong.len(), write_ascii(&load(bytes).unwrap(), track, bars));
     }
     assert_eq!(actual.lines().count(), expected.lines().count());
 }
