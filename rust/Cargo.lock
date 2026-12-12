@@ -185,6 +185,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "guitarcraft-notation"
+version = "0.0.0"
+dependencies = [
+ "guitarcraft-formats",
+ "guitarcraft-model",
+ "guitarcraft-testkit",
+]
+
+[[package]]
 name = "guitarcraft-testkit"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,118 @@
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+
+use guitarcraft_formats::load;
+use guitarcraft_model::{Bar, BarDirection, Beat, MasterBar, Note, Score, TimeSignature, Track, Voice};
+use guitarcraft_notation::{PercussionNoteHead, layout, legend_summary, multirest_groups, percussion_piece};
+use guitarcraft_testkit::{fixtures, gpx_fixtures};
+
+fn repo(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(path)
+}
+
+/// The same text as `dumpLayout` in the Kotlin `ScoreDumpTest`.
+fn dump(score: &Score) -> String {
+    let f = |v: f32| format!("{:08x}", v.to_bits());
+    let mut out = String::new();
+    for width in [920.0f32, 400.0] {
+        for track in &score.tracks {
+            let l = layout(score, track, width);
+            let _ = writeln!(
+                out,
+                "track {} width {} strings {} percussion {} bass {} grand {} total {}",
+                track.index,
+                f(width),
+                l.string_count,
+                l.is_percussion,
+                l.use_bass_clef,
+                l.grand_staff,
+                f(l.total_width)
+            );
+            for g in multirest_groups(score, track).values() {
+                let _ = writeln!(out, "multirest {} {}", g.start_bar_index, g.count);
+            }
+            for sys in &l.systems {
+                let _ = writeln!(out, "system {} width {}", sys.system_index, f(sys.width));
+                for bar in &sys.bars {
+                    let _ = write!(out, "bar {} master {} x {} width {} beams", bar.bar_index, bar.master_bar.index, f(bar.x), f(bar.width));
+                    for g in &bar.beam_groups {
+                        let _ = write!(out, " {}-{}/{}", g.start_beat_index, g.end_beat_index, g.max_beams);
+                    }
+                    out.push_str(" tuplets");
+                    for t in &bar.tuplet_spans {
+                        let _ = write!(out, " {}-{}/{}", t.start_beat_index, t.end_beat_index, t.enters);
+                    }
+                    out.push('\n');
+                    for b in &bar.beats {
+                        let _ = write!(out, "beat {} x {} width {} ticks {} notes", b.beat_index, f(b.x_in_bar), f(b.width), b.ticks);
+                        for n in &b.notes {
+                            let _ = write!(
+                                out,
+                                " {}:{}:{}:{}",
+                                n.midi_pitch,
+                                n.stave_pitch.staff_step,
+                                n.stave_pitch.accidental,
+                                u8::from(n.on_bass_staff)
+                            );
+                        }
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn layouts_match_the_kotlin_app_to_the_bit() {
+    let mut inputs: Vec<(String, Vec<u8>)> = fixtures().into_iter().chain(gpx_fixtures()).map(|f| (f.name.to_owned(), f.bytes)).collect();
+    for entry in std::fs::read_dir(repo("fixtures/formats")).unwrap() {
+        let path = entry.unwrap().path();
+        inputs.push((path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&path).unwrap()));
+    }
+    assert_eq!(inputs.len(), 19);
+    for (name, bytes) in inputs {
+        let expected = std::fs::read_to_string(repo(&format!("fixtures/dumps/{name}.layout.txt"))).unwrap();
+        let actual = dump(&load(&bytes).unwrap());
+        if actual != expected {
+            let line = actual.lines().zip(expected.lines()).position(|(a, e)| a != e).unwrap_or(0);
+            panic!(
+                "{name} lays out differently from the Kotlin app at line {}:\n  rust:   {:?}\n  kotlin: {:?}",
+                line + 1,
+                actual.lines().nth(line),
+                expected.lines().nth(line)
+            );
+        }
+    }
+}
+
+fn bar_of(beats: Vec<Beat>, master_bar_index: i32) -> Bar {
+    Bar { master_bar_index, voices: vec![Voice { beats }] }
+}
+
+#[test]
+fn empty_bars_collapse_into_multirests_until_something_is_marked() {
+    let rest = || Beat { is_rest: true, ..Beat::default() };
+    let note = || Beat { notes: vec![Note { string: 1, fret: 3, ..Note::default() }], ..Beat::default() };
+    let mut master_bars: Vec<MasterBar> = (0..9).map(|i| MasterBar { index: i, ..MasterBar::default() }).collect();
+    master_bars[4].directions.insert(BarDirection::Segno);
+    for mb in &mut master_bars[7..] {
+        mb.time_signature = TimeSignature { numerator: 3, denominator: 4 };
+    }
+    let beats = [vec![rest()], vec![rest()], vec![rest()], vec![note()], vec![rest()], vec![], vec![rest()], vec![rest()], vec![rest()]];
+    let bars = beats.into_iter().enumerate().map(|(i, b)| bar_of(b, i32::try_from(i).unwrap())).collect();
+    let score = Score { master_bars, tracks: vec![Track { strings: vec![64], bars, ..Track::default() }], ..Score::default() };
+    let groups: Vec<_> = multirest_groups(&score, &score.tracks[0]).into_values().map(|g| (g.start_bar_index, g.count)).collect();
+    // 0-2 rest; 3 plays; 4 has a segno; 5-6 rest; 7-8 rest in 3/4.
+    assert_eq!(groups, [(0, 3), (5, 2), (7, 2)]);
+}
+
+#[test]
+fn drum_map_knows_the_kit_and_falls_back_for_the_rest() {
+    assert_eq!(percussion_piece(46).note_head, PercussionNoteHead::CircleCross);
+    let unknown = percussion_piece(80);
+    assert_eq!((unknown.name.as_ref(), unknown.staff_step), ("Percussion 80", 80 % 7 - 3));
+    assert_eq!(percussion_piece(58).note_head, PercussionNoteHead::Cross);
+    assert_eq!(legend_summary().iter().map(|p| p.midi).collect::<Vec<_>>(), [36, 38, 47, 42, 46, 49, 53]);
+}

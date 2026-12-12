@@ -119,6 +119,15 @@ impl Default for MasterBar {
 }
 
 impl MasterBar {
+    /// Bounds of `width_scale`.
+    pub const MIN_WIDTH_SCALE: f32 = 0.5;
+    pub const MAX_WIDTH_SCALE: f32 = 3.0;
+
+    /// Whether this bar shows its time signature, coming after `prev`.
+    pub fn shows_time_signature_after(&self, prev: Option<&MasterBar>) -> bool {
+        !self.is_free_time && prev.is_none_or(|p| p.is_free_time || p.time_signature != self.time_signature)
+    }
+
     /// The barline drawn at the end: `barline`, or a double bar when it is normal and `is_double_bar` is set.
     pub fn end_barline(&self) -> BarlineStyle {
         if self.barline == BarlineStyle::Normal && self.is_double_bar { BarlineStyle::Double } else { self.barline }
@@ -319,6 +328,15 @@ impl Default for Beat {
 impl Beat {
     pub fn dot_count(&self) -> u8 {
         if self.is_double_dotted { 2 } else { self.is_dotted.into() }
+    }
+
+    /// `base` lengthened by the dots: x 3/2 for one, x 7/4 for two.
+    pub fn augment(&self, base: i64) -> i64 {
+        match self.dot_count() {
+            2 => base.wrapping_mul(7) / 4,
+            1 => base.wrapping_mul(3) / 2,
+            _ => base,
+        }
     }
 }
 

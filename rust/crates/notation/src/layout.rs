@@ -1,0 +1,466 @@
+//! Proportional beat spacing, systems filled to a width and justified, beams, tuplet brackets and staff positions.
+//!
+//! Every float is computed in the same order as the Kotlin app does it, so both lay a score out to the same bits.
+
+use std::borrow::Cow;
+
+use guitarcraft_model::{Beat, Duration, ForcedAccidental, MasterBar, Note, Score, TimeSignature, Track, Tuplet};
+
+pub const PPQ: i32 = 960;
+pub const WHOLE_TICKS: i32 = PPQ * 4;
+/// System width the app lays out to when none is given.
+pub const DEFAULT_SYSTEM_WIDTH: f32 = 920.0;
+
+const BASS_CLEF_MAX_AVG_MIDI: f64 = 52.0;
+const MIN_BEAT_WIDTH: f32 = 18.0;
+const MAX_BEAT_WIDTH: f32 = 140.0;
+const BASE_BEAT_PAD: f32 = 12.0;
+const QUARTER_BEAT_SLOPE: f32 = 34.0;
+const BASE_BAR_LEFT_PAD: f32 = 14.0;
+const BASE_BAR_RIGHT_PAD: f32 = 12.0;
+const SYSTEM_HEADER_BASE_PAD: f32 = 34.0;
+const EMPTY_BAR_WIDTH: f32 = 76.0;
+const LAST_SYSTEM_JUSTIFY_THRESHOLD: f32 = 0.65;
+
+/// Diatonic staff position and accidental. `staff_step` counts from the middle line: B4 = 0 on a treble staff, D3 = 0 on
+/// a bass staff. `accidental`: 0 none, 1 sharp, -1 flat, 2 natural sign.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StavePitch {
+    pub staff_step: i32,
+    pub accidental: i32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NoteLayout<'a> {
+    pub note: &'a Note,
+    pub midi_pitch: i32,
+    pub stave_pitch: StavePitch,
+    pub is_percussion: bool,
+    /// Grand staff only: the note is on the lower (bass) staff, and `stave_pitch` counts from that staff.
+    pub on_bass_staff: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BeatLayout<'a> {
+    pub beat_index: usize,
+    pub beat: &'a Beat,
+    pub x_in_bar: f32,
+    pub width: f32,
+    pub ticks: i32,
+    pub notes: Vec<NoteLayout<'a>>,
+}
+
+/// Beats `start..=end` share a beam; `max_beams` is the most beams any of them has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BeamGroup {
+    pub start_beat_index: usize,
+    pub end_beat_index: usize,
+    pub max_beams: i32,
+}
+
+/// Beats `start..=end` sit under one tuplet bracket numbered `enters`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TupletSpan {
+    pub start_beat_index: usize,
+    pub end_beat_index: usize,
+    pub enters: i32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BarLayout<'a> {
+    pub bar_index: usize,
+    pub master_bar: Cow<'a, MasterBar>,
+    pub x: f32,
+    pub width: f32,
+    pub beats: Vec<BeatLayout<'a>>,
+    pub beam_groups: Vec<BeamGroup>,
+    pub tuplet_spans: Vec<TupletSpan>,
+}
+
+impl BarLayout<'_> {
+    /// This bar on one staff of a grand staff: the other staff's notes go (beats stay, so positions and beams do not
+    /// move); rests stay, so both staves show the silence.
+    #[must_use]
+    pub fn on_staff(&self, bass: bool) -> Self {
+        let mut bar = self.clone();
+        for b in bar.beats.iter_mut().filter(|b| !b.beat.is_rest) {
+            b.notes.retain(|n| n.on_bass_staff == bass);
+        }
+        bar
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SystemLayout<'a> {
+    pub system_index: usize,
+    pub bars: Vec<BarLayout<'a>>,
+    pub width: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScoreLayout<'a> {
+    pub track_index: i32,
+    pub string_count: usize,
+    pub is_percussion: bool,
+    pub use_bass_clef: bool,
+    /// Two notation staves, treble over bass; `use_bass_clef` is then false.
+    pub grand_staff: bool,
+    pub systems: Vec<SystemLayout<'a>>,
+    pub total_width: f32,
+}
+
+/// Grand staff split: middle C (MIDI 60) and up on the treble staff, the rest on the bass staff.
+pub fn is_bass_staff_pitch(midi_pitch: i32) -> bool {
+    midi_pitch < 60
+}
+
+/// Lays `track` out in systems at most `max_system_width` wide (the default width when it is not a positive number).
+pub fn layout<'a>(score: &'a Score, track: &'a Track, max_system_width: f32) -> ScoreLayout<'a> {
+    let max_width = if max_system_width.is_finite() && max_system_width > 0.0 { max_system_width } else { DEFAULT_SYSTEM_WIDTH };
+    let grand_staff = track.grand_staff && !track.is_percussion;
+    let sum = track.strings.iter().fold(0i32, |a, &s| a.wrapping_add(s));
+    #[allow(clippy::cast_precision_loss)]
+    let use_bass_clef =
+        !grand_staff && !track.is_percussion && !track.strings.is_empty() && f64::from(sum) / track.strings.len() as f64 <= BASS_CLEF_MAX_AVG_MIDI;
+    let master_bar = |bar_index: usize, master_index: i32| {
+        usize::try_from(master_index).ok().and_then(|i| score.master_bars.get(i)).or_else(|| score.master_bars.get(bar_index))
+    };
+    let raw: Vec<RawBar<'a>> = track
+        .bars
+        .iter()
+        .enumerate()
+        .map(|(bar_index, bar)| {
+            let mb = master_bar(bar_index, bar.master_bar_index)
+                .map_or_else(|| Cow::Owned(MasterBar { index: i32::try_from(bar_index).unwrap_or(i32::MAX), ..MasterBar::default() }), Cow::Borrowed);
+            let prev = bar_index.checked_sub(1).and_then(|p| master_bar(p, track.bars[p].master_bar_index));
+            let ctx = BarContext { track, use_bass_clef, grand_staff };
+            raw_bar(bar_index, bar.voices.first().map_or(&[][..], |v| &v.beats), mb, prev, &ctx)
+        })
+        .collect();
+    let systems = pack(raw, max_width);
+    ScoreLayout {
+        track_index: track.index,
+        string_count: track.strings.len().max(1),
+        is_percussion: track.is_percussion,
+        use_bass_clef,
+        grand_staff,
+        total_width: systems.iter().map(|s| s.width).fold(None, |m: Option<f32>, w| Some(m.map_or(w, |m| m.max(w)))).unwrap_or(0.0),
+        systems,
+    }
+}
+
+struct BarContext<'a> {
+    track: &'a Track,
+    use_bass_clef: bool,
+    grand_staff: bool,
+}
+
+struct RawBar<'a> {
+    bar_index: usize,
+    master_bar: Cow<'a, MasterBar>,
+    base_left_pad: f32,
+    system_start_extra_pad: f32,
+    right_pad: f32,
+    natural_width: f32,
+    beats: Vec<BeatLayout<'a>>,
+    beam_groups: Vec<BeamGroup>,
+    tuplet_spans: Vec<TupletSpan>,
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn raw_bar<'a>(bar_index: usize, beats: &'a [Beat], mb: Cow<'a, MasterBar>, prev: Option<&MasterBar>, ctx: &BarContext<'a>) -> RawBar<'a> {
+    let time_change = mb.shows_time_signature_after(prev);
+    let key_change = prev.is_none_or(|p| p.key_signature != mb.key_signature);
+    let key_accidentals = mb.key_signature.wrapping_abs().min(7);
+    let later = bar_index > 0;
+
+    let base_left_pad = BASE_BAR_LEFT_PAD
+        + if mb.is_repeat_start { 10.0 } else { 0.0 }
+        + if later && time_change { 26.0 } else { 0.0 }
+        + if later && key_change && key_accidentals > 0 { key_accidentals as f32 * 8.0 } else { 0.0 };
+    let system_start_extra_pad = SYSTEM_HEADER_BASE_PAD + key_accidentals as f32 * 8.0 + if later { 0.0 } else { 26.0 };
+    let right_pad = BASE_BAR_RIGHT_PAD + if mb.repeat_count > 0 { 10.0 } else { 0.0 };
+    // A manual width scales the content only; the paddings stay.
+    let width_scale = mb.width_scale.clamp(MasterBar::MIN_WIDTH_SCALE, MasterBar::MAX_WIDTH_SCALE);
+
+    let mut raw = RawBar {
+        bar_index,
+        master_bar: mb,
+        base_left_pad,
+        system_start_extra_pad,
+        right_pad,
+        natural_width: 0.0,
+        beats: Vec::new(),
+        beam_groups: Vec::new(),
+        tuplet_spans: Vec::new(),
+    };
+    if beats.is_empty() {
+        let pads = base_left_pad + right_pad;
+        raw.natural_width = pads + (EMPTY_BAR_WIDTH.max(pads + 48.0) - base_left_pad - right_pad) * width_scale;
+        return raw;
+    }
+
+    let prefer_flats = raw.master_bar.key_signature < 0;
+    let track = ctx.track;
+    let mut cursor = base_left_pad;
+    for (i, beat) in beats.iter().enumerate() {
+        let ticks = beat_ticks(beat);
+        let width = beat_width(ticks) * width_scale;
+        let notes = beat
+            .notes
+            .iter()
+            .map(|note| {
+                let midi = midi_pitch(track, note);
+                let on_bass = ctx.grand_staff && is_bass_staff_pitch(midi);
+                let stave_pitch = if track.is_percussion {
+                    percussion_stave_pitch(midi)
+                } else {
+                    midi_to_stave_pitch(midi, ctx.use_bass_clef || on_bass, prefer_flats, note.forced_accidental)
+                };
+                NoteLayout { note, midi_pitch: midi, stave_pitch, is_percussion: track.is_percussion, on_bass_staff: on_bass }
+            })
+            .collect();
+        raw.beats.push(BeatLayout { beat_index: i, beat, x_in_bar: cursor, width, ticks, notes });
+        cursor += width;
+    }
+    raw.beam_groups = beam_groups(&raw.beats, raw.master_bar.time_signature);
+    raw.tuplet_spans = tuplet_spans(beats);
+    raw.natural_width = cursor + right_pad;
+    raw
+}
+
+fn pack(raw: Vec<RawBar<'_>>, max_width: f32) -> Vec<SystemLayout<'_>> {
+    let mut groups: Vec<Vec<RawBar<'_>>> = Vec::new();
+    let mut current: Vec<RawBar<'_>> = Vec::new();
+    let mut current_width = 0.0f32;
+    for bar in raw {
+        let effective = if current.is_empty() { bar.natural_width + bar.system_start_extra_pad } else { bar.natural_width };
+        if !current.is_empty() && current_width + effective > max_width {
+            current_width = bar.natural_width + bar.system_start_extra_pad;
+            groups.push(std::mem::replace(&mut current, vec![bar]));
+        } else {
+            current_width += effective;
+            current.push(bar);
+        }
+    }
+    if !current.is_empty() {
+        groups.push(current);
+    }
+
+    let last = groups.len().saturating_sub(1);
+    groups.into_iter().enumerate().map(|(system_index, group)| justify(system_index, group, system_index == last, max_width)).collect()
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn justify(system_index: usize, group: Vec<RawBar<'_>>, is_last: bool, max_width: f32) -> SystemLayout<'_> {
+    let natural_total =
+        group.iter().enumerate().fold(0.0f32, |acc, (i, raw)| acc + raw.natural_width + if i == 0 { raw.system_start_extra_pad } else { 0.0 });
+    let justify = natural_total < max_width && (!is_last || natural_total >= max_width * LAST_SYSTEM_JUSTIFY_THRESHOLD);
+    let total_extra = if justify { max_width - natural_total } else { 0.0 };
+    let content = |raw: &RawBar<'_>| 1.0f32.max(raw.natural_width - raw.base_left_pad - raw.right_pad);
+    let total_content = (group.iter().map(|raw| f64::from(content(raw))).sum::<f64>() as f32).max(1.0);
+
+    let mut bar_x = 0.0f32;
+    let mut bars = Vec::with_capacity(group.len());
+    for (i, raw) in group.into_iter().enumerate() {
+        let header_extra = if i == 0 { raw.system_start_extra_pad } else { 0.0 };
+        let left_pad = raw.base_left_pad + header_extra;
+        let content_natural = content(&raw);
+        let bar_extra = total_extra * (content_natural / total_content);
+        let width = raw.natural_width + header_extra + bar_extra;
+        let target = (width - left_pad - raw.right_pad).max(content_natural);
+        let scale = target / content_natural;
+        let beats = raw
+            .beats
+            .into_iter()
+            .map(|b| BeatLayout { x_in_bar: left_pad + (b.x_in_bar - raw.base_left_pad) * scale, width: b.width * scale, ..b })
+            .collect();
+        bars.push(BarLayout {
+            bar_index: raw.bar_index,
+            master_bar: raw.master_bar,
+            x: bar_x,
+            width,
+            beats,
+            beam_groups: raw.beam_groups,
+            tuplet_spans: raw.tuplet_spans,
+        });
+        bar_x += width;
+    }
+    SystemLayout { system_index, bars, width: bar_x }
+}
+
+/// Length of a beat at 960 ticks a quarter: dots and tuplet included, at least 1.
+#[allow(clippy::cast_possible_truncation)]
+pub fn beat_ticks(beat: &Beat) -> i32 {
+    let base = WHOLE_TICKS / beat.duration.denominator().max(1);
+    let dotted = beat.augment(i64::from(base)) as i32;
+    match beat.tuplet {
+        Some(Tuplet { enters, times }) if enters > 0 && times > 0 => (dotted.wrapping_mul(times) / enters).max(1),
+        _ => dotted.max(1),
+    }
+}
+
+/// Width given to a beat of `ticks`, before justification.
+#[allow(clippy::cast_precision_loss)]
+pub fn beat_width(ticks: i32) -> f32 {
+    (BASE_BEAT_PAD + (ticks as f32 / PPQ as f32) * QUARTER_BEAT_SLOPE).clamp(MIN_BEAT_WIDTH, MAX_BEAT_WIDTH)
+}
+
+/// Sounding pitch of a note: string tuning + capo + fret, or the fret itself (drums, or a string the track lacks).
+pub fn midi_pitch(track: &Track, note: &Note) -> i32 {
+    match usize::try_from(note.string).ok().filter(|_| !track.is_percussion).and_then(|s| s.checked_sub(1)).and_then(|s| track.strings.get(s)) {
+        Some(open) => open.wrapping_add(track.capo).wrapping_add(note.fret),
+        None => note.fret,
+    }
+}
+
+pub fn midi_to_stave_pitch(midi_pitch: i32, bass_clef: bool, prefer_flats: bool, forced: ForcedAccidental) -> StavePitch {
+    let m = midi_pitch.clamp(0, 127);
+    let (octave, pc) = (m / 12, m % 12);
+    let reference = if bass_clef { 29 } else { 41 };
+    // A white key spelt B#/E# (forced sharp) or Cb/Fb (forced flat).
+    let enharmonic = match (forced, pc) {
+        (ForcedAccidental::Sharp, 0) => Some((octave * 7 - 1, 1)),
+        (ForcedAccidental::Sharp, 5) => Some((octave * 7 + 2, 1)),
+        (ForcedAccidental::Flat, 4) => Some((octave * 7 + 3, -1)),
+        (ForcedAccidental::Flat, 11) => Some((octave * 7 + 7, -1)),
+        _ => None,
+    };
+    if let Some((step, accidental)) = enharmonic {
+        return StavePitch { staff_step: step - reference, accidental };
+    }
+    let flats = match forced {
+        ForcedAccidental::Flat => true,
+        ForcedAccidental::Sharp => false,
+        _ => prefer_flats,
+    };
+    const SHARPS: [(i32, i32); 12] = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (3, 0), (3, 1), (4, 0), (4, 1), (5, 0), (5, 1), (6, 0)];
+    const FLATS: [(i32, i32); 12] = [(0, 0), (1, -1), (1, 0), (2, -1), (2, 0), (3, 0), (4, -1), (4, 0), (5, -1), (5, 0), (6, -1), (6, 0)];
+    #[allow(clippy::cast_sign_loss)]
+    let (step, accidental) = if flats { FLATS } else { SHARPS }[pc as usize];
+    let is_black = matches!(pc, 1 | 3 | 6 | 8 | 10);
+    let accidental = if forced == ForcedAccidental::Natural && !is_black { 2 } else { accidental };
+    // B4 (MIDI 71) = 5 * 7 + 6 = 41; D3 (MIDI 50) = 4 * 7 + 1 = 29.
+    StavePitch { staff_step: octave * 7 + step - reference, accidental }
+}
+
+/// Staff position of a drum note in the layout (the legend uses `percussion_piece`).
+pub fn percussion_stave_pitch(midi_pitch: i32) -> StavePitch {
+    let staff_step = match midi_pitch {
+        35 | 36 => -3,
+        41 | 43 => -2,
+        38 | 40 => 1,
+        45 => 0,
+        47 => 2,
+        48 | 50 => 3,
+        42 | 44 | 46 => 5,
+        49 | 55 | 57 => 6,
+        51 | 53 | 59 => 4,
+        _ => midi_pitch % 7 - 3,
+    };
+    StavePitch { staff_step, accidental: 0 }
+}
+
+pub fn beam_count(duration: Duration) -> i32 {
+    match duration {
+        Duration::Eighth => 1,
+        Duration::Sixteenth => 2,
+        Duration::ThirtySecond => 3,
+        Duration::SixtyFourth => 4,
+        _ => 0,
+    }
+}
+
+fn beam_unit_ticks(ts: TimeSignature) -> i32 {
+    let num = ts.numerator.max(1);
+    let den = ts.denominator.max(1);
+    match () {
+        // Compound meters (3/8, 6/8, 9/8, 12/8): three eighths a beam.
+        () if den == 8 && num % 3 == 0 => 1440,
+        () if den == 16 && num % 3 == 0 => 720,
+        () if den <= 4 => (WHOLE_TICKS / den).max(PPQ),
+        () => PPQ,
+    }
+}
+
+/// Runs of beamable beats (eighths and shorter) within one beat unit of the time signature.
+pub fn beam_groups(beats: &[BeatLayout<'_>], time_signature: TimeSignature) -> Vec<BeamGroup> {
+    let mut groups = Vec::new();
+    if beats.len() < 2 {
+        return groups;
+    }
+    let unit_ticks = beam_unit_ticks(time_signature);
+    // (start, unit, most beams)
+    let mut open: Option<(usize, i32, i32)> = None;
+    let mut flush = |open: &mut Option<(usize, i32, i32)>, end: Option<usize>| {
+        if let (Some((start, _, max_beams)), Some(end)) = (open.take(), end)
+            && end > start
+        {
+            groups.push(BeamGroup { start_beat_index: start, end_beat_index: end, max_beams });
+        }
+    };
+    let mut tick = 0i32;
+    for (i, bl) in beats.iter().enumerate() {
+        let beat = bl.beat;
+        let beams = if beat.is_rest || beat.is_empty { 0 } else { beam_count(beat.duration) };
+        let unit = tick / unit_ticks;
+        match &mut open {
+            Some((_, group_unit, max_beams)) if beams > 0 && *group_unit == unit => *max_beams = (*max_beams).max(beams),
+            _ => {
+                flush(&mut open, i.checked_sub(1));
+                if beams > 0 {
+                    open = Some((i, unit, beams));
+                }
+            }
+        }
+        tick = tick.wrapping_add(bl.ticks);
+    }
+    flush(&mut open, beats.len().checked_sub(1));
+    groups
+}
+
+/// Runs of beats with the same tuplet; a run of one note value closes once it holds `enters` beats.
+pub fn tuplet_spans(beats: &[Beat]) -> Vec<TupletSpan> {
+    let mut spans = Vec::new();
+    if beats.len() < 2 {
+        return spans;
+    }
+    struct Run {
+        tuplet: Tuplet,
+        start: usize,
+        count: i32,
+        first: Duration,
+        uniform: bool,
+    }
+    let mut run: Option<Run> = None;
+    let mut flush = |run: &mut Option<Run>, end: Option<usize>| {
+        if let (Some(r), Some(end)) = (run.take(), end)
+            && end > r.start
+        {
+            spans.push(TupletSpan { start_beat_index: r.start, end_beat_index: end, enters: r.tuplet.enters });
+        }
+    };
+    for (i, beat) in beats.iter().enumerate() {
+        let Some(t) = beat.tuplet.filter(|t| t.enters > 1) else {
+            flush(&mut run, i.checked_sub(1));
+            continue;
+        };
+        match &mut run {
+            Some(r) if r.tuplet == t => {
+                if beat.duration.denominator() != r.first.denominator() {
+                    r.uniform = false;
+                }
+                r.count += 1;
+                if r.uniform && r.count == t.enters {
+                    flush(&mut run, Some(i));
+                }
+            }
+            _ => {
+                flush(&mut run, i.checked_sub(1));
+                run = Some(Run { tuplet: t, start: i, count: 1, first: beat.duration, uniform: true });
+            }
+        }
+    }
+    flush(&mut run, beats.len().checked_sub(1));
+    spans
+}

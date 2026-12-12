@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 guitarcraft-formats = { path = "crates/formats" }
 guitarcraft-gp-format = { path = "crates/gp-format" }
+guitarcraft-notation = { path = "crates/notation" }
 guitarcraft-model = { path = "crates/model" }
 guitarcraft-testkit = { path = "crates/testkit" }
 
