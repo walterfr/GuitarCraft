@@ -141,7 +141,7 @@ fn escape(text: &str) -> String {
 }
 
 /// A coordinate to 0.01, without trailing zeros ("12", "12.5", "12.05"); halves round to even, as Kotlin's `round`.
-fn coord(value: f32) -> String {
+pub(crate) fn coord(value: f32) -> String {
     if !value.is_finite() {
         return "0".into();
     }
