@@ -153,6 +153,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "guitarcraft-formats"
+version = "0.0.0"
+dependencies = [
+ "craft-xml",
+ "craft-zip",
+ "guitarcraft-gp-format",
+ "guitarcraft-model",
+ "guitarcraft-testkit",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "guitarcraft-gp-format"
 version = "0.0.0"
 dependencies = [

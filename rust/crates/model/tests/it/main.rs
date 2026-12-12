@@ -37,3 +37,12 @@ fn dump_is_canonical() {
     );
     assert_eq!(dump_score(&score).unwrap(), expected);
 }
+
+#[test]
+fn lyrics_split_like_the_kotlin_app() {
+    use guitarcraft_model::lyric_syllables;
+    assert_eq!(lyric_syllables("  Green-sleeves was\tall my joy "), ["Green-", "sleeves", "was", "all", "my", "joy"]);
+    assert_eq!(lyric_syllables("a--b -"), ["a-", "-", "b", "-"]);
+    // A no-break space keeps two words on one beat.
+    assert_eq!(lyric_syllables("my\u{a0}joy"), ["my\u{a0}joy"]);
+}

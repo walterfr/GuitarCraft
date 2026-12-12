@@ -1,0 +1,146 @@
+use std::path::{Path, PathBuf};
+
+use craft_zip::{Compression, Writer};
+use guitarcraft_formats::{Error, load, read_json_tab, read_musicxml, write_musicxml};
+use guitarcraft_gp_format::{read_gp, write_gp};
+use guitarcraft_model::{Bar, Beat, Duration, Note, Score, Track, Voice, dump_score};
+use guitarcraft_testkit::{fixtures, gpx_fixtures};
+use sha2::{Digest, Sha256};
+
+fn repo(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(path)
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn samples() -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<_> = std::fs::read_dir(repo("fixtures/formats"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&p).unwrap()))
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn hand_written_samples_read_like_the_kotlin_app() {
+    let samples = samples();
+    assert!(samples.iter().any(|(n, _)| n.ends_with(".json")) && samples.iter().any(|(n, _)| n.ends_with(".musicxml")));
+    for (name, bytes) in samples {
+        let score = load(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let dump = std::fs::read_to_string(repo(&format!("fixtures/dumps/{name}.json"))).unwrap();
+        // Not assert_eq!: a failure would print both dumps.
+        assert!(dump_score(&score).unwrap() == dump, "{name} reads differently from the Kotlin app");
+    }
+}
+
+#[test]
+fn fixtures_saved_as_musicxml_match_the_kotlin_app() {
+    let sums = std::fs::read_to_string(repo("fixtures/dumps/MUSICXML_SHA256SUMS.txt")).unwrap();
+    let expected = |name: String| sums.lines().find_map(|l| l.strip_suffix(&format!("  {name}"))).map(str::to_owned);
+    for f in fixtures().into_iter().chain(gpx_fixtures()) {
+        let xml = write_musicxml(&load(&f.bytes).unwrap());
+        assert_eq!(Some(sha256(xml.as_bytes())), expected(format!("{}.musicxml", f.name)), "{} saves differently", f.name);
+        let back = dump_score(&load(xml.as_bytes()).unwrap()).unwrap();
+        assert_eq!(Some(sha256(back.as_bytes())), expected(format!("{}.musicxml.json", f.name)), "{} reads back differently", f.name);
+    }
+}
+
+fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = Writer::new();
+    for (name, data) in entries {
+        zip.add(name, data, Compression::Deflated).unwrap();
+    }
+    zip.finish().unwrap()
+}
+
+#[test]
+fn mxl_archives_read_their_rootfile() {
+    let xml = std::fs::read(repo("fixtures/formats/musicxml_directions.musicxml")).unwrap();
+    let expected = read_musicxml(&xml).unwrap();
+    let container = br#"<container><rootfiles><rootfile full-path="/inner/song.musicxml"/></rootfiles></container>"#;
+    let named = zip(&[("META-INF/container.xml", container), ("inner/song.musicxml", &xml), ("score.xml", b"<score-partwise/>")]);
+    assert!(load(&named).unwrap() == expected);
+    assert!(load(&zip(&[("musicxml.xml", &xml)])).unwrap() == expected);
+    // An archive with a score.gpif is a .gp file, whatever else it holds.
+    let gp = write_gp(&load(&fixtures()[0].bytes).unwrap()).unwrap();
+    assert!(load(&gp).unwrap() == read_gp(&gp).unwrap());
+    assert!(matches!(load(&zip(&[("META-INF/container.xml", container)])), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn the_loader_refuses_what_it_does_not_know() {
+    let refused = |bytes: &[u8]| matches!(load(bytes), Err(Error::Unsupported(_)));
+    assert!(refused(b"<a"));
+    assert!(refused(b"\x00\x01\x02\x03 binary"));
+    assert!(refused(b"\x18FICHIER GUITAR PRO v6.00 and more"));
+    assert!(refused(b"<?xml version=\"1.0\"?><!-- c --><html/>"));
+    assert!(refused(b"[1, 2, 3]"));
+    assert!(refused(b"{\"title\": \"no tracks\"}"));
+    assert!(matches!(load(b"{\"tracks\": [}"), Err(Error::Json(_))));
+    // Leading declarations, comments and a byte order mark are skipped.
+    let xml = std::fs::read(repo("fixtures/formats/musicxml_two_staff.musicxml")).unwrap();
+    let decorated = [b"\xEF\xBB\xBF \n<!-- note -->\n<!DOCTYPE score-partwise>\n".as_slice(), &xml].concat();
+    assert!(load(&decorated).unwrap() == read_musicxml(&xml).unwrap());
+}
+
+#[test]
+fn damaged_and_hostile_files_fail_cleanly() {
+    for (_, bytes) in samples() {
+        for cut in (0..bytes.len()).step_by(7) {
+            let _ = load(&bytes[..cut]);
+        }
+        let mut flipped = bytes.clone();
+        for i in (0..flipped.len()).step_by(11) {
+            flipped[i] ^= 0x55;
+        }
+        let _ = load(&flipped);
+    }
+    // Deep nesting is refused, not a stack overflow.
+    let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+    assert!(matches!(read_json_tab(deep.as_bytes()), Err(Error::Json(_))));
+    // Huge gaps and durations stay bounded.
+    let gaps = r#"<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1"><measure>
+        <attributes><divisions>2147483647</divisions></attributes>
+        <forward><duration>2147483647</duration></forward><note><pitch><step>E</step><octave>4</octave></pitch><duration>2147483647</duration></note>
+        <backup><duration>-2147483648</duration></backup><note><rest/><duration>2147483647</duration><time-modification><actual-notes>2147483647</actual-notes><normal-notes>1</normal-notes></time-modification></note>
+        </measure></part></score-partwise>"#;
+    let score = read_musicxml(gaps.as_bytes()).unwrap();
+    // Each note: at most 16 rests before it.
+    assert!(score.tracks[0].bars[0].voices[0].beats.len() <= 34);
+}
+
+fn note_at(track: &Track, pitch: i32) -> Note {
+    // Find the string that plays `pitch` without going past the 24th fret.
+    let (string, open) = track.strings.iter().enumerate().find(|(_, open)| (0..=24).contains(&(pitch - **open))).unwrap();
+    Note { string: i32::try_from(string).unwrap() + 1, fret: pitch - open, ..Note::default() }
+}
+
+#[test]
+fn grand_staff_notes_go_to_their_staff_and_come_back() {
+    let mut track = Track { name: "Piano".into(), strings: vec![76, 64, 52, 40, 28], grand_staff: true, ..Track::default() };
+    let pitches = [72, 48, 64, 36];
+    let beats = pitches.iter().map(|&p| Beat { notes: vec![note_at(&track, p)], ..Beat::default() }).collect();
+    track.bars = vec![Bar { master_bar_index: 0, voices: vec![Voice { beats }] }];
+    let score = Score { master_bars: vec![Default::default()], tracks: vec![track], ..Score::default() };
+
+    let xml = write_musicxml(&score);
+    assert!(xml.contains("<staves>2</staves>") && xml.contains("<staff>2</staff>"));
+    let back = read_musicxml(xml.as_bytes()).unwrap();
+    let back_track = &back.tracks[0];
+    assert!(back_track.grand_staff);
+    // Treble notes in the first voice, bass notes in the second; every string and fret kept. The tuning is not
+    // kept (notation staves have none), so pitches come from the written tuning.
+    let strings = &score.tracks[0].strings;
+    let sounding = |voice: &Voice| -> Vec<i32> {
+        voice.beats.iter().flat_map(|b| &b.notes).map(|n| strings[usize::try_from(n.string - 1).unwrap()] + n.fret).collect()
+    };
+    let voices = &back_track.bars[0].voices;
+    assert_eq!(voices.len(), 2);
+    assert_eq!(sounding(&voices[0]), [72, 64]);
+    assert_eq!(sounding(&voices[1]), [48, 36]);
+    assert!(voices.iter().flat_map(|v| &v.beats).all(|b| b.duration == Duration::Quarter));
+}

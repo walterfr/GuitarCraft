@@ -118,6 +118,13 @@ impl Default for MasterBar {
     }
 }
 
+impl MasterBar {
+    /// The barline drawn at the end: `barline`, or a double bar when it is normal and `is_double_bar` is set.
+    pub fn end_barline(&self) -> BarlineStyle {
+        if self.barline == BarlineStyle::Normal && self.is_double_bar { BarlineStyle::Double } else { self.barline }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum BarlineStyle {
@@ -227,6 +234,38 @@ pub struct LyricLine {
     pub text: String,
 }
 
+/// Splits lyrics text into syllables: on ASCII white space (a no-break space joins), and after each '-' (the hyphen is
+/// kept: the word goes on).
+pub fn lyric_syllables(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    for mut word in text.split([' ', '\t', '\n', '\x0B', '\x0C', '\r']).filter(|w| !w.is_empty()) {
+        while !word.is_empty() {
+            let end = word.find('-').map_or(word.len(), |i| i + 1);
+            out.push(&word[..end]);
+            word = &word[end..];
+        }
+    }
+    out
+}
+
+/// (bar, beat of voice 1) -> syllable: syllables go to successive played beats from `line.start_bar`.
+pub fn lyric_syllables_by_beat<'a>(track: &Track, line: &'a LyricLine) -> Vec<((usize, usize), &'a str)> {
+    let mut syllables = lyric_syllables(&line.text).into_iter();
+    let mut out = Vec::new();
+    let start = usize::try_from(line.start_bar).unwrap_or(0);
+    for (bar_index, bar) in track.bars.iter().enumerate().skip(start) {
+        let Some(voice) = bar.voices.first() else { continue };
+        for (beat_index, beat) in voice.beats.iter().enumerate() {
+            if beat.is_rest || beat.is_empty || beat.notes.is_empty() {
+                continue;
+            }
+            let Some(syllable) = syllables.next() else { return out };
+            out.push(((bar_index, beat_index), syllable));
+        }
+    }
+    out
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Bar {
@@ -277,6 +316,12 @@ impl Default for Beat {
     }
 }
 
+impl Beat {
+    pub fn dot_count(&self) -> u8 {
+        if self.is_double_dotted { 2 } else { self.is_dotted.into() }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Duration {
@@ -291,6 +336,13 @@ pub enum Duration {
 }
 
 impl Duration {
+    pub const ALL: [Self; 7] = [Self::Whole, Self::Half, Self::Quarter, Self::Eighth, Self::Sixteenth, Self::ThirtySecond, Self::SixtyFourth];
+
+    /// 1 for a whole note, 4 for a quarter, 64 for a 64th.
+    pub fn denominator(self) -> i32 {
+        1 << self as i32
+    }
+
     /// Tablature files count powers of two from a quarter note: -2 = whole, 0 = quarter, 4 = 64th. Unknown values read as a quarter.
     pub fn from_gp_value(value: i32) -> Self {
         match value {
@@ -410,6 +462,14 @@ pub enum LeftHandFinger {
     Pinky,
 }
 
+impl LeftHandFinger {
+    pub const ALL: [Self; 5] = [Self::Thumb, Self::Index, Self::Middle, Self::Ring, Self::Pinky];
+
+    pub fn symbol(self) -> &'static str {
+        ["T", "1", "2", "3", "4"][self as usize]
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RightHandFinger {
@@ -418,6 +478,14 @@ pub enum RightHandFinger {
     M,
     A,
     C,
+}
+
+impl RightHandFinger {
+    pub const ALL: [Self; 5] = [Self::P, Self::I, Self::M, Self::A, Self::C];
+
+    pub fn symbol(self) -> &'static str {
+        ["p", "i", "m", "a", "c"][self as usize]
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

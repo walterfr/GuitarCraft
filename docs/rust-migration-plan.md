@@ -79,10 +79,10 @@ guitarcraft/
 ├── crates/
 │   ├── model/        L1  Score, MasterBar, Track, Bar, Voice, Beat, Note, effects, lyrics, theory (scales, chords, tunings, GM)
 │   ├── gp-format/    L2  GP3/GP4/GP5 readers, GPX (BCFZ+BCFS), GPIF read/write, .gp ZIP     ← candidate for craft-libs
-│   ├── formats/      L2  MusicXML/.mxl read/write, JSON tab, ASCII TAB, loader (sniffing)
+│   ├── formats/      L2  MusicXML/.mxl read/write, JSON tab, loader (sniffing)
 │   ├── notation/     L3  layout engine, multirests, percussion map, grand staff split
 │   ├── render/       L3  one display list (glyphs, lines, curves, text) from a layout
-│   ├── export/       L4  SVG / PDF / PNG / MIDI / WAV writers from the display list and sequence
+│   ├── export/       L4  SVG / PDF / PNG / MIDI / WAV / ASCII TAB writers from the display list and sequence
 │   ├── edit/         L4  editor, cursor, selection, undo stack, tools, fret optimizer, fret input buffer
 │   ├── playback/     L4  sequencer (960 PPQ), mixer, SF2 sampler, Karplus-Strong, track fx, metronome, cpal I/O, backing track
 │   ├── tuner/        L4  YIN pitch detection + mic capture
@@ -107,7 +107,7 @@ The biggest structural gain: today the score is drawn five times (screen, SVG, P
 | `io/gp5/BinaryReader.kt`, `io/gp5/Gp5Reader.kt`, `io/gp4/Gp3Gp4Reader.kt` | `gp-format` | little-endian cursor returning `Result`; `craft-codepage` for strings; keep the v5.00/v5.10 rules in AGENTS.md §5 |
 | `io/gpx/GpxReader.kt`, `io/gpif/*`, `io/gp7/*` | `gp-format` | BCFZ LZ + BCFS from sector 1; `craft-xml`, `craft-zip` |
 | `io/musicxml/*`, `io/json/*`, `io/xml/SimpleXmlParser.kt`, `io/ScoreLoader.kt` | `formats` | drop our XML and JSON parsers (`craft-xml`, `serde_json` or craft-libs `jsonc`) |
-| `export/ScoreAsciiWriter.kt` | `formats` | text only |
+| `export/ScoreAsciiWriter.kt` | `export` | text only, but needs the tuplet spans and percussion map of `notation` |
 | `layout/*` | `notation` | |
 | `app/TabView.kt` (drawing part), `export/ScoreSvgWriter.kt`, `ScorePdfWriter.kt`, `ScorePngExporter*.kt`, `DesktopScorePrinter.kt` | `render` + `export` | one display list; printing = PDF + `craft-print` |
 | `edit/*` | `edit` | commands become `engine` command ids |
@@ -165,4 +165,4 @@ Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose 
 2. Ask maintainers D2 (and D1 if Android is wanted) — one comment, after step 1.
 3. Open the Bravura PR in `storytold/craft-fonts`.
 4. ~~Add `dump-score` to the Kotlin CLI and commit canonical dumps for the 12 fixtures~~ **done**: `fixtures/dumps/` (format in its README), guarded by `ScoreDumpTest`.
-5. Bootstrap the workspace (Phase 0): **done in `rust/`** for the workspace, `xtask`, lints and `model`; CI and the AGENTS block are not. Phase 1 so far: `testkit` (all 12 fixtures byte-identical) and `gp-format` (GP3/GP4/GP5, `.gpx` and `.gp` readers, equal to the Kotlin dumps; `.gp` writer). Next: `formats`. The external corpus has not been run.
+5. Bootstrap the workspace (Phase 0): **done in `rust/`** for the workspace, `xtask`, lints and `model`; CI and the AGENTS block are not. Phase 1 so far: `testkit` (all 12 fixtures byte-identical) and `gp-format` (GP3/GP4/GP5, `.gpx` and `.gp` readers, equal to the Kotlin dumps; `.gp` writer) and `formats` (JSON tab, MusicXML/.mxl read and write, loader; equal to the Kotlin app on the hand-written samples in `fixtures/formats/` and on every fixture saved as MusicXML and read back). Next: Phase 2. The external corpus has not been run.
