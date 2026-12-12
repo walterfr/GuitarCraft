@@ -1,0 +1,9 @@
+[
+  {
+    "signature": [6, 8],
+    "beats": [
+      { "duration": -1, "notes": [{ "string": 1, "fret": 5 }] },
+      { "duration": 1, "notes": [{ "string": 1, "fret": 7 }] }
+    ]
+  }
+]

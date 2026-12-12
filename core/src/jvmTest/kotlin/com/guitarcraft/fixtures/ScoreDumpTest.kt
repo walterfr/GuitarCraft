@@ -3,6 +3,7 @@ package com.guitarcraft.fixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.json.SimpleJsonParser
 import com.guitarcraft.io.json.dumpScore
+import com.guitarcraft.io.musicxml.MusicXmlWriter
 import com.guitarcraft.model.*
 import java.io.File
 import java.security.MessageDigest
@@ -10,7 +11,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * `fixtures/dumps/` holds what the Rust port must reproduce: the hash of each generated fixture and the score read from it.
+ * `fixtures/dumps/` holds what the Rust port must reproduce: the hash of each generated fixture and the score read from it,
+ * the scores read from the hand-written files in `fixtures/formats/`, and the hashes of each fixture saved as MusicXML and read back.
  * Regenerate with `GUITARCRAFT_WRITE_DUMPS=1` set when running `:core:jvmTest`.
  */
 class ScoreDumpTest {
@@ -19,8 +21,16 @@ class ScoreDumpTest {
 
     @Test
     fun committedDumpsMatchTheFixtures() {
+        val samples = dir.resolveSibling("formats").listFiles()!!.sortedBy { it.name }
+        val musicXml = GeneratedFixtures.all.map { it.name to MusicXmlWriter().write(ScoreLoader().read(it.bytes)) }
         val expected = GeneratedFixtures.all.associate { "${it.name}.json" to dumpScore(ScoreLoader().read(it.bytes)) } +
-            ("SHA256SUMS.txt" to GeneratedFixtures.all.joinToString("") { "${sha256(it.bytes)}  ${it.name}\n" })
+            samples.associate { "${it.name}.json" to dumpScore(ScoreLoader().read(it.readBytes())) } +
+            ("SHA256SUMS.txt" to GeneratedFixtures.all.joinToString("") { "${sha256(it.bytes)}  ${it.name}\n" }) +
+            (
+                "MUSICXML_SHA256SUMS.txt" to musicXml.joinToString("") { (name, xml) ->
+                    "${sha256(xml)}  $name.musicxml\n${sha256(dumpScore(ScoreLoader().read(xml)).toByteArray())}  $name.musicxml.json\n"
+                }
+            )
         if (System.getenv("GUITARCRAFT_WRITE_DUMPS") == "1") expected.forEach { (name, text) -> File(dir, name).writeText(text) }
         for ((name, text) in expected) {
             val actual = File(dir, name).takeIf { it.isFile }?.readText()?.replace("\r\n", "\n")

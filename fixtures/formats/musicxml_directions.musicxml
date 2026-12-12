@@ -1,0 +1,19 @@
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>G</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <direction><direction-type><segno/></direction-type><sound segno="s1"/></direction>
+      <note><grace slash="yes"/><pitch><step>A</step><octave>3</octave></pitch><voice>1</voice><type>eighth</type>
+        <notations><technical><string>6</string><fret>5</fret></technical></notations></note>
+      <note><pitch><step>B</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type>
+        <notations><technical><string>5</string><fret>2</fret><fingering>2</fingering><pluck>i</pluck></technical></notations></note>
+    </measure>
+    <measure number="2">
+      <direction><direction-type><coda/></direction-type><sound coda="c1"/></direction>
+      <direction><direction-type><words>D.S. al Coda</words></direction-type><sound dalsegno="s1"/></direction>
+      <note><pitch><step>E</step><octave>2</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type>
+        <notations><technical><fingering>x</fingering><pluck>z</pluck></technical></notations></note>
+    </measure>
+  </part>
+</score-partwise>

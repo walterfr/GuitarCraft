@@ -1,0 +1,51 @@
+{
+  "songName": "Band Jam",
+  "author": "Test Band",
+  "bpm": 110,
+  "tracks": [
+    {
+      "name": "Lead Guitar",
+      "program": 29,
+      "tuning": ["E2", "A2", "D3", "G3", "B3", "E4"],
+      "measures": [
+        {
+          "signature": "4/4",
+          "marker": { "text": "Intro" },
+          "beats": [
+            {
+              "type": 4,
+              "chord": "Em",
+              "text": "Let it ring",
+              "velocity": 105,
+              "notes": [{ "string": 6, "fret": 0 }]
+            }
+          ]
+        },
+        {
+          "signature": { "numerator": 7, "denominator": 8 },
+          "tempo": 140,
+          "beats": [
+            {
+              "type": "16th",
+              "notes": [{ "string": 1, "fret": 15, "slide": ["inBelow", "outUp"] }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Drum Kit",
+      "isPercussion": true,
+      "measures": [
+        {
+          "beats": [
+            {
+              "type": 8,
+              "notes": [{ "string": 1, "fret": 36 }]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+[
+  {
+    "name": "Bass",
+    "instrument": "Picked Bass",
+    "tuning": ["E1", "A1", "D2", "G2"],
+    "measures": [
+      {
+        "tempo": 96,
+        "beats": [
+          { "duration": 4, "notes": [{ "string": 4, "fret": 3 }] }
+        ]
+      }
+    ]
+  }
+]

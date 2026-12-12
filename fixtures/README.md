@@ -1,6 +1,8 @@
 # Fixtures
 
-This directory intentionally holds no score files. `dumps/` holds reference JSON made from the generated ones (see `dumps/README.md`).
+This directory holds no third-party score files. `dumps/` holds reference JSON made from the generated ones (see `dumps/README.md`).
+`formats/` holds small JSON tab and MusicXML samples we wrote ourselves for the tests (the same text as in
+`JsonTabReaderTest` and `MusicXmlReaderWriterTest`).
 
 All GP3/GP4/GP5/GPX test files are generated in code by the test-only writers in
 `core/src/jvmTest/kotlin/com/guitarcraft/fixtures/` (`GeneratedFixtures`, `ScoreGenerator`,

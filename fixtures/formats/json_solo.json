@@ -1,0 +1,70 @@
+{
+  "title": "Solo Study",
+  "artist": "GuitarCraft",
+  "tempo": 132,
+  "instrument": "Electric Guitar (distortion)",
+  "tuning": [40, 45, 50, 55, 59, 64],
+  "measures": [
+    {
+      "signature": [3, 4],
+      "repeatStart": true,
+      "voices": [
+        {
+          "beats": [
+            {
+              "type": 8,
+              "tuplet": 3,
+              "palmMute": true,
+              "pickStroke": "down",
+              "notes": [
+                { "string": 0, "fret": 12, "harmonic": "natural", "vibrato": true },
+                { "string": 5, "fret": 0, "accent": true }
+              ]
+            },
+            {
+              "type": "quarter",
+              "dots": 1,
+              "letRing": true,
+              "brush": "up",
+              "notes": [
+                {
+                  "string": 2,
+                  "fret": 7,
+                  "hammerOn": true,
+                  "slide": "legato",
+                  "bend": {
+                    "points": [
+                      { "position": 0, "tone": 0 },
+                      { "position": 60, "tone": 100 }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "repeat": 2,
+      "alternateEnding": [1, 2],
+      "voices": [
+        {
+          "beats": [
+            {
+              "type": 4,
+              "notes": [
+                { "string": 2, "fret": 9, "tie": true, "ghost": true },
+                { "string": 4, "fret": "x" }
+              ]
+            },
+            {
+              "type": 2,
+              "rest": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

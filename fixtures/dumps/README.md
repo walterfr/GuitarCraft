@@ -4,6 +4,9 @@ Reference output for the Rust port, generated from the fixtures in `core/src/jvm
 
 - `SHA256SUMS.txt`: hash of each generated fixture file. The Rust generators must write the same bytes.
 - `<fixture>.json`: the score the Kotlin readers return for that fixture, as printed by `guitarcraft-cli dump-score <file>`.
+- `<sample>.json`: the same for each hand-written file in `fixtures/formats/`.
+- `MUSICXML_SHA256SUMS.txt`: for each fixture, the hash of the MusicXML the Kotlin app saves from it (`<fixture>.musicxml`)
+  and the hash of the dump of that MusicXML read back (`<fixture>.musicxml.json`).
 
 `ScoreDumpTest` fails when these files no longer match the code. Regenerate with `GUITARCRAFT_WRITE_DUMPS=1` set
 when running `:core:jvmTest`, and review the diff: it is a change in what the app reads.

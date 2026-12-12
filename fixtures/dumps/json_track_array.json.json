@@ -1,0 +1,8 @@
+{"album":"","artist":"","copyright":"","instructions":"","masterBars":[
+{"alternateEndingMask":0,"barline":"NORMAL","directions":[],"index":0,"isAnacrusis":false,"isDoubleBar":false,"isFreeTime":false,"isRepeatStart":false,"keySignature":0,"marker":null,"repeatCount":0,"timeSignature":{"denominator":4,"numerator":4},"tripletFeel":"NONE","widthScale":1.0000}],"midiChannels":[
+{"balance":64,"chorus":0,"instrument":34,"phaser":0,"reverb":0,"tremolo":0,"volume":100}],"music":"","notices":[],"subtitle":"","tabAuthor":"","tempo":96,"tempoName":"","title":"","tracks":[
+{"bars":[
+{"masterBarIndex":0,"voices":[
+{"beats":[
+{"automation":null,"chordName":null,"duration":"QUARTER","dynamic":95,"effects":{"arpeggio":false,"brushDirection":"NONE","fadeIn":false,"hasRasgueado":false,"pickStroke":"NONE","pop":false,"slap":false,"tapping":false,"tremoloBar":[],"vibrato":false},"isDotted":false,"isDoubleDotted":false,"isEmpty":false,"isRest":false,"notes":[
+{"dynamic":95,"effects":{"accent":false,"bendPoints":[],"graceNote":null,"hammerOnPullOff":false,"harmonic":null,"heavyAccent":false,"leftFinger":null,"letRing":false,"palmMute":false,"rightFinger":null,"slideTypes":[],"staccato":false,"tremoloPicking":null,"trillFret":null,"vibrato":false},"forcedAccidental":"NONE","fret":3,"isDead":false,"isGhost":false,"isTied":false,"string":4}],"text":null,"tuplet":null}]}]}],"capo":0,"channel":1,"colorRgb":0,"effectChannel":2,"fretCount":24,"fx":{"drive":0.0000,"highDb":0.0000,"lowDb":0.0000,"midDb":0.0000,"reverb":0.0000},"grandStaff":false,"index":0,"isPercussion":false,"lyrics":[],"name":"Bass","port":1,"strings":[43,38,33,28]}],"words":""}

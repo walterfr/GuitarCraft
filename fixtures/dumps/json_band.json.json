@@ -1,0 +1,20 @@
+{"album":"","artist":"Test Band","copyright":"","instructions":"","masterBars":[
+{"alternateEndingMask":0,"barline":"NORMAL","directions":[],"index":0,"isAnacrusis":false,"isDoubleBar":false,"isFreeTime":false,"isRepeatStart":false,"keySignature":0,"marker":{"colorRgb":6333946,"title":"Intro"},"repeatCount":0,"timeSignature":{"denominator":4,"numerator":4},"tripletFeel":"NONE","widthScale":1.0000},
+{"alternateEndingMask":0,"barline":"NORMAL","directions":[],"index":1,"isAnacrusis":false,"isDoubleBar":false,"isFreeTime":false,"isRepeatStart":false,"keySignature":0,"marker":null,"repeatCount":0,"timeSignature":{"denominator":8,"numerator":7},"tripletFeel":"NONE","widthScale":1.0000}],"midiChannels":[
+{"balance":64,"chorus":0,"instrument":29,"phaser":0,"reverb":0,"tremolo":0,"volume":100},
+{"balance":64,"chorus":0,"instrument":0,"phaser":0,"reverb":0,"tremolo":0,"volume":100}],"music":"","notices":[],"subtitle":"","tabAuthor":"","tempo":110,"tempoName":"","title":"Band Jam","tracks":[
+{"bars":[
+{"masterBarIndex":0,"voices":[
+{"beats":[
+{"automation":null,"chordName":"Em","duration":"QUARTER","dynamic":105,"effects":{"arpeggio":false,"brushDirection":"NONE","fadeIn":false,"hasRasgueado":false,"pickStroke":"NONE","pop":false,"slap":false,"tapping":false,"tremoloBar":[],"vibrato":false},"isDotted":false,"isDoubleDotted":false,"isEmpty":false,"isRest":false,"notes":[
+{"dynamic":105,"effects":{"accent":false,"bendPoints":[],"graceNote":null,"hammerOnPullOff":false,"harmonic":null,"heavyAccent":false,"leftFinger":null,"letRing":false,"palmMute":false,"rightFinger":null,"slideTypes":[],"staccato":false,"tremoloPicking":null,"trillFret":null,"vibrato":false},"forcedAccidental":"NONE","fret":0,"isDead":false,"isGhost":false,"isTied":false,"string":6}],"text":"Let it ring","tuplet":null}]}]},
+{"masterBarIndex":1,"voices":[
+{"beats":[
+{"automation":null,"chordName":null,"duration":"SIXTEENTH","dynamic":95,"effects":{"arpeggio":false,"brushDirection":"NONE","fadeIn":false,"hasRasgueado":false,"pickStroke":"NONE","pop":false,"slap":false,"tapping":false,"tremoloBar":[],"vibrato":false},"isDotted":false,"isDoubleDotted":false,"isEmpty":false,"isRest":false,"notes":[
+{"dynamic":95,"effects":{"accent":false,"bendPoints":[],"graceNote":null,"hammerOnPullOff":false,"harmonic":null,"heavyAccent":false,"leftFinger":null,"letRing":false,"palmMute":false,"rightFinger":null,"slideTypes":["IN_BELOW","OUT_UP"],"staccato":false,"tremoloPicking":null,"trillFret":null,"vibrato":false},"forcedAccidental":"NONE","fret":15,"isDead":false,"isGhost":false,"isTied":false,"string":1}],"text":null,"tuplet":null}]}]}],"capo":0,"channel":1,"colorRgb":0,"effectChannel":2,"fretCount":24,"fx":{"drive":0.0000,"highDb":0.0000,"lowDb":0.0000,"midDb":0.0000,"reverb":0.0000},"grandStaff":false,"index":0,"isPercussion":false,"lyrics":[],"name":"Lead Guitar","port":1,"strings":[64,59,55,50,45,40]},
+{"bars":[
+{"masterBarIndex":0,"voices":[
+{"beats":[
+{"automation":null,"chordName":null,"duration":"EIGHTH","dynamic":95,"effects":{"arpeggio":false,"brushDirection":"NONE","fadeIn":false,"hasRasgueado":false,"pickStroke":"NONE","pop":false,"slap":false,"tapping":false,"tremoloBar":[],"vibrato":false},"isDotted":false,"isDoubleDotted":false,"isEmpty":false,"isRest":false,"notes":[
+{"dynamic":95,"effects":{"accent":false,"bendPoints":[],"graceNote":null,"hammerOnPullOff":false,"harmonic":null,"heavyAccent":false,"leftFinger":null,"letRing":false,"palmMute":false,"rightFinger":null,"slideTypes":[],"staccato":false,"tremoloPicking":null,"trillFret":null,"vibrato":false},"forcedAccidental":"NONE","fret":36,"isDead":false,"isGhost":false,"isTied":false,"string":1}],"text":null,"tuplet":null}]}]},
+{"masterBarIndex":1,"voices":[]}],"capo":0,"channel":10,"colorRgb":0,"effectChannel":10,"fretCount":24,"fx":{"drive":0.0000,"highDb":0.0000,"lowDb":0.0000,"midDb":0.0000,"reverb":0.0000},"grandStaff":false,"index":1,"isPercussion":true,"lyrics":[],"name":"Drum Kit","port":1,"strings":[0,0,0,0,0,0]}],"words":""}
