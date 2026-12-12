@@ -13,6 +13,7 @@ Reference output for the Rust port, generated from the fixtures in `core/src/jvm
 - `SVG_SHA256SUMS.txt`: hash of the SVG pages of every fixture and sample: each track on A4 with standard notation
   (`<name>.t<track>.svg`) and the first track on Letter as tablature only (`<name>.tab.svg`).
 - `PDF_SHA256SUMS.txt`: the same pages as PDF.
+- `TXT_SHA256SUMS.txt`: the text tablature of every track, 4 bars a line (`<name>.t<track>.txt`), and of the first track one bar a line (`<name>.bar.txt`).
 
 `ScoreDumpTest` fails when these files no longer match the code. Regenerate with `GUITARCRAFT_WRITE_DUMPS=1` set
 when running `:core:jvmTest`, and review the diff: it is a change in what the app reads.
