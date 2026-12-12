@@ -1,0 +1,40 @@
+track 0 width 44660000 strings 6 percussion false bass true grand false total 43ee0000
+system 0 width 43ee0000
+bar 0 master 0 x 00000000 width 43960000 beams tuplets 2-3/3
+beat 0 x 42b80000 width 427c0000 ticks 1440 notes 55:3:0:0 59:5:0:0
+beat 1 x 431b0000 width 41e80000 ticks 480 notes 55:3:0:0
+beat 2 x 43380000 width 41baaaab ticks 320 notes 76:15:0:0
+beat 3 x 434f5555 width 420aaaab ticks 640 notes
+beat 4 x 43720000 width 42380000 ticks 960 notes 38:-7:0:0
+bar 1 master 1 x 43960000 width 43300000 beams tuplets
+beat 0 x 41600000 width 430c0000 ticks 3840 notes
+track 1 width 44660000 strings 6 percussion false bass false grand false total 43e80000
+system 0 width 43e80000
+bar 0 master 0 x 00000000 width 43900000 beams tuplets
+beat 0 x 42b80000 width 42380000 ticks 960 notes 40:-18:0:0
+beat 1 x 430a0000 width 42380000 ticks 960 notes 45:-15:0:0
+beat 2 x 43380000 width 42380000 ticks 960 notes 67:-2:0:0 59:-7:0:0
+beat 3 x 43660000 width 42380000 ticks 960 notes
+bar 1 master 1 x 43900000 width 43300000 beams tuplets
+beat 0 x 41600000 width 430c0000 ticks 3840 notes
+track 0 width 43c80000 strings 6 percussion false bass true grand false total 43c80000
+system 0 width 43c80000
+bar 0 master 0 x 00000000 width 43c80000 beams tuplets 2-3/3
+beat 0 x 42b80000 width 42be4925 ticks 1440 notes 55:3:0:0 59:5:0:0
+beat 1 x 433b2492 width 422f2f05 ticks 480 notes 55:3:0:0
+beat 2 x 4366f054 width 420cf3cf ticks 320 notes 76:15:0:0
+beat 3 x 438516a4 width 42516a3c ticks 640 notes
+beat 4 x 439f43eb width 428af054 ticks 960 notes 38:-7:0:0
+system 1 width 435a0000
+bar 1 master 1 x 00000000 width 435a0000 beams tuplets
+beat 0 x 42600000 width 430c0000 ticks 3840 notes
+track 1 width 43c80000 strings 6 percussion false bass false grand false total 43c80000
+system 0 width 43c80000
+bar 0 master 0 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42b80000 width 42940000 ticks 960 notes 40:-18:0:0
+beat 1 x 43260000 width 42940000 ticks 960 notes 45:-15:0:0
+beat 2 x 43700000 width 42940000 ticks 960 notes 67:-2:0:0 59:-7:0:0
+beat 3 x 439d0000 width 42940000 ticks 960 notes
+system 1 width 435a0000
+bar 1 master 1 x 00000000 width 435a0000 beams tuplets
+beat 0 x 42600000 width 430c0000 ticks 3840 notes

@@ -4,6 +4,8 @@ import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.json.SimpleJsonParser
 import com.guitarcraft.io.json.dumpScore
 import com.guitarcraft.io.musicxml.MusicXmlWriter
+import com.guitarcraft.layout.MultirestGrouper
+import com.guitarcraft.layout.ScoreLayoutEngine
 import com.guitarcraft.model.*
 import java.io.File
 import java.security.MessageDigest
@@ -12,7 +14,8 @@ import kotlin.test.assertEquals
 
 /**
  * `fixtures/dumps/` holds what the Rust port must reproduce: the hash of each generated fixture and the score read from it,
- * the scores read from the hand-written files in `fixtures/formats/`, and the hashes of each fixture saved as MusicXML and read back.
+ * the scores read from the hand-written files in `fixtures/formats/`, the hashes of each fixture saved as MusicXML and read back,
+ * and the notation layout of every fixture and sample.
  * Regenerate with `GUITARCRAFT_WRITE_DUMPS=1` set when running `:core:jvmTest`.
  */
 class ScoreDumpTest {
@@ -25,6 +28,8 @@ class ScoreDumpTest {
         val musicXml = GeneratedFixtures.all.map { it.name to MusicXmlWriter().write(ScoreLoader().read(it.bytes)) }
         val expected = GeneratedFixtures.all.associate { "${it.name}.json" to dumpScore(ScoreLoader().read(it.bytes)) } +
             samples.associate { "${it.name}.json" to dumpScore(ScoreLoader().read(it.readBytes())) } +
+            GeneratedFixtures.all.associate { "${it.name}.layout.txt" to dumpLayout(ScoreLoader().read(it.bytes)) } +
+            samples.associate { "${it.name}.layout.txt" to dumpLayout(ScoreLoader().read(it.readBytes())) } +
             ("SHA256SUMS.txt" to GeneratedFixtures.all.joinToString("") { "${sha256(it.bytes)}  ${it.name}\n" }) +
             (
                 "MUSICXML_SHA256SUMS.txt" to musicXml.joinToString("") { (name, xml) ->
@@ -53,6 +58,30 @@ class ScoreDumpTest {
 """,
             dumpScore(score),
         )
+    }
+
+    /** Every track laid out at two widths; floats as their IEEE bits in hex, so both apps must compute them exactly alike. */
+    private fun dumpLayout(score: Score): String = buildString {
+        fun f(v: Float) = "%08x".format(v.toRawBits())
+        for (width in listOf(920f, 400f)) for (track in score.tracks) {
+            val l = ScoreLayoutEngine(width).layout(score, track)
+            append("track ${track.index} width ${f(width)} strings ${l.stringCount} percussion ${l.isPercussion} bass ${l.useBassClef} grand ${l.grandStaff} total ${f(l.totalWidth)}\n")
+            for (g in MultirestGrouper.groupEmptyBars(score, track).values) append("multirest ${g.startBarIndex} ${g.count}\n")
+            for (sys in l.systems) {
+                append("system ${sys.systemIndex} width ${f(sys.width)}\n")
+                for (bar in sys.bars) {
+                    append("bar ${bar.barIndex} master ${bar.masterBar.index} x ${f(bar.x)} width ${f(bar.width)}")
+                    append(" beams"); bar.beamGroups.forEach { append(" ${it.startBeatIndex}-${it.endBeatIndex}/${it.maxBeams}") }
+                    append(" tuplets"); bar.tupletSpans.forEach { append(" ${it.startBeatIndex}-${it.endBeatIndex}/${it.enters}") }
+                    append('\n')
+                    for (b in bar.beats) {
+                        append("beat ${b.beatIndex} x ${f(b.xInBar)} width ${f(b.width)} ticks ${b.ticks} notes")
+                        b.notes.forEach { append(" ${it.midiPitch}:${it.stavePitch.staffStep}:${it.stavePitch.accidental}:${if (it.onBassStaff) 1 else 0}") }
+                        append('\n')
+                    }
+                }
+            }
+        }
     }
 
     private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }

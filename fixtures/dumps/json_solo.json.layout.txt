@@ -1,0 +1,16 @@
+track 0 width 44660000 strings 6 percussion false bass false grand false total 43ac2aab
+system 0 width 43ac2aab
+bar 0 master 0 x 00000000 width 43365556 beams tuplets
+beat 0 x 42a80000 width 41baaaac ticks 320 notes 76:3:0:0 40:-18:0:0
+beat 1 x 42d6aaab width 427c0002 ticks 1440 notes 62:-5:0:0
+bar 1 master 1 x 43365556 width 43220000 beams tuplets
+beat 0 x 41600000 width 42380000 ticks 960 notes 64:-4:0:0 45:-15:0:0
+beat 1 x 42700000 width 42a00000 ticks 1920 notes
+track 0 width 43c80000 strings 6 percussion false bass false grand false total 43c80000
+system 0 width 43c80000
+bar 0 master 0 x 00000000 width 434cf790 beams tuplets
+beat 0 x 42a80000 width 41eb9abb ticks 320 notes 76:3:0:0 40:-18:0:0
+beat 1 x 42e2e6af width 429f0871 ticks 1440 notes 62:-5:0:0
+bar 1 master 1 x 434cf790 width 43430870 beams tuplets
+beat 0 x 41600000 width 42683d16 ticks 960 notes 64:-4:0:0 45:-15:0:0
+beat 1 x 42901e8b width 42c9f256 ticks 1920 notes

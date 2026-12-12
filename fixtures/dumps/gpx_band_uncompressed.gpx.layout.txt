@@ -1,0 +1,459 @@
+track 0 width 44660000 strings 6 percussion false bass false grand false total 44660000
+system 0 width 44660000
+bar 0 master 0 x 00000000 width 43a64e39 beams tuplets
+beat 0 x 42940000 width 42769c72 ticks 960 notes 64:-4:0:0
+beat 1 x 4307a71c width 42769c72 ticks 960 notes 60:-6:0:0
+beat 2 x 43454e39 width 42769c72 ticks 960 notes 55:-9:0:0
+beat 3 x 43817aaa width 42769c72 ticks 960 notes 50:-12:0:0 47:-14:0:0 42:-17:1:0
+bar 1 master 1 x 43a64e39 width 4398638e beams 0-3/2 tuplets
+beat 0 x 41600000 width 41dbce39 ticks 240 notes 62:-5:0:0
+beat 1 x 4225e71c width 41dbce39 ticks 240 notes 58:-8:1:0
+beat 2 x 4289e71c width 41dbce39 ticks 240 notes 55:-9:0:0
+beat 3 x 42c0daab width 41dbce39 ticks 240 notes 64:-4:0:0 61:-6:1:0 57:-8:0:0
+beat 4 x 42f7ce39 width 42769c72 ticks 960 notes 53:-10:0:0
+beat 5 x 43398e39 width 42d671c7 ticks 1920 notes 48:-13:0:0
+bar 2 master 2 x 441f58e4 width 438d4e39 beams tuplets
+beat 0 x 41c00000 width 42769c72 ticks 960 notes 62:-5:0:0
+beat 1 x 42ab4e39 width 42769c72 ticks 960 notes 57:-8:0:0
+beat 2 x 43134e39 width 42769c72 ticks 960 notes
+beat 3 x 4350f555 width 42769c72 ticks 960 notes 59:-7:0:0 57:-8:0:0 52:-11:0:0
+system 1 width 44660000
+bar 3 master 3 x 00000000 width 438f1e97 beams tuplets
+beat 0 x 42400000 width 429aecad ticks 1440 notes 60:-6:0:0
+beat 1 x 42faecad width 420ea101 ticks 480 notes 45:-15:0:0
+beat 2 x 43211e97 width 42623d2e ticks 960 notes 59:-7:0:0
+beat 3 x 4359ade2 width 42623d2e ticks 960 notes 55:-9:0:0 52:-11:0:0 47:-14:0:0
+bar 4 master 4 x 438f1e97 width 439c4067 beams 1-5/2 tuplets 1-5/5
+beat 0 x 41f00000 width 42623d2f ticks 960 notes 60:-6:0:0
+beat 1 x 42ad1e98 width 41b8ed00 ticks 192 notes 64:-4:0:0
+beat 2 x 42db59d8 width 41b8ed00 ticks 192 notes 58:-8:1:0
+beat 3 x 4304ca8c width 41b8ed00 ticks 192 notes 50:-12:0:0 47:-14:0:0 42:-17:1:0
+beat 4 x 431be82c width 41b8ed00 ticks 192 notes 79:5:0:0
+beat 5 x 433305cd width 41b8ed00 ticks 192 notes 55:-9:0:0
+beat 6 x 434a236d width 42c4bac5 ticks 1920 notes 48:-13:0:0
+bar 5 master 5 x 4415af7f width 43a0a102 beams 0-1/1 2-3/1 4-5/1 6-7/1 tuplets
+beat 0 x 41600000 width 420ea102 ticks 480 notes 43:-16:0:0
+beat 1 x 4246a102 width 420ea102 ticks 480 notes 61:-6:1:0
+beat 2 x 42aaa102 width 420ea102 ticks 480 notes 57:-8:0:0
+beat 3 x 42f1f183 width 420ea102 ticks 480 notes 64:-4:0:0 61:-6:1:0 57:-8:0:0
+beat 4 x 431ca102 width 420ea102 ticks 480 notes 62:-5:0:0
+beat 5 x 43404942 width 420ea102 ticks 480 notes 52:-11:0:0
+beat 6 x 4363f183 width 420ea102 ticks 480 notes 47:-14:0:0
+beat 7 x 4383cce2 width 420ea102 ticks 480 notes 64:-4:0:0 61:-6:1:0 57:-8:0:0
+system 2 width 44660000
+bar 6 master 6 x 00000000 width 43929018 beams 2-3/1 tuplets
+beat 0 x 42800000 width 424bd513 ticks 960 notes 64:-4:0:0
+beat 1 x 42e5ea8a width 424bd513 ticks 960 notes
+beat 2 x 4325ea8a width 420080c4 ticks 480 notes 55:-9:0:0
+beat 3 x 43460abb width 420080c4 ticks 480 notes 59:-7:0:0 57:-8:0:0 52:-11:0:0
+beat 4 x 43662aec width 424bd513 ticks 960 notes 55:-9:0:0
+bar 7 master 7 x 43929018 width 438035a7 beams 0-1/1 3-4/1 tuplets
+beat 0 x 41600000 width 420080c4 ticks 480 notes 62:-5:0:0
+beat 1 x 423880c4 width 420080c4 ticks 480 notes 58:-8:1:0
+beat 2 x 429c80c4 width 424bd513 ticks 960 notes 55:-9:0:0
+beat 3 x 430135a7 width 420080c4 ticks 480 notes 55:-9:0:0 52:-11:0:0 47:-14:0:0
+beat 4 x 432155d8 width 420080c4 ticks 480 notes 53:-10:0:0
+beat 5 x 43417609 width 424bd513 ticks 960 notes 48:-13:0:0
+bar 8 master 8 x 440962e0 width 434cdfcf beams tuplets
+beat 0 x 42200000 width 424bd513 ticks 960 notes 62:-5:0:0
+beat 1 x 42b5ea8a width 424bd513 ticks 960 notes 57:-8:0:0
+beat 2 x 430dea8a width 424bd513 ticks 960 notes 67:-2:0:0
+bar 9 master 9 x 443c9ad4 width 432594b2 beams tuplets
+beat 0 x 41600000 width 42b13eda ticks 1920 notes 60:-6:0:0
+beat 1 x 42cd3eda width 424bd515 ticks 960 notes 45:-15:0:0
+system 3 width 43e80000
+bar 10 master 10 x 00000000 width 43640000 beams tuplets
+beat 0 x 42b40000 width 427c0000 ticks 1440 notes 60:-6:0:0
+beat 1 x 43190000 width 427c0000 ticks 1440 notes 64:-4:0:0
+bar 11 master 11 x 43640000 width 436c0000 beams 0-1/2 tuplets
+beat 0 x 42200000 width 42160000 ticks 720 notes 43:-16:0:0
+beat 1 x 429b0000 width 41a40000 ticks 240 notes 61:-6:1:0
+beat 2 x 42c40000 width 42380000 ticks 960 notes 57:-8:0:0
+beat 3 x 43100000 width 42a00000 ticks 1920 notes 55:-9:0:0 52:-11:0:0 47:-14:0:0
+track 1 width 44660000 strings 4 percussion false bass true grand false total 44660000
+system 0 width 44660000
+bar 0 master 0 x 00000000 width 439aac47 beams tuplets
+beat 0 x 42940000 width 4298f183 ticks 1440 notes 38:-7:0:0
+beat 1 x 431678c2 width 420cce17 ticks 480 notes 28:-13:0:0
+beat 2 x 4339ac48 width 425f588f ticks 960 notes 41:-5:0:0
+beat 3 x 4371826b width 425f588f ticks 960 notes 33:-10:0:0
+bar 1 master 1 x 439aac47 width 439285a3 beams 1-5/2 tuplets 1-5/5
+beat 0 x 41600000 width 425f588d ticks 960 notes 33:-10:0:0
+beat 1 x 428bac46 width 41b68f9d ticks 192 notes 46:-3:1:0
+beat 2 x 42b9502e width 41b68f9d ticks 192 notes 38:-7:0:0
+beat 3 x 42e6f416 width 41b68f9d ticks 192 notes 50:0:0:0
+beat 4 x 430a4bff width 41b68f9d ticks 192 notes 38:-7:0:0
+beat 5 x 43211df3 width 41b68f9d ticks 192 notes 46:-3:1:0
+beat 6 x 4337efe7 width 42c236be ticks 1920 notes 33:-10:0:0
+bar 2 master 2 x 441698f5 width 439ece16 beams 0-1/1 2-3/1 4-5/1 6-7/1 tuplets
+beat 0 x 41c00000 width 420cce16 ticks 480 notes 31:-11:0:0
+beat 1 x 426cce16 width 420cce16 ticks 480 notes 43:-4:0:0
+beat 2 x 42bcce16 width 420cce16 ticks 480 notes 35:-9:0:0
+beat 3 x 43019a90 width 420cce16 ticks 480 notes 43:-4:0:0
+beat 4 x 4324ce16 width 420cce16 ticks 480 notes 31:-11:0:0
+beat 5 x 4348019c width 420cce16 ticks 480 notes 38:-7:0:0
+beat 6 x 436b3521 width 420cce16 ticks 480 notes 28:-13:0:0
+beat 7 x 43873454 width 420cce16 ticks 480 notes 38:-7:0:0
+system 1 width 44660000
+bar 3 master 3 x 00000000 width 43821e71 beams 2-3/1 tuplets
+beat 0 x 42400000 width 423bfa77 ticks 960 notes 48:-1:0:0
+beat 1 x 42bdfd3c width 423bfa77 ticks 960 notes
+beat 2 x 430dfd3c width 41ed0426 ticks 480 notes 48:-1:0:0
+beat 3 x 432b9dc0 width 41ed0426 ticks 480 notes 36:-8:0:0
+beat 4 x 43493e45 width 423bfa77 ticks 960 notes 43:-4:0:0
+bar 4 master 4 x 43821e71 width 437e7f4f beams 0-1/1 3-4/1 tuplets
+beat 0 x 41f00000 width 41ed0426 ticks 480 notes 45:-3:0:0
+beat 1 x 426e8213 width 41ed0426 ticks 480 notes 33:-10:0:0
+beat 2 x 42b28213 width 423bfa77 ticks 960 notes 41:-5:0:0
+beat 3 x 43083fa7 width 41ed0426 ticks 480 notes 28:-13:0:0
+beat 4 x 4325e02c width 41ed0426 ticks 480 notes 38:-7:0:0
+beat 5 x 434380b1 width 423bfa77 ticks 960 notes 28:-13:0:0
+bar 5 master 5 x 4400af0c width 436c3ce3 beams 1-3/1 tuplets 1-3/3
+beat 0 x 41600000 width 423bfa77 ticks 960 notes 38:-7:0:0
+beat 1 x 4273fa77 width 41beb3e4 ticks 320 notes 46:-3:1:0
+beat 2 x 42a9aa35 width 41beb3e4 ticks 320 notes 33:-10:0:0
+beat 3 x 42d9572e width 41beb3e4 ticks 320 notes 43:-4:0:0
+beat 4 x 43048213 width 42a3759f ticks 1920 notes 33:-10:0:0
+bar 6 master 6 x 443bbe45 width 432906eb beams tuplets
+beat 0 x 41600000 width 430f06eb ticks 3840 notes 31:-11:0:0
+system 2 width 44660000
+bar 7 master 7 x 00000000 width 4388b863 beams tuplets
+beat 0 x 42800000 width 42b7aa65 ticks 1920 notes 43:-4:0:0
+beat 1 x 431bd532 width 42533727 ticks 960 notes 33:-10:0:0
+beat 2 x 4350a2fc width 42533727 ticks 960 notes 43:-4:0:0
+bar 8 master 8 x 4388b863 width 4344a2fc beams tuplets
+beat 0 x 42200000 width 42b7aa65 ticks 1920 notes 38:-7:0:0
+beat 1 x 4303d532 width 42533727 ticks 960 notes 28:-13:0:0
+bar 9 master 9 x 43eb09e1 width 4361bc80 beams 0-1/1 2-3/1 4-5/1 tuplets
+beat 0 x 41600000 width 42052855 ticks 480 notes 33:-10:0:0
+beat 1 x 423d2855 width 42052855 ticks 480 notes 46:-3:1:0
+beat 2 x 42a12855 width 42052855 ticks 480 notes 38:-7:0:0
+beat 3 x 42e3bc7f width 42052855 ticks 480 notes 50:0:0:0
+beat 4 x 43132855 width 42052855 ticks 480 notes 38:-7:0:0
+beat 5 x 4334726a width 42052855 ticks 480 notes 46:-3:1:0
+bar 10 master 10 x 442df410 width 43602fbe beams tuplets
+beat 0 x 42200000 width 42533727 ticks 960 notes 31:-11:0:0
+beat 1 x 42b99b94 width 42052856 ticks 480 notes 43:-4:0:0
+beat 2 x 42fc2fbe width 42533727 ticks 960 notes 35:-9:0:0
+beat 3 x 4332e5a9 width 42052856 ticks 480 notes 43:-4:0:0
+system 3 width 438f0000
+bar 11 master 11 x 00000000 width 438f0000 beams tuplets
+beat 0 x 42b40000 width 42380000 ticks 960 notes 48:-1:0:0
+beat 1 x 43080000 width 42380000 ticks 960 notes 40:-6:0:0
+beat 2 x 43360000 width 42380000 ticks 960 notes
+beat 3 x 43640000 width 42380000 ticks 960 notes 36:-8:0:0
+track 2 width 44660000 strings 6 percussion true bass false grand false total 44660000
+system 0 width 44660000
+bar 0 master 0 x 00000000 width 438dcb6b beams 2-3/1 tuplets
+beat 0 x 42940000 width 42397ded ticks 960 notes 49:6:0:0 42:5:0:0 36:-3:0:0
+beat 1 x 42f0bef6 width 42397ded ticks 960 notes
+beat 2 x 4326bef6 width 41e9e18f ticks 480 notes 42:5:0:0 38:1:0:0
+beat 3 x 4343fb28 width 41e9e18f ticks 480 notes 42:5:0:0
+beat 4 x 4361375a width 42397ded ticks 960 notes 42:5:0:0 36:-3:0:0
+bar 1 master 1 x 438dcb6b width 436bafbe beams 0-1/1 3-4/1 tuplets
+beat 0 x 41600000 width 41e9e18f ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 1 x 422cf0c8 width 41e9e18f ticks 480 notes 42:5:0:0
+beat 2 x 4290f0c8 width 42397ded ticks 960 notes 42:5:0:0 38:1:0:0
+beat 3 x 42edafbe width 41e9e18f ticks 480 notes 42:5:0:0
+beat 4 x 43141411 width 41e9e18f ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 5 x 43315043 width 42397ded ticks 960 notes 42:5:0:0
+bar 2 master 2 x 4401d1a5 width 436996d5 beams 1-3/1 tuplets 1-3/3
+beat 0 x 41c00000 width 42397ded ticks 960 notes 42:5:0:0 36:-3:0:0
+beat 1 x 428cbef6 width 41bc2e21 ticks 320 notes 42:5:0:0
+beat 2 x 42bbca7f width 41bc2e21 ticks 320 notes 42:5:0:0 38:1:0:0
+beat 3 x 42ead608 width 41bc2e21 ticks 320 notes 42:5:0:0
+beat 4 x 430cf0c8 width 42a14c1c ticks 1920 notes 42:5:0:0 36:-3:0:0
+bar 3 master 3 x 443c375a width 43272298 beams tuplets
+beat 0 x 41600000 width 430d2298 ticks 3840 notes 42:5:0:0 36:-3:0:0
+system 1 width 44660000
+bar 4 master 4 x 00000000 width 43a7fe1a beams tuplets
+beat 0 x 42a00000 width 42e2f684 ticks 1920 notes 49:6:0:0 42:5:0:0 36:-3:0:0
+beat 1 x 43417b42 width 428280f2 ticks 960 notes 42:5:0:0
+beat 2 x 43815dde width 428280f2 ticks 960 notes 42:5:0:0 38:1:0:0
+bar 5 master 5 x 43a7fe1a width 439480f3 beams 0-1/2 tuplets
+beat 0 x 41600000 width 4254c71d ticks 720 notes 42:5:0:0 36:-3:0:0
+beat 1 x 4286638e width 41e8a315 ticks 240 notes 42:5:0:0
+beat 2 x 42c08c54 width 428280f3 ticks 960 notes 42:5:0:0 38:1:0:0
+beat 3 x 432186a3 width 42e2f685 ticks 1920 notes 42:5:0:0
+bar 6 master 6 x 441e3f86 width 438f80f3 beams tuplets
+beat 0 x 41600000 width 428280f3 ticks 960 notes 42:5:0:0 36:-3:0:0
+beat 1 x 429e80f3 width 428280f3 ticks 960 notes 42:5:0:0
+beat 2 x 431080f3 width 428280f3 ticks 960 notes 42:5:0:0 38:1:0:0
+beat 3 x 4351c16c width 428280f3 ticks 960 notes 42:5:0:0
+system 2 width 44660000
+bar 7 master 7 x 00000000 width 4390ff43 beams 0-3/2 tuplets
+beat 0 x 42800000 width 41a8b9e9 ticks 240 notes 42:5:0:0 36:-3:0:0
+beat 1 x 42aa2e7a width 41a8b9e9 ticks 240 notes 42:5:0:0
+beat 2 x 42d45cf4 width 41a8b9e9 ticks 240 notes 42:5:0:0 38:1:0:0
+beat 3 x 42fe8b6f width 41a8b9e9 ticks 240 notes 42:5:0:0
+beat 4 x 43145cf4 width 423d4d76 ticks 960 notes 42:5:0:0 36:-3:0:0
+beat 5 x 4343b052 width 42a49c66 ticks 1920 notes 42:5:0:0
+bar 8 master 8 x 4390ff43 width 436703b0 beams 0-1/1 2-3/1 4-5/1 tuplets
+beat 0 x 42200000 width 41eeaf95 ticks 480 notes 49:6:0:0 42:5:0:0 36:-3:0:0
+beat 1 x 428babe5 width 41eeaf95 ticks 480 notes 42:5:0:0
+beat 2 x 42c757ca width 41eeaf95 ticks 480 notes 42:5:0:0 38:1:0:0
+beat 3 x 430181d8 width 41eeaf95 ticks 480 notes 42:5:0:0
+beat 4 x 431f57ca width 41eeaf95 ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 5 x 433d2dbd width 41eeaf95 ticks 480 notes 42:5:0:0
+bar 9 master 9 x 4402408e width 4327fa19 beams tuplets
+beat 0 x 41600000 width 4281a192 ticks 1440 notes 42:5:0:0 36:-3:0:0
+beat 1 x 429da192 width 41eeaf96 ticks 480 notes 42:5:0:0
+beat 2 x 42d94d77 width 423d4d77 ticks 960 notes 42:5:0:0 38:1:0:0
+bar 10 master 10 x 442c3f14 width 436703b0 beams 0-2/1 3-5/1 tuplets
+beat 0 x 42200000 width 41eeaf95 ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 1 x 428babe5 width 41eeaf95 ticks 480 notes 42:5:0:0
+beat 2 x 42c757ca width 41eeaf95 ticks 480 notes 42:5:0:0 38:1:0:0
+beat 3 x 430181d8 width 41eeaf95 ticks 480 notes 42:5:0:0
+beat 4 x 431f57ca width 41eeaf95 ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 5 x 433d2dbd width 41eeaf95 ticks 480 notes 42:5:0:0
+system 3 width 43a70000
+bar 11 master 11 x 00000000 width 43a70000 beams 0-1/1 2-3/1 4-5/1 6-7/1 tuplets
+beat 0 x 42b40000 width 41e80000 ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 1 x 42ee0000 width 41e80000 ticks 480 notes 42:5:0:0
+beat 2 x 43140000 width 41e80000 ticks 480 notes 42:5:0:0 38:1:0:0
+beat 3 x 43310000 width 41e80000 ticks 480 notes 42:5:0:0
+beat 4 x 434e0000 width 41e80000 ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 5 x 436b0000 width 41e80000 ticks 480 notes 42:5:0:0
+beat 6 x 43840000 width 41e80000 ticks 480 notes 42:5:0:0 38:1:0:0
+beat 7 x 43928000 width 41e80000 ticks 480 notes 42:5:0:0
+track 0 width 43c80000 strings 6 percussion false bass false grand false total 43c80000
+system 0 width 43c80000
+bar 0 master 0 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42940000 width 429d0000 ticks 960 notes 64:-4:0:0
+beat 1 x 43188000 width 429d0000 ticks 960 notes 60:-6:0:0
+beat 2 x 43670000 width 429d0000 ticks 960 notes 55:-9:0:0
+beat 3 x 439ac000 width 429d0000 ticks 960 notes 50:-12:0:0 47:-14:0:0 42:-17:1:0
+system 1 width 43c80000
+bar 1 master 1 x 00000000 width 43c80000 beams 0-3/2 tuplets
+beat 0 x 42400000 width 420609d9 ticks 240 notes 62:-5:0:0
+beat 1 x 42a304ec width 420609d9 ticks 240 notes 58:-8:1:0
+beat 2 x 42e609d9 width 420609d9 ticks 240 notes 55:-9:0:0
+beat 3 x 43148762 width 420609d9 ticks 240 notes 64:-4:0:0 61:-6:1:0 57:-8:0:0
+beat 4 x 433609d9 width 42966276 ticks 960 notes 53:-10:0:0
+beat 5 x 43809d8a width 4302c4ec ticks 1920 notes 48:-13:0:0
+system 2 width 43c80000
+bar 2 master 2 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42680000 width 42a50000 ticks 960 notes 62:-5:0:0
+beat 1 x 430c8000 width 42a50000 ticks 960 notes 57:-8:0:0
+beat 2 x 435f0000 width 42a50000 ticks 960 notes
+beat 3 x 4398c000 width 42a50000 ticks 960 notes 59:-7:0:0 57:-8:0:0 52:-11:0:0
+system 3 width 43c80000
+bar 3 master 3 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42400000 width 42e8d37b ticks 1440 notes 60:-6:0:0
+beat 1 x 432469be width 4256590b ticks 480 notes 45:-15:0:0
+beat 2 x 435a0000 width 42aa0000 ticks 960 notes 59:-7:0:0
+beat 3 x 43978000 width 42aa0000 ticks 960 notes 55:-9:0:0 52:-11:0:0 47:-14:0:0
+system 4 width 43c80000
+bar 4 master 4 x 00000000 width 43c80000 beams 1-5/2 tuplets 1-5/5
+beat 0 x 42a00000 width 4280cccd ticks 960 notes 60:-6:0:0
+beat 1 x 43106666 width 41d28f5b ticks 192 notes 64:-4:0:0
+beat 2 x 432ab852 width 41d28f5b ticks 192 notes 58:-8:1:0
+beat 3 x 43450a3e width 41d28f5b ticks 192 notes 50:-12:0:0 47:-14:0:0 42:-17:1:0
+beat 4 x 435f5c2a width 41d28f5b ticks 192 notes 79:5:0:0
+beat 5 x 4379ae15 width 41d28f5b ticks 192 notes 55:-9:0:0
+beat 6 x 438a0000 width 42e00000 ticks 1920 notes 48:-13:0:0
+system 5 width 43c80000
+bar 5 master 5 x 00000000 width 43c80000 beams 0-1/1 2-3/1 4-5/1 6-7/1 tuplets
+beat 0 x 42800000 width 421d0000 ticks 480 notes 43:-16:0:0
+beat 1 x 42ce8000 width 421d0000 ticks 480 notes 61:-6:1:0
+beat 2 x 430e8000 width 421d0000 ticks 480 notes 57:-8:0:0
+beat 3 x 4335c000 width 421d0000 ticks 480 notes 64:-4:0:0 61:-6:1:0 57:-8:0:0
+beat 4 x 435d0000 width 421d0000 ticks 480 notes 62:-5:0:0
+beat 5 x 43822000 width 421d0000 ticks 480 notes 52:-11:0:0
+beat 6 x 4395c000 width 421d0000 ticks 480 notes 47:-14:0:0
+beat 7 x 43a96000 width 421d0000 ticks 480 notes 64:-4:0:0 61:-6:1:0 57:-8:0:0
+system 6 width 43c80000
+bar 6 master 6 x 00000000 width 43c80000 beams 2-3/1 tuplets
+beat 0 x 42800000 width 429814e6 ticks 960 notes 64:-4:0:0
+beat 1 x 430c0a73 width 429814e6 ticks 960 notes
+beat 2 x 435814e6 width 423fc14f ticks 480 notes 55:-9:0:0
+beat 3 x 4384029d width 423fc14f ticks 480 notes 59:-7:0:0 57:-8:0:0 52:-11:0:0
+beat 4 x 439bfac7 width 429814e6 ticks 960 notes 55:-9:0:0
+system 7 width 43c80000
+bar 7 master 7 x 00000000 width 43c80000 beams 0-1/1 3-4/1 tuplets
+beat 0 x 42800000 width 4234b13b ticks 480 notes 62:-5:0:0
+beat 1 x 42da589e width 4234b13b ticks 480 notes 58:-8:1:0
+beat 2 x 431a589e width 428f4ec5 ticks 960 notes 55:-9:0:0
+beat 3 x 43620000 width 4234b13b ticks 480 notes 55:-9:0:0 52:-11:0:0 47:-14:0:0
+beat 4 x 43879628 width 4234b13b ticks 480 notes 53:-10:0:0
+beat 5 x 439e2c4e width 428f4ec5 ticks 960 notes 48:-13:0:0
+system 8 width 43c80000
+bar 8 master 8 x 00000000 width 43742e8c beams tuplets
+beat 0 x 42b40000 width 423d9366 ticks 960 notes 62:-5:0:0
+beat 1 x 430964da width 423d9366 ticks 960 notes 57:-8:0:0
+beat 2 x 4338c9b3 width 423d9366 ticks 960 notes 67:-2:0:0
+bar 9 master 9 x 43742e8c width 431bd174 beams tuplets
+beat 0 x 41600000 width 42a4d936 ticks 1920 notes 60:-6:0:0
+beat 1 x 42c0d936 width 423d9364 ticks 960 notes 45:-15:0:0
+system 9 width 43c80000
+bar 10 master 10 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42b40000 width 43150000 ticks 1440 notes 60:-6:0:0
+beat 1 x 436f0000 width 43150000 ticks 1440 notes 64:-4:0:0
+system 10 width 43c80000
+bar 11 master 11 x 00000000 width 43c80000 beams 0-1/2 tuplets
+beat 0 x 42b40000 width 4272ef4e ticks 720 notes 43:-16:0:0
+beat 1 x 4316bbd4 width 4204cdea ticks 240 notes 61:-6:1:0
+beat 2 x 4337ef4e width 42950000 ticks 960 notes 57:-8:0:0
+beat 3 x 438137a7 width 430190b2 ticks 1920 notes 55:-9:0:0 52:-11:0:0 47:-14:0:0
+track 1 width 43c80000 strings 4 percussion false bass true grand false total 43c80000
+system 0 width 43c80000
+bar 0 master 0 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42940000 width 42d70591 ticks 1440 notes 38:-7:0:0
+beat 1 x 433582c8 width 4245f4df ticks 480 notes 28:-13:0:0
+beat 2 x 43670000 width 429d0000 ticks 960 notes 41:-5:0:0
+beat 3 x 439ac000 width 429d0000 ticks 960 notes 33:-10:0:0
+system 1 width 43c80000
+bar 1 master 1 x 00000000 width 43c80000 beams 1-5/2 tuplets 1-5/5
+beat 0 x 42400000 width 428e2e8b ticks 960 notes 33:-10:0:0
+beat 1 x 42ee2e8b width 41e86fb3 ticks 192 notes 46:-3:1:0
+beat 2 x 4314253c width 41e86fb3 ticks 192 notes 38:-7:0:0
+beat 3 x 43313333 width 41e86fb3 ticks 192 notes 50:0:0:0
+beat 4 x 434e412a width 41e86fb3 ticks 192 notes 38:-7:0:0
+beat 5 x 436b4f21 width 41e86fb3 ticks 192 notes 46:-3:1:0
+beat 6 x 43842e8c width 42f745d0 ticks 1920 notes 33:-10:0:0
+system 2 width 43c80000
+bar 2 master 2 x 00000000 width 43c80000 beams 0-1/1 2-3/1 4-5/1 6-7/1 tuplets
+beat 0 x 42680000 width 42250000 ticks 480 notes 31:-11:0:0
+beat 1 x 42c68000 width 42250000 ticks 480 notes 43:-4:0:0
+beat 2 x 430c8000 width 42250000 ticks 480 notes 35:-9:0:0
+beat 3 x 4335c000 width 42250000 ticks 480 notes 43:-4:0:0
+beat 4 x 435f0000 width 42250000 ticks 480 notes 31:-11:0:0
+beat 5 x 43842000 width 42250000 ticks 480 notes 38:-7:0:0
+beat 6 x 4398c000 width 42250000 ticks 480 notes 28:-13:0:0
+beat 7 x 43ad6000 width 42250000 ticks 480 notes 38:-7:0:0
+system 3 width 43c80000
+bar 3 master 3 x 00000000 width 43c80000 beams 2-3/1 tuplets
+beat 0 x 42400000 width 429f9783 ticks 960 notes 48:-1:0:0
+beat 1 x 42ff9783 width 429f9783 ticks 960 notes
+beat 2 x 434f9783 width 42493978 ticks 480 notes 48:-1:0:0
+beat 3 x 4380f2f0 width 42493978 ticks 480 notes 36:-8:0:0
+beat 4 x 439a1a1f width 429f9783 ticks 960 notes 43:-4:0:0
+system 4 width 43c80000
+bar 4 master 4 x 00000000 width 43c80000 beams 0-1/1 3-4/1 tuplets
+beat 0 x 42a00000 width 422bc4ed ticks 480 notes 45:-3:0:0
+beat 1 x 42f5e276 width 422bc4ed ticks 480 notes 33:-10:0:0
+beat 2 x 4325e276 width 42883b14 ticks 960 notes 41:-5:0:0
+beat 3 x 436a0000 width 422bc4ed ticks 480 notes 28:-13:0:0
+beat 4 x 438a789e width 422bc4ed ticks 480 notes 38:-7:0:0
+beat 5 x 439ff13c width 42883b14 ticks 960 notes 28:-13:0:0
+system 5 width 43c80000
+bar 5 master 5 x 00000000 width 43c80000 beams 1-3/1 tuplets 1-3/3
+beat 0 x 42800000 width 42936344 ticks 960 notes 38:-7:0:0
+beat 1 x 4309b1a2 width 42158618 ticks 320 notes 46:-3:1:0
+beat 2 x 432f1328 width 42158618 ticks 320 notes 33:-10:0:0
+beat 3 x 435474ae width 42158618 ticks 320 notes 43:-4:0:0
+beat 4 x 4379d634 width 430029cc ticks 1920 notes 33:-10:0:0
+system 6 width 43c80000
+bar 6 master 6 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42800000 width 43a20000 ticks 3840 notes 31:-11:0:0
+system 7 width 43c80000
+bar 7 master 7 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42800000 width 4316b29a ticks 1920 notes 43:-4:0:0
+beat 1 x 4356b29a width 42ad4d65 ticks 960 notes 33:-10:0:0
+beat 2 x 4396aca6 width 42ad4d65 ticks 960 notes 43:-4:0:0
+system 8 width 43c80000
+bar 8 master 8 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42b40000 width 433d34d4 ticks 1920 notes 38:-7:0:0
+beat 1 x 438b9a6a width 42d9965a ticks 960 notes 28:-13:0:0
+system 9 width 43c80000
+bar 9 master 9 x 00000000 width 43c80000 beams 0-1/1 2-3/1 4-5/1 tuplets
+beat 0 x 42800000 width 42580000 ticks 480 notes 33:-10:0:0
+beat 1 x 42ec0000 width 42580000 ticks 480 notes 46:-3:1:0
+beat 2 x 432c0000 width 42580000 ticks 480 notes 38:-7:0:0
+beat 3 x 43620000 width 42580000 ticks 480 notes 50:0:0:0
+beat 4 x 438c0000 width 42580000 ticks 480 notes 38:-7:0:0
+beat 5 x 43a70000 width 42580000 ticks 480 notes 46:-3:1:0
+system 10 width 43c80000
+bar 10 master 10 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42b40000 width 42b6c5f9 ticks 960 notes 31:-11:0:0
+beat 1 x 433562fc width 4266740e ticks 480 notes 43:-4:0:0
+beat 2 x 436f0000 width 42b6c5f9 ticks 960 notes 35:-9:0:0
+beat 3 x 43a5317e width 4266740e ticks 480 notes 43:-4:0:0
+system 11 width 43c80000
+bar 11 master 11 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42b40000 width 42950000 ticks 960 notes 48:-1:0:0
+beat 1 x 43248000 width 42950000 ticks 960 notes 40:-6:0:0
+beat 2 x 436f0000 width 42950000 ticks 960 notes
+beat 3 x 439cc000 width 42950000 ticks 960 notes 36:-8:0:0
+track 2 width 43c80000 strings 6 percussion true bass false grand false total 43c80000
+system 0 width 43c80000
+bar 0 master 0 x 00000000 width 43c80000 beams 2-3/1 tuplets
+beat 0 x 42940000 width 42936344 ticks 960 notes 49:6:0:0 42:5:0:0 36:-3:0:0
+beat 1 x 4313b1a2 width 42936344 ticks 960 notes
+beat 2 x 435d6344 width 4239d634 ticks 480 notes 42:5:0:0 38:1:0:0
+beat 3 x 4385ec68 width 4239d634 ticks 480 notes 42:5:0:0
+beat 4 x 439d272f width 42936344 ticks 960 notes 42:5:0:0 36:-3:0:0
+system 1 width 43c80000
+bar 1 master 1 x 00000000 width 43c80000 beams 0-1/1 3-4/1 tuplets
+beat 0 x 42400000 width 423d9d8a ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 1 x 42becec5 width 423d9d8a ticks 480 notes 42:5:0:0
+beat 2 x 430ecec5 width 42966276 ticks 960 notes 42:5:0:0 38:1:0:0
+beat 3 x 435a0000 width 423d9d8a ticks 480 notes 42:5:0:0
+beat 4 x 4384b3b2 width 423d9d8a ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 5 x 439c6763 width 42966276 ticks 960 notes 42:5:0:0
+system 2 width 43c80000
+bar 2 master 2 x 00000000 width 43c80000 beams 1-3/1 tuplets 1-3/3
+beat 0 x 42680000 width 429ae5e1 ticks 960 notes 42:5:0:0 36:-3:0:0
+beat 1 x 430772f0 width 421d2493 ticks 320 notes 42:5:0:0
+beat 2 x 432ebc16 width 421d2493 ticks 320 notes 42:5:0:0 38:1:0:0
+beat 3 x 4356053a width 421d2493 ticks 320 notes 42:5:0:0
+beat 4 x 437d4e5e width 4306b1a2 ticks 1920 notes 42:5:0:0 36:-3:0:0
+system 3 width 43c80000
+bar 3 master 3 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42400000 width 43aa0000 ticks 3840 notes 42:5:0:0 36:-3:0:0
+system 4 width 43c80000
+bar 4 master 4 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42a00000 width 430f417d ticks 1920 notes 49:6:0:0 42:5:0:0 36:-3:0:0
+beat 1 x 435f417d width 42a4be83 ticks 960 notes 42:5:0:0
+beat 2 x 4398d060 width 42a4be83 ticks 960 notes 42:5:0:0 38:1:0:0
+system 5 width 43c80000
+bar 5 master 5 x 00000000 width 43c80000 beams 0-1/2 tuplets
+beat 0 x 42800000 width 427ffa6f ticks 720 notes 42:5:0:0 36:-3:0:0
+beat 1 x 42fffd38 width 420bef4e ticks 240 notes 42:5:0:0
+beat 2 x 4322fa70 width 429d0000 ticks 960 notes 42:5:0:0 38:1:0:0
+beat 3 x 43717a6f width 43088591 ticks 1920 notes 42:5:0:0
+system 6 width 43c80000
+bar 6 master 6 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42800000 width 42a20000 ticks 960 notes 42:5:0:0 36:-3:0:0
+beat 1 x 43110000 width 42a20000 ticks 960 notes 42:5:0:0
+beat 2 x 43620000 width 42a20000 ticks 960 notes 42:5:0:0 38:1:0:0
+beat 3 x 43998000 width 42a20000 ticks 960 notes 42:5:0:0
+system 7 width 43c80000
+bar 7 master 7 x 00000000 width 43c80000 beams 0-3/2 tuplets
+beat 0 x 42800000 width 41ff7627 ticks 240 notes 42:5:0:0 36:-3:0:0
+beat 1 x 42bfdd8a width 41ff7627 ticks 240 notes 42:5:0:0
+beat 2 x 42ffbb14 width 41ff7627 ticks 240 notes 42:5:0:0 38:1:0:0
+beat 3 x 431fcc4e width 41ff7627 ticks 240 notes 42:5:0:0
+beat 4 x 433fbb14 width 428f4ec5 ticks 960 notes 42:5:0:0 36:-3:0:0
+beat 5 x 4383b13b width 42f93b14 ticks 1920 notes 42:5:0:0
+system 8 width 43c80000
+bar 8 master 8 x 00000000 width 43c80000 beams 0-1/1 2-3/1 4-5/1 tuplets
+beat 0 x 42b40000 width 4246aaaa ticks 480 notes 49:6:0:0 42:5:0:0 36:-3:0:0
+beat 1 x 430baaaa width 4246aaaa ticks 480 notes 42:5:0:0
+beat 2 x 433d5555 width 4246aaaa ticks 480 notes 42:5:0:0 38:1:0:0
+beat 3 x 436f0000 width 4246aaaa ticks 480 notes 42:5:0:0
+beat 4 x 43905555 width 4246aaaa ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 5 x 43a92aaa width 4246aaaa ticks 480 notes 42:5:0:0
+system 9 width 43c80000
+bar 9 master 9 x 00000000 width 43c80000 beams tuplets
+beat 0 x 42800000 width 4313e9bd ticks 1440 notes 42:5:0:0 36:-3:0:0
+beat 1 x 4353e9bd width 42882c85 ticks 480 notes 42:5:0:0
+beat 2 x 438c0000 width 42d80000 ticks 960 notes 42:5:0:0 38:1:0:0
+system 10 width 43c80000
+bar 10 master 10 x 00000000 width 43c80000 beams 0-2/1 3-5/1 tuplets
+beat 0 x 42b40000 width 4246aaaa ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 1 x 430baaaa width 4246aaaa ticks 480 notes 42:5:0:0
+beat 2 x 433d5555 width 4246aaaa ticks 480 notes 42:5:0:0 38:1:0:0
+beat 3 x 436f0000 width 4246aaaa ticks 480 notes 42:5:0:0
+beat 4 x 43905555 width 4246aaaa ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 5 x 43a92aaa width 4246aaaa ticks 480 notes 42:5:0:0
+system 11 width 43c80000
+bar 11 master 11 x 00000000 width 43c80000 beams 0-1/1 2-3/1 4-5/1 6-7/1 tuplets
+beat 0 x 42b40000 width 42150000 ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 1 x 42fe8000 width 42150000 ticks 480 notes 42:5:0:0
+beat 2 x 43248000 width 42150000 ticks 480 notes 42:5:0:0 38:1:0:0
+beat 3 x 4349c000 width 42150000 ticks 480 notes 42:5:0:0
+beat 4 x 436f0000 width 42150000 ticks 480 notes 42:5:0:0 36:-3:0:0
+beat 5 x 438a2000 width 42150000 ticks 480 notes 42:5:0:0
+beat 6 x 439cc000 width 42150000 ticks 480 notes 42:5:0:0 38:1:0:0
+beat 7 x 43af6000 width 42150000 ticks 480 notes 42:5:0:0
