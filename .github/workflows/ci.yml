@@ -57,6 +57,25 @@ jobs:
           name: guitarcraft-desktop-jar
           path: composeApp/build/libs/*.jar
 
+  rust:
+    name: Rust Gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99"
+          components: rustfmt, clippy
+
+      - name: Run fmt, clippy, tests and layer check
+        run: cargo xtask ci
+
   windows-package:
     name: Windows Distributable & MSI
     runs-on: windows-latest
