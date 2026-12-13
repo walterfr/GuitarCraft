@@ -156,6 +156,7 @@ dependencies = [
 name = "guitarcraft-edit"
 version = "0.0.0"
 dependencies = [
+ "guitarcraft-formats",
  "guitarcraft-model",
  "guitarcraft-testkit",
 ]

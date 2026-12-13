@@ -11,6 +11,7 @@ publish.workspace = true
 guitarcraft-model.workspace = true
 
 [dev-dependencies]
+guitarcraft-formats.workspace = true
 guitarcraft-testkit.workspace = true
 
 [lints]
