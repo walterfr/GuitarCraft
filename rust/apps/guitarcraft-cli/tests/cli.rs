@@ -166,7 +166,6 @@ fn mcp_errors_are_tool_results() {
     let sb = Sandbox::new("errors");
     let mut s = sb.server();
     let cases = [
-        ("convert", json!({"input": "song.gp", "output": "x.wav"}), "not available yet"),
         ("convert", json!({"input": "song.gp", "output": "x.doc"}), "Unsupported output extension '.doc'"),
         ("convert", json!({"input": "song.gp", "output": "noext"}), "Unsupported output extension"),
         ("convert", json!({"input": "missing.gp", "output": "x.gp"}), "missing.gp"),
@@ -185,7 +184,7 @@ fn mcp_errors_are_tool_results() {
     let garbage = fs::write(sb.read.join("bad.gp5"), [0u8; 40]);
     assert!(garbage.is_ok());
     assert!(is_error(&s.call("score_info", json!({"path": "bad.gp5"}))));
-    for name in ["x.wav", "x.doc", "x.txt", "x.gp"] {
+    for name in ["x.doc", "x.txt", "x.gp"] {
         assert!(!sb.write.join(name).exists(), "{name} must not be created by a failed call");
     }
 
@@ -330,20 +329,18 @@ fn info_prints_the_score_summary() {
 fn convert_writes_the_format_of_the_output_extension() {
     let sb = Sandbox::new("convert");
     let input = path(&sb.tmp.join("song.gp5")).to_string();
-    for ext in ["gp", "musicxml", "mid", "txt", "svg", "pdf"] {
+    for ext in ["gp", "musicxml", "mid", "wav", "txt", "svg", "pdf"] {
         let target = sb.tmp.join(format!("c.{ext}"));
         let out = cli(&["convert", &input, path(&target)]);
         assert_eq!(out.status.code(), Some(0), "{ext}: {}", String::from_utf8_lossy(&out.stderr));
         assert!(fs::metadata(&target).unwrap().len() > 0);
     }
     assert_eq!(load(&sb.tmp.join("c.gp")).title, sb.score.title);
-    for ext in ["wav", "doc"] {
-        let target = sb.tmp.join(format!("n.{ext}"));
-        let out = cli(&["convert", &input, path(&target)]);
-        assert_eq!(out.status.code(), Some(1), "{ext}");
-        assert!(!target.exists(), "no fake .{ext} file");
-        assert!(out.stdout.is_empty());
-    }
+    let target = sb.tmp.join("n.doc");
+    let out = cli(&["convert", &input, path(&target)]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!target.exists(), "no fake .doc file");
+    assert!(out.stdout.is_empty());
 }
 
 fn fret_at(score: &Score, bar: usize) -> i32 {

@@ -91,7 +91,7 @@ impl Tools for AutomationTools {
             tool(
                 "convert",
                 "Convert score",
-                "Convert a score. Output format from extension: .gp .musicxml .mid .txt .svg .pdf (.wav is not available yet).",
+                "Convert a score. Output format from extension: .gp .musicxml .mid .wav .txt .svg .pdf.",
                 object(json!({"input": input, "output": output}), &["input", "output"]),
                 Effect::Files,
             ),

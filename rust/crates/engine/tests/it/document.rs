@@ -10,7 +10,7 @@ fn every_export_extension_writes_and_gp_reads_back() {
     let back = Document::from_bytes(&export(&score, "gp").unwrap()).unwrap();
     assert_eq!(back.score().tracks.len(), score.tracks.len());
     assert_eq!(&export(&score, "mid").unwrap()[..4], b"MThd");
-    assert!(export(&score, "wav").unwrap_err().contains("not available yet"));
+    assert_eq!(&export(&score, "wav").unwrap()[..4], b"RIFF");
     assert!(export(&score, "doc").is_err());
 }
 
