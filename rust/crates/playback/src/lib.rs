@@ -5,3 +5,6 @@ mod fx;
 mod midi;
 mod sequencer;
 mod waveform;
+
+pub use fx::TrackFxProcessor;
+pub use waveform::extract_peaks;
