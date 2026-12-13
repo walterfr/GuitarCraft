@@ -1248,3 +1248,15 @@ fn optimize_fingering_is_one_undo_step() {
     assert!(e.undo());
     assert!(!e.can_undo());
 }
+
+#[test]
+fn extreme_transpositions_clamp_instead_of_overflowing() {
+    let mut e = editor(blank(1));
+    e.set_fret(5);
+    for semitones in [i32::MAX, i32::MIN] {
+        e.transpose_score(semitones);
+        e.transpose_track(semitones, None);
+        e.transpose_selection(semitones);
+        assert!((0..=24).contains(&note(&e).fret));
+    }
+}

@@ -1228,7 +1228,7 @@ impl ScoreEditor {
         let max_fret = track.fret_count.max(0);
         self.transform_selected_beats(format!("Transpose selection {}", signed_label(semitones)), range, |beat| {
             for note in &mut beat.notes {
-                note.fret = (note.fret + semitones).clamp(0, max_fret);
+                note.fret = note.fret.saturating_add(semitones).clamp(0, max_fret);
             }
         });
     }
@@ -1557,7 +1557,7 @@ fn transpose_notes(notes: &[Note], strings: &[i32], max_fret: i32, semitones: i3
             *slot = Some(note.clone());
             continue;
         }
-        let fret = note.fret + semitones;
+        let fret = note.fret.saturating_add(semitones);
         if (0..=max_fret).contains(&fret) {
             *slot = Some(Note { fret, ..note.clone() });
             used.insert(note.string);
@@ -1567,12 +1567,12 @@ fn transpose_notes(notes: &[Note], strings: &[i32], max_fret: i32, semitones: i3
         if slot.is_some() {
             continue;
         }
-        let pitch = strings[usize::try_from(note.string - 1).unwrap_or(0)] + note.fret + semitones;
+        let pitch = strings[usize::try_from(note.string - 1).unwrap_or(0)].saturating_add(note.fret).saturating_add(semitones);
         let mut candidates: Vec<(i32, i32)> =
             (1..).zip(strings).map(|(s, open)| (s, pitch - open)).filter(|&(_, fret)| (0..=max_fret).contains(&fret)).collect();
         candidates.sort_by_key(|&(s, fret)| ((s - note.string).abs(), fret, s));
         let chosen = candidates.iter().find(|(s, _)| !used.contains(s)).or(candidates.first());
-        let (string, fret) = chosen.copied().unwrap_or((note.string, (note.fret + semitones).clamp(0, max_fret)));
+        let (string, fret) = chosen.copied().unwrap_or((note.string, note.fret.saturating_add(semitones).clamp(0, max_fret)));
         *slot = Some(Note { string, fret, ..note.clone() });
         used.insert(string);
     }
