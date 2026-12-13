@@ -8,9 +8,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+craft-sf2.workspace = true
 guitarcraft-model.workspace = true
 
 [dev-dependencies]
+craft-sf2 = { workspace = true, features = ["test-support"] }
 guitarcraft-formats.workspace = true
 guitarcraft-testkit.workspace = true
 sha2.workspace = true

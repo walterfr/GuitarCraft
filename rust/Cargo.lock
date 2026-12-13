@@ -73,6 +73,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-sf2"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "craft-xml"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
@@ -257,6 +265,7 @@ dependencies = [
 name = "guitarcraft-playback"
 version = "0.0.0"
 dependencies = [
+ "craft-sf2",
  "guitarcraft-formats",
  "guitarcraft-model",
  "guitarcraft-testkit",
