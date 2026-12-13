@@ -3,6 +3,7 @@ package com.guitarcraft.fixtures
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.json.SimpleJsonParser
 import com.guitarcraft.io.json.dumpScore
+import com.guitarcraft.audio.MidiWriter
 import com.guitarcraft.export.ScoreAsciiWriter
 import com.guitarcraft.export.ScorePageSize
 import com.guitarcraft.export.ScorePdfWriter
@@ -19,7 +20,7 @@ import kotlin.test.assertEquals
 /**
  * `fixtures/dumps/` holds what the Rust port must reproduce: the hash of each generated fixture and the score read from it,
  * the scores read from the hand-written files in `fixtures/formats/`, the hashes of each fixture saved as MusicXML and read back,
- * the notation layout of every fixture and sample, and the hashes of their SVG and PDF pages and text tablature.
+ * the notation layout of every fixture and sample, and the hashes of their SVG and PDF pages, text tablature and MIDI files.
  * Regenerate with `GUITARCRAFT_WRITE_DUMPS=1` set when running `:core:jvmTest`.
  */
 class ScoreDumpTest {
@@ -44,6 +45,10 @@ class ScoreDumpTest {
             (
                 "TXT_SHA256SUMS.txt" to (GeneratedFixtures.all.map { it.name to it.bytes } + samples.map { it.name to it.readBytes() })
                     .sortedBy { it.first }.joinToString("") { (name, bytes) -> txtSums(name, ScoreLoader().read(bytes)) }
+            ) +
+            (
+                "MID_SHA256SUMS.txt" to (GeneratedFixtures.all.map { it.name to it.bytes } + samples.map { it.name to it.readBytes() })
+                    .sortedBy { it.first }.joinToString("") { (name, bytes) -> "${sha256(MidiWriter().write(ScoreLoader().read(bytes)))}  $name.mid\n" }
             ) +
             samples.associate { "${it.name}.layout.txt" to dumpLayout(ScoreLoader().read(it.readBytes())) } +
             ("SHA256SUMS.txt" to GeneratedFixtures.all.joinToString("") { "${sha256(it.bytes)}  ${it.name}\n" }) +
