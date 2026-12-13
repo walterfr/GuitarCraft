@@ -1,1 +1,2 @@
-//! Integration tests.
+//! Ported from `PitchDetectorTest`.
+mod pitch_detector;
