@@ -48,3 +48,10 @@ fn lyrics_split_like_the_kotlin_app() {
     // A no-break space keeps two words on one beat.
     assert_eq!(lyric_syllables("my\u{a0}joy"), ["my\u{a0}joy"]);
 }
+
+#[test]
+fn text_trims_like_the_kotlin_app() {
+    use guitarcraft_model::trim_text;
+    assert_eq!(trim_text("\u{1F} x\u{A0}\u{3000}"), "x");
+    assert_eq!(trim_text("\u{85}x"), "\u{85}x");
+}

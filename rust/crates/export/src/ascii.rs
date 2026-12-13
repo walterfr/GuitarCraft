@@ -1,12 +1,13 @@
 //! Plain-text tablature, a few bars a line, with the header, bar numbers, repeats, chord names, palm mutes,
 //! tuplets and fingerings around the string lines.
 //!
-//! Rows are kept as UTF-16 because the Kotlin app measures and places text in UTF-16 units.
+//! Rows are kept as UTF-16 because the Kotlin app measures and places text in UTF-16 units; text is trimmed with
+//! [`trim_text`], the app's notion of whitespace.
 
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use guitarcraft_model::{Bar, BarlineStyle, Beat, MasterBar, Note, Score, SlideType, Track};
+use guitarcraft_model::{Bar, BarlineStyle, Beat, MasterBar, Note, Score, SlideType, Track, is_text_space, trim_text};
 use guitarcraft_notation::{PercussionNoteHead, beat_ticks, percussion_piece, tuplet_spans};
 
 const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -15,18 +16,18 @@ const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#",
 pub fn write_ascii(score: &Score, track_index: usize, bars_per_line: usize) -> String {
     let track = score.tracks.get(track_index).or(score.tracks.first());
     let mut out = String::new();
-    let title = kotlin_trim(&score.title);
+    let title = trim_text(&score.title);
     out.push_str(if title.is_empty() { "Untitled Score" } else { title });
     out.push('\n');
     for (label, value) in [("Artist", &score.artist), ("Album", &score.album)] {
-        let value = kotlin_trim(value);
+        let value = trim_text(value);
         if !value.is_empty() {
             let _ = writeln!(out, "{label}: {value}");
         }
     }
     let name = match track {
-        Some(t) if kotlin_trim(&t.name).is_empty() => format!("Track {}", t.index + 1),
-        Some(t) => kotlin_trim(&t.name).to_owned(),
+        Some(t) if trim_text(&t.name).is_empty() => format!("Track {}", t.index + 1),
+        Some(t) => trim_text(&t.name).to_owned(),
         None => "No Track".to_owned(),
     };
     let _ = writeln!(out, "Track: {name}");
@@ -128,7 +129,7 @@ fn chunk(out: &mut String, score: &Score, track: &Track, start: usize, end: usiz
 
     let mut line = |row: &[u16], trim: bool| {
         let text = String::from_utf16_lossy(row);
-        out.push_str(if trim { kotlin_trim_end(&text) } else { &text });
+        out.push_str(if trim { text.trim_end_matches(is_text_space) } else { &text });
         out.push('\n');
     };
     line(&bar_row, true);
@@ -198,7 +199,7 @@ fn cells(track: &Track, bar_index: usize, beats: &[Beat], lines: usize, tuplet_s
 }
 
 fn beat_header(beat: &Beat) -> Option<String> {
-    let chord = beat.chord_name.as_deref().map(kotlin_trim);
+    let chord = beat.chord_name.as_deref().map(trim_text);
     let mut parts: Vec<String> = Vec::new();
     if let Some(chord) = chord.filter(|c| !c.is_empty()) {
         parts.push(chord.to_owned());
@@ -206,7 +207,7 @@ fn beat_header(beat: &Beat) -> Option<String> {
     if let Some(bpm) = beat.automation.and_then(|a| a.tempo_bpm).filter(|&b| b > 0) {
         parts.push(format!("Q={bpm}"));
     }
-    if let Some(text) = beat.text.as_deref().map(kotlin_trim).filter(|t| !t.is_empty() && Some(*t) != chord) {
+    if let Some(text) = beat.text.as_deref().map(trim_text).filter(|t| !t.is_empty() && Some(*t) != chord) {
         parts.push(text.to_owned());
     }
     (!parts.is_empty()).then(|| parts.join(" "))
@@ -219,7 +220,7 @@ fn bar_header(bar_index: usize, master: &MasterBar, prev: Option<&MasterBar>) ->
     } else if bar_index == 0 || prev.is_some_and(|p| p.time_signature != master.time_signature) {
         parts.push(format!("{}/{}", master.time_signature.numerator, master.time_signature.denominator));
     }
-    if let Some(title) = master.marker.as_ref().map(|m| kotlin_trim(&m.title)).filter(|t| !t.is_empty()) {
+    if let Some(title) = master.marker.as_ref().map(|m| trim_text(&m.title)).filter(|t| !t.is_empty()) {
         parts.push(format!("[{title}]"));
     }
     let endings: Vec<String> = (1..=30).filter(|n| master.alternate_ending_mask & (1 << (n - 1)) != 0).map(|n| format!("{n}.")).collect();
@@ -382,19 +383,6 @@ fn place(row: &mut Vec<u16>, col: usize, text: &str) {
     }
 }
 
-/// Kotlin's `Char.isWhitespace`: Rust's White_Space without U+0085, plus the separators U+001C..U+001F.
-fn kotlin_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || ('\u{1C}'..='\u{1F}').contains(&c)
-}
-
-fn kotlin_trim(s: &str) -> &str {
-    s.trim_matches(kotlin_space)
-}
-
-fn kotlin_trim_end(s: &str) -> &str {
-    s.trim_end_matches(kotlin_space)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,7 +394,5 @@ mod tests {
         assert_eq!(String::from_utf16_lossy(&row), "  ab cd");
         place(&mut row, 0, "e");
         assert_eq!(String::from_utf16_lossy(&row), "e ab cd");
-        assert_eq!(kotlin_trim("\u{1F} x\u{A0}"), "x");
-        assert_eq!(kotlin_trim("\u{85}x"), "\u{85}x");
     }
 }

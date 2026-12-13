@@ -265,6 +265,16 @@ pub struct LyricLine {
 
 /// Splits lyrics text into syllables: on ASCII white space (a no-break space joins), and after each '-' (the hyphen is
 /// kept: the word goes on).
+/// Kotlin's `Char.isWhitespace`, which text fields follow: Unicode White_Space without U+0085, plus U+001C..U+001F.
+pub fn is_text_space(c: char) -> bool {
+    (c.is_whitespace() && c != '\u{85}') || ('\u{1C}'..='\u{1F}').contains(&c)
+}
+
+/// The text without leading or trailing [`is_text_space`] characters.
+pub fn trim_text(s: &str) -> &str {
+    s.trim_matches(is_text_space)
+}
+
 pub fn lyric_syllables(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     for mut word in text.split([' ', '\t', '\n', '\x0B', '\x0C', '\r']).filter(|w| !w.is_empty()) {
