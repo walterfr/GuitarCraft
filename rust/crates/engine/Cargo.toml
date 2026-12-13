@@ -13,6 +13,7 @@ guitarcraft-export.workspace = true
 guitarcraft-formats.workspace = true
 guitarcraft-gp-format.workspace = true
 guitarcraft-model.workspace = true
+guitarcraft-render.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

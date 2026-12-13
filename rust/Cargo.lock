@@ -193,6 +193,7 @@ dependencies = [
  "guitarcraft-formats",
  "guitarcraft-gp-format",
  "guitarcraft-model",
+ "guitarcraft-render",
  "guitarcraft-testkit",
  "serde_json",
 ]
