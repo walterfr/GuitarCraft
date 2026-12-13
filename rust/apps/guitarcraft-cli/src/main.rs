@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 mod path_policy;
+mod steps;
 mod tools;
 
 use std::io::{BufRead, Write};
@@ -12,17 +13,22 @@ use std::{env, fs, io};
 use craft_mcp_server::{Info, Server};
 use guitarcraft_engine::{Document, export};
 use path_policy::PathPolicy;
+use steps::{command_list, run_steps, steps_from_words};
 use tools::{AutomationTools, score_info};
 
 const USAGE: &str = "Usage: guitarcraft-cli mcp --automation-read-root <dir> --automation-write-root <dir>
        guitarcraft-cli dump-score <file>
        guitarcraft-cli info <file>
        guitarcraft-cli convert <input> <output>
+       guitarcraft-cli commands
+       guitarcraft-cli edit <input> <output> <command> [name=value]... [-- <command> [name=value]...]...
 
 mcp: starts an MCP server on stdio. Both roots are required; no file outside them is ever read or written.
 dump-score: prints the parsed score as canonical JSON.
 info: prints title, artist, tempo and the tracks as JSON.
-convert: writes the score in the format of the output extension (.gp .musicxml .txt .svg .pdf).";
+convert: writes the score in the format of the output extension (.gp .musicxml .txt .svg .pdf).
+commands: prints every editing command with its parameters as JSON.
+edit: runs editing commands in order, at the cursor (start of the first bar; navigate.go_to moves it), then writes like convert.";
 
 const READ_ROOT: &str = "--automation-read-root";
 const WRITE_ROOT: &str = "--automation-write-root";
@@ -40,6 +46,8 @@ fn run(args: &[String], stdin: impl BufRead, mut stdout: impl Write, mut stderr:
         ["dump-score", file] => open(file).and_then(|doc| guitarcraft_model::dump_score(doc.score()).map_err(|e| e.to_string())),
         ["info", file] => open(file).and_then(|doc| score_info(doc.score()).map(|json| json + "\n")),
         ["convert", input, output] => open(input).and_then(|doc| convert(&doc, output)),
+        ["commands"] => serde_json::to_string_pretty(&command_list()).map(|json| json + "\n").map_err(|e| e.to_string()),
+        ["edit", input, output, words @ ..] if !words.is_empty() => edit(input, output, words),
         ["mcp", options @ ..] => return mcp(options, stdin, stdout, &mut stderr),
         _ => return usage(&mut stderr, ""),
     };
@@ -72,6 +80,13 @@ fn convert(doc: &Document, output: &str) -> Result<String, String> {
     let bytes = export(doc.score(), &extension)?;
     fs::write(output, bytes).map_err(|e| format!("Cannot write {output}: {e}"))?;
     Ok(format!("Wrote {output}\n"))
+}
+
+fn edit(input: &str, output: &str, words: &[&str]) -> Result<String, String> {
+    let steps = steps_from_words(words)?;
+    let mut doc = open(input)?;
+    run_steps(&mut doc, &steps)?;
+    convert(&doc, output)
 }
 
 fn mcp(options: &[&str], stdin: impl BufRead, stdout: impl Write, stderr: &mut impl Write) -> u8 {

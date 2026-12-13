@@ -134,7 +134,7 @@ fn mcp_session_initializes_lists_and_calls_every_tool() {
     // the next reply is the one for tools/list: the notification got none
     let list = s.request("tools/list", json!({}));
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["score_info", "convert", "transpose"]);
+    assert_eq!(names, ["score_info", "convert", "transpose", "list_commands", "edit"]);
 
     let info = s.call("score_info", json!({"path": "song.gp"}));
     assert!(!is_error(&info));
@@ -345,4 +345,59 @@ fn convert_writes_the_format_of_the_output_extension() {
         assert!(!target.exists(), "no fake .{ext} file");
         assert!(out.stdout.is_empty());
     }
+}
+
+fn fret_at(score: &Score, bar: usize) -> i32 {
+    score.tracks[0].bars[bar].voices[0].beats[0].notes.iter().find(|n| n.string == 1).map_or(-1, |n| n.fret)
+}
+
+#[test]
+fn mcp_lists_commands_and_edits_in_steps() {
+    let sb = Sandbox::new("edit");
+    let mut s = sb.server();
+    s.request("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}));
+    let list: Value = serde_json::from_str(text(&s.call("list_commands", json!({})))).unwrap();
+    assert!(list.as_array().unwrap().iter().any(|c| c["id"] == "note.set_fret"));
+
+    let steps = json!([
+        {"command": "navigate.go_to", "args": {"bar": 2, "string": 1}},
+        {"command": "note.set_fret", "args": {"fret": 9}},
+        {"command": "bar.append"},
+    ]);
+    let done = s.call("edit", json!({"input": "song.gp", "output": "edited/out.gp", "steps": steps}));
+    assert!(!is_error(&done), "{}", text(&done));
+    assert!(text(&done).starts_with("Ran 3 command(s). Wrote "));
+    let edited = load(&sb.write.join("edited/out.gp"));
+    assert_eq!(fret_at(&edited, 1), 9);
+    assert_eq!(edited.master_bars.len(), sb.score.master_bars.len() + 1);
+
+    let bad = s.call(
+        "edit",
+        json!({"input": "song.gp", "output": "bad.gp", "steps": [{"command": "bar.append"}, {"command": "note.set_fret", "args": {"fret": -1}}]}),
+    );
+    assert!(is_error(&bad) && text(&bad).starts_with("Step 2 (note.set_fret)"), "{}", text(&bad));
+    assert!(!sb.write.join("bad.gp").exists(), "a failed edit must write nothing");
+    let outside = s.call("edit", json!({"input": "song.gp", "output": "../x.gp", "steps": [{"command": "bar.append"}]}));
+    assert!(is_error(&outside));
+    assert_eq!(s.finish().0, Some(0));
+}
+
+#[test]
+fn cli_edit_runs_steps_and_lists_commands() {
+    let sb = Sandbox::new("cli-edit");
+    let (input, output) = (sb.read.join("song.gp"), sb.write.join("out.musicxml"));
+    let ok = cli(&["edit", path(&input), path(&output), "navigate.go_to", "bar=1", "string=1", "--", "note.set_fret", "fret=12"]);
+    assert_eq!(ok.status.code(), Some(0), "{}", String::from_utf8_lossy(&ok.stderr));
+    assert_eq!(fret_at(&load(&output), 0), 12);
+
+    let bad = cli(&["edit", path(&input), path(&sb.write.join("bad.gp")), "note.set_fret", "fret=twelve"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("'fret' must be a whole number"));
+    assert!(!sb.write.join("bad.gp").exists());
+    assert_eq!(cli(&["edit", path(&input), path(&output)]).status.code(), Some(2));
+
+    let listed = cli(&["commands"]);
+    assert_eq!(listed.status.code(), Some(0));
+    let list: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(list.as_array().unwrap().len() > 90);
 }

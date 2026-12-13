@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::path_policy::{PathPolicy, display};
+use crate::steps::{command_list, run_steps};
 
 /// Largest transposition the `transpose` tool accepts, in semitones (ten octaves either way).
 const MAX_SEMITONES: i64 = 120;
@@ -41,6 +42,13 @@ impl AutomationTools {
                 doc.editor_mut().transpose_score(semitones);
                 self.write(doc.score(), output)
             }
+            "list_commands" => serde_json::to_string(&command_list()).map_err(|e| e.to_string()),
+            "edit" => {
+                let output = string_arg(args, "output")?;
+                let mut doc = self.load(string_arg(args, "input")?)?;
+                let count = run_steps(&mut doc, &args["steps"])?;
+                self.write(doc.score(), output).map(|wrote| format!("Ran {count} command(s). {wrote}"))
+            }
             _ => Err(format!("Unknown tool: {name}")),
         }
     }
@@ -64,7 +72,7 @@ impl AutomationTools {
 
 impl Tools for AutomationTools {
     fn instructions(&self) -> String {
-        "Inspect and convert guitar tablature scores. Reads stay inside the read root, writes inside the write root; relative paths resolve against \
+        "Inspect, convert and edit guitar tablature scores. Reads stay inside the read root, writes inside the write root; relative paths resolve against \
          the matching root and '..' is refused."
             .into()
     }
@@ -94,6 +102,25 @@ impl Tools for AutomationTools {
                 object(
                     json!({"input": input, "output": output, "semitones": {"type": "integer", "description": "Semitones, positive up."}}),
                     &["input", "output", "semitones"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "list_commands",
+                "List editing commands",
+                "Every editing command the edit tool runs: id, label, menu, shortcut and typed parameters (positions are 1-based).",
+                object(json!({}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "edit",
+                "Edit score",
+                "Run editing commands in order on a score and write the result (format from the output extension, as convert). Commands act at \
+                 the cursor, which starts on the first beat of the first bar; navigate.go_to moves it. Stops at the first failing step and \
+                 writes nothing then.",
+                object(
+                    json!({"input": input, "output": output, "steps": {"type": "array", "description": "Steps in order: {\"command\": id, \"args\": {...}}; ids from list_commands.", "items": {"type": "object", "properties": {"command": {"type": "string"}, "args": {"type": "object"}}, "required": ["command"]}}}),
+                    &["input", "output", "steps"],
                 ),
                 Effect::Files,
             ),
