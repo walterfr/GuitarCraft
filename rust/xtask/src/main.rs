@@ -5,7 +5,7 @@ use std::process::{Command, ExitCode};
 
 /// Crate name (without `guitarcraft-`) → layer. A crate may depend only on its own layer or lower ones.
 const LAYERS: &[(&str, u8)] =
-    &[("model", 1), ("gp-format", 2), ("formats", 2), ("testkit", 2), ("notation", 3), ("render", 3), ("export", 4), ("edit", 4)];
+    &[("model", 1), ("gp-format", 2), ("formats", 2), ("testkit", 2), ("notation", 3), ("render", 3), ("export", 4), ("edit", 4), ("engine", 5)];
 const UI_LAYER: u8 = 6;
 const UI_CRATES: &[&str] = &["craft-ui", "egui", "eframe", "winit", "egui_kittest", "rfd"];
 const EXEMPT: &[&str] = &["guitarcraft", "guitarcraft-cli", "xtask"];

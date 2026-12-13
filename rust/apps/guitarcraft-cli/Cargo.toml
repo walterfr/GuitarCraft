@@ -1,0 +1,24 @@
+[package]
+name = "guitarcraft-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+craft-mcp-server.workspace = true
+guitarcraft-edit.workspace = true
+guitarcraft-engine.workspace = true
+guitarcraft-export.workspace = true
+guitarcraft-formats.workspace = true
+guitarcraft-gp-format.workspace = true
+guitarcraft-model.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+guitarcraft-testkit.workspace = true
+
+[lints]
+workspace = true

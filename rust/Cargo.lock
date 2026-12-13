@@ -65,6 +65,14 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
 
 [[package]]
+name = "craft-mcp-server"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "craft-xml"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
@@ -153,12 +161,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "guitarcraft-cli"
+version = "0.0.0"
+dependencies = [
+ "craft-mcp-server",
+ "guitarcraft-edit",
+ "guitarcraft-engine",
+ "guitarcraft-export",
+ "guitarcraft-formats",
+ "guitarcraft-gp-format",
+ "guitarcraft-model",
+ "guitarcraft-testkit",
+ "serde_json",
+]
+
+[[package]]
 name = "guitarcraft-edit"
 version = "0.0.0"
 dependencies = [
  "guitarcraft-formats",
  "guitarcraft-model",
  "guitarcraft-testkit",
+]
+
+[[package]]
+name = "guitarcraft-engine"
+version = "0.0.0"
+dependencies = [
+ "guitarcraft-edit",
+ "guitarcraft-export",
+ "guitarcraft-formats",
+ "guitarcraft-gp-format",
+ "guitarcraft-model",
+ "guitarcraft-testkit",
+ "serde_json",
 ]
 
 [[package]]
