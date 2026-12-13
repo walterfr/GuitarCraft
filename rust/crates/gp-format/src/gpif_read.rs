@@ -1,6 +1,6 @@
 //! GPIF XML reader: bars, voices, beats, notes and rhythms are flat lists that refer to each other by id.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
 
 use craft_xml::{El, Limits, Node, Options, UnknownEntity};
@@ -265,7 +265,8 @@ fn master_bar(i: usize, el: &El) -> MasterBar {
     }
 }
 
-fn directions(el: &El) -> BTreeSet<BarDirection> {
+/// Targets first, then jumps, as the Kotlin app reads them.
+fn directions(el: &El) -> Vec<BarDirection> {
     let direction = |el: &El| match (el.name.as_str(), el.text().trim().to_ascii_lowercase().as_str()) {
         ("Target", "segno") => Some(BarDirection::Segno),
         ("Target", "coda") => Some(BarDirection::Coda),
@@ -278,7 +279,13 @@ fn directions(el: &El) -> BTreeSet<BarDirection> {
         ("Jump", "dalsegnoalfine") => Some(BarDirection::DsAlFine),
         _ => None,
     };
-    el.elements().filter_map(direction).collect()
+    let mut out: Vec<BarDirection> = Vec::new();
+    for d in el.elements().filter(|e| e.name == "Target").chain(el.elements().filter(|e| e.name == "Jump")).filter_map(direction) {
+        if !out.contains(&d) {
+            out.push(d);
+        }
+    }
+    out
 }
 
 struct TrackMeta {

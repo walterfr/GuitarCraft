@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use craft_zip::{Compression, Writer};
 use guitarcraft_formats::{Error, load, read_json_tab, read_musicxml, write_musicxml};
 use guitarcraft_gp_format::{read_gp, write_gp};
-use guitarcraft_model::{Bar, Beat, Duration, Note, Score, Track, Voice, dump_score};
+use guitarcraft_model::{Bar, BarDirection, Beat, Duration, Note, Score, Track, Voice, dump_score};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 use sha2::{Digest, Sha256};
 
@@ -85,6 +85,15 @@ fn the_loader_refuses_what_it_does_not_know() {
     let xml = std::fs::read(repo("fixtures/formats/musicxml_two_staff.musicxml")).unwrap();
     let decorated = [b"\xEF\xBB\xBF \n<!-- note -->\n<!DOCTYPE score-partwise>\n".as_slice(), &xml].concat();
     assert!(load(&decorated).unwrap() == read_musicxml(&xml).unwrap());
+}
+
+/// Directions keep the order of the file, as in the Kotlin app.
+#[test]
+fn musicxml_directions_keep_their_order() {
+    let mut score = load(&fixtures()[0].bytes).unwrap();
+    score.master_bars[1].directions = vec![BarDirection::Fine, BarDirection::Segno];
+    let read = read_musicxml(write_musicxml(&score).as_bytes()).unwrap();
+    assert_eq!(read.master_bars[1].directions, [BarDirection::Fine, BarDirection::Segno]);
 }
 
 #[test]

@@ -96,8 +96,9 @@ pub struct MasterBar {
     pub is_double_bar: bool,
     pub marker: Option<Marker>,
     pub triplet_feel: TripletFeel,
+    /// In the order they were read or added, each at most once.
     #[serde(serialize_with = "dump::sorted_names")]
-    pub directions: BTreeSet<BarDirection>,
+    pub directions: Vec<BarDirection>,
     /// Free time (senza misura): no time signature shown, bar length = sum of beats.
     pub is_free_time: bool,
     /// Pickup (anacrusis) bar; only meaningful on bar 0. Bar length = sum of beats. Bars stay 1-based.
@@ -140,6 +141,13 @@ impl MasterBar {
     }
 
     /// The barline drawn at the end: `barline`, or a double bar when it is normal and `is_double_bar` is set.
+    /// Adds a direction unless the bar already has it.
+    pub fn add_direction(&mut self, direction: BarDirection) {
+        if !self.directions.contains(&direction) {
+            self.directions.push(direction);
+        }
+    }
+
     pub fn end_barline(&self) -> BarlineStyle {
         if self.barline == BarlineStyle::Normal && self.is_double_bar { BarlineStyle::Double } else { self.barline }
     }

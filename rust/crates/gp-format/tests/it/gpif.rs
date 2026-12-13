@@ -85,6 +85,15 @@ fn gp_round_trip_keeps_the_rest_of_the_model() {
     assert!(saved == score);
 }
 
+/// The Kotlin app reads a bar's targets before its jumps and keeps that order, which the exports show.
+#[test]
+fn directions_come_back_targets_first_in_file_order() {
+    let mut score = solo();
+    score.master_bars[0].directions = vec![BarDirection::Dc, BarDirection::Fine, BarDirection::Segno];
+    let saved = read_gp(&write_gp(&score).unwrap()).unwrap();
+    assert_eq!(saved.master_bars[0].directions, [BarDirection::Fine, BarDirection::Segno, BarDirection::Dc]);
+}
+
 fn gpif(tracks: &str, body: &str) -> Vec<u8> {
     format!(
         "<?xml version=\"1.0\"?><GPIF><MasterTrack><Automations>

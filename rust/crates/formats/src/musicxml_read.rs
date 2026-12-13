@@ -105,7 +105,7 @@ struct MeasureMeta {
     is_double_bar: bool,
     marker: Option<Marker>,
     initial_tempo: Option<i32>,
-    directions: BTreeSet<BarDirection>,
+    directions: Vec<BarDirection>,
     is_free_time: bool,
     is_anacrusis: bool,
     barline: BarlineStyle,
@@ -230,7 +230,7 @@ fn master_bar(i: usize, parts: &[ParsedPart], detected_tempo: &mut Option<i32>) 
         if bar.barline == BarlineStyle::Normal {
             bar.barline = meta.barline;
         }
-        bar.directions.extend(&meta.directions);
+        meta.directions.iter().for_each(|&d| bar.add_direction(d));
         if bar.marker.is_none() {
             bar.marker.clone_from(&meta.marker);
         }
@@ -363,7 +363,7 @@ struct MeasureReader<'s> {
     first_tempo: Option<i32>,
     pending_text: Option<String>,
     pending_chord: Option<String>,
-    directions: BTreeSet<BarDirection>,
+    directions: Vec<BarDirection>,
     pending_graces: Vec<(i32, GraceNote)>,
     beat_graces: Vec<(BeatKey, Vec<(i32, GraceNote)>)>,
     tick: i64,
@@ -389,7 +389,7 @@ impl<'s> MeasureReader<'s> {
             first_tempo: None,
             pending_text: None,
             pending_chord: None,
-            directions: BTreeSet::new(),
+            directions: Vec::new(),
             pending_graces: Vec::new(),
             beat_graces: Vec::new(),
             tick: 0,
@@ -444,7 +444,9 @@ impl<'s> MeasureReader<'s> {
         if self.marker.is_none() {
             self.marker = d.rehearsal.map(|title| Marker { title, color_rgb: MARKER_COLOR });
         }
-        self.directions.extend(d.bar_direction);
+        if let Some(direction) = d.bar_direction.filter(|d| !self.directions.contains(d)) {
+            self.directions.push(direction);
+        }
         if d.words.is_some() {
             self.pending_text = d.words;
         }

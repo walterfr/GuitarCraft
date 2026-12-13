@@ -96,7 +96,7 @@ fn empty_bars_collapse_into_multirests_until_something_is_marked() {
     let rest = || Beat { is_rest: true, ..Beat::default() };
     let note = || Beat { notes: vec![Note { string: 1, fret: 3, ..Note::default() }], ..Beat::default() };
     let mut master_bars: Vec<MasterBar> = (0..9).map(|i| MasterBar { index: i, ..MasterBar::default() }).collect();
-    master_bars[4].directions.insert(BarDirection::Segno);
+    master_bars[4].add_direction(BarDirection::Segno);
     for mb in &mut master_bars[7..] {
         mb.time_signature = TimeSignature { numerator: 3, denominator: 4 };
     }

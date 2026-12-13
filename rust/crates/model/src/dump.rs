@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 
@@ -63,8 +61,13 @@ fn write_string(s: &str, out: &mut String) {
 }
 
 /// Serializes a set of unit-variant enums as names in alphabetical order.
-pub(crate) fn sorted_names<T: Serialize, S: Serializer>(set: &BTreeSet<T>, serializer: S) -> Result<S::Ok, S::Error> {
-    let mut names = set.iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>().map_err(serde::ser::Error::custom)?;
+pub(crate) fn sorted_names<'a, C, T, S>(set: &'a C, serializer: S) -> Result<S::Ok, S::Error>
+where
+    &'a C: IntoIterator<Item = &'a T>,
+    T: Serialize + 'a,
+    S: Serializer,
+{
+    let mut names = set.into_iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>().map_err(serde::ser::Error::custom)?;
     names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
     names.serialize(serializer)
 }
