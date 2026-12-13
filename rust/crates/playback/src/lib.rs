@@ -5,6 +5,7 @@
 mod fx;
 mod midi;
 mod sequencer;
+mod wav;
 mod waveform;
 
 pub use fx::TrackFxProcessor;
@@ -13,4 +14,5 @@ pub use sequencer::{
     BarTickRange, MidiEvent, PPQ, SequencedScore, SpeedTrainerConfig, TrackMixState, compute_beat_ticks, expand_play_order, format_playback_time,
     sequence, ticks_to_ms,
 };
+pub use wav::{DEFAULT_SAMPLE_RATE, render_wav, render_wav_sequence};
 pub use waveform::extract_peaks;

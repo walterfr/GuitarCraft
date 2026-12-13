@@ -3,4 +3,5 @@ mod common;
 mod fx;
 mod midi;
 mod sequencer;
+mod wav;
 mod waveform;

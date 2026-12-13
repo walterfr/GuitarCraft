@@ -12,11 +12,11 @@ fn round_half_up(x: f64) -> f64 {
     if x - floor >= 0.5 { floor + 1.0 } else { floor }
 }
 
-fn round_long(x: f64) -> i64 {
+pub(crate) fn round_long(x: f64) -> i64 {
     round_half_up(x) as i64
 }
 
-fn round_int(x: f64) -> i32 {
+pub(crate) fn round_int(x: f64) -> i32 {
     round_half_up(x) as i32
 }
 
