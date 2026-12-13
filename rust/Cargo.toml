@@ -19,7 +19,9 @@ guitarcraft-notation = { path = "crates/notation" }
 guitarcraft-render = { path = "crates/render" }
 guitarcraft-export = { path = "crates/export" }
 guitarcraft-model = { path = "crates/model" }
+guitarcraft-playback = { path = "crates/playback" }
 guitarcraft-testkit = { path = "crates/testkit" }
+guitarcraft-tuner = { path = "crates/tuner" }
 
 # Every craft-libs crate is taken at this same rev.
 craft-codepage = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
