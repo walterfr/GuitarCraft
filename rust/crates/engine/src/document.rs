@@ -1,7 +1,7 @@
 //! The open score: its editor and whether it changed since it was opened or saved, plus writing it in every format.
 
 use guitarcraft_edit::{ScoreCursor, ScoreEditor};
-use guitarcraft_model::Score;
+use guitarcraft_model::{Bar, Beat, Score};
 use guitarcraft_render::{PageSize, render};
 
 /// Output extensions [`export`] writes, lower case and without the dot.
@@ -11,11 +11,15 @@ pub const EXPORT_EXTENSIONS: &[&str] = &["gp", "musicxml", "txt", "svg", "pdf"];
 pub struct Document {
     editor: ScoreEditor,
     saved: Score,
+    /// Beats copied or cut by `edit.copy` / `edit.cut`.
+    pub(crate) clipboard: Vec<Beat>,
+    /// The bar copied by `bar.copy`.
+    pub(crate) bar_clipboard: Option<Bar>,
 }
 
 impl Document {
     pub fn new(score: Score) -> Self {
-        Self { saved: score.clone(), editor: ScoreEditor::new(score, ScoreCursor::default()) }
+        Self { saved: score.clone(), editor: ScoreEditor::new(score, ScoreCursor::default()), clipboard: Vec::new(), bar_clipboard: None }
     }
 
     /// Reads any format the loader knows (`.gp3 .gp4 .gp5 .gpx .gp .musicxml .xml .mxl .json`).
