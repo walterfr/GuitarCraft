@@ -11,6 +11,7 @@ repository = "https://github.com/walterfr/GuitarCraft"
 publish = false
 
 [workspace.dependencies]
+guitarcraft-edit = { path = "crates/edit" }
 guitarcraft-formats = { path = "crates/formats" }
 guitarcraft-gp-format = { path = "crates/gp-format" }
 guitarcraft-notation = { path = "crates/notation" }

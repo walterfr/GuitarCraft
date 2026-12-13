@@ -153,6 +153,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "guitarcraft-edit"
+version = "0.0.0"
+dependencies = [
+ "guitarcraft-model",
+ "guitarcraft-testkit",
+]
+
+[[package]]
 name = "guitarcraft-export"
 version = "0.0.0"
 dependencies = [
