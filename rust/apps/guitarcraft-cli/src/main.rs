@@ -26,7 +26,7 @@ const USAGE: &str = "Usage: guitarcraft-cli mcp --automation-read-root <dir> --a
 mcp: starts an MCP server on stdio. Both roots are required; no file outside them is ever read or written.
 dump-score: prints the parsed score as canonical JSON.
 info: prints title, artist, tempo and the tracks as JSON.
-convert: writes the score in the format of the output extension (.gp .musicxml .txt .svg .pdf).
+convert: writes the score in the format of the output extension (.gp .musicxml .mid .txt .svg .pdf).
 commands: prints every editing command with its parameters as JSON.
 edit: runs editing commands in order, at the cursor (start of the first bar; navigate.go_to moves it), then writes like convert.";
 

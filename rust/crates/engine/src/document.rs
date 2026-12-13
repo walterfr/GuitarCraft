@@ -5,7 +5,7 @@ use guitarcraft_model::{Bar, Beat, Score};
 use guitarcraft_render::{PageSize, render};
 
 /// Output extensions [`export`] writes, lower case and without the dot.
-pub const EXPORT_EXTENSIONS: &[&str] = &["gp", "musicxml", "txt", "svg", "pdf"];
+pub const EXPORT_EXTENSIONS: &[&str] = &["gp", "musicxml", "mid", "txt", "svg", "pdf"];
 
 /// One open score.
 pub struct Document {
@@ -50,7 +50,7 @@ impl Document {
 }
 
 /// The score written in the format of `extension` (case ignored, no dot), with the defaults of the Kotlin app:
-/// track 0, standard notation, A4 pages and 4 bars a line of text tablature. MIDI and WAV wait for the sequencer.
+/// track 0, standard notation, A4 pages and 4 bars a line of text tablature. WAV waits for the audio renderer.
 pub fn export(score: &Score, extension: &str) -> Result<Vec<u8>, String> {
     match extension.to_ascii_lowercase().as_str() {
         "gp" => guitarcraft_gp_format::write_gp(score).map_err(|e| e.to_string()),
@@ -58,7 +58,8 @@ pub fn export(score: &Score, extension: &str) -> Result<Vec<u8>, String> {
         "txt" => Ok(guitarcraft_export::write_ascii(score, 0, 4).into_bytes()),
         "svg" => Ok(guitarcraft_export::write_svg(&render(score, 0, true, PageSize::A4)).into_bytes()),
         "pdf" => Ok(guitarcraft_export::write_pdf(&render(score, 0, true, PageSize::A4))),
-        "mid" | "wav" => Err(format!(".{extension} export is not available yet: it needs the playback sequencer")),
-        other => Err(format!("Unsupported output extension '.{other}' (use .gp .musicxml .txt .svg .pdf)")),
+        "mid" => Ok(guitarcraft_playback::write_midi(score)),
+        "wav" => Err(".wav export is not available yet: it needs the audio renderer".into()),
+        other => Err(format!("Unsupported output extension '.{other}' (use .gp .musicxml .mid .txt .svg .pdf)")),
     }
 }
