@@ -141,7 +141,6 @@ impl MasterBar {
         !self.is_free_time && prev.is_none_or(|p| p.is_free_time || p.time_signature != self.time_signature)
     }
 
-    /// The barline drawn at the end: `barline`, or a double bar when it is normal and `is_double_bar` is set.
     /// Adds a direction unless the bar already has it.
     pub fn add_direction(&mut self, direction: BarDirection) {
         if !self.directions.contains(&direction) {
@@ -149,6 +148,7 @@ impl MasterBar {
         }
     }
 
+    /// The barline drawn at the end: `barline`, or a double bar when it is normal and `is_double_bar` is set.
     pub fn end_barline(&self) -> BarlineStyle {
         if self.barline == BarlineStyle::Normal && self.is_double_bar { BarlineStyle::Double } else { self.barline }
     }
