@@ -259,6 +259,7 @@ dependencies = [
  "guitarcraft-formats",
  "guitarcraft-model",
  "guitarcraft-testkit",
+ "sha2",
 ]
 
 [[package]]

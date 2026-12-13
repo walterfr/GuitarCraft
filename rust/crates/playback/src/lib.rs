@@ -1,5 +1,6 @@
 //! Playback without a GUI: the 960 PPQ sequencer, per-track mix and effects, MIDI and WAV
 //! rendering, and the waveform peaks of a backing track.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 mod fx;
 mod midi;
@@ -7,4 +8,9 @@ mod sequencer;
 mod waveform;
 
 pub use fx::TrackFxProcessor;
+pub use midi::{write_midi, write_midi_sequence};
+pub use sequencer::{
+    BarTickRange, MidiEvent, PPQ, SequencedScore, SpeedTrainerConfig, TrackMixState, compute_beat_ticks, expand_play_order, format_playback_time,
+    sequence, ticks_to_ms,
+};
 pub use waveform::extract_peaks;

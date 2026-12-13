@@ -1,3 +1,6 @@
-//! Integration tests.
+//! Integration tests, ported from the Kotlin audio tests.
+mod common;
 mod fx;
+mod midi;
+mod sequencer;
 mod waveform;

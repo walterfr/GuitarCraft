@@ -13,6 +13,7 @@ guitarcraft-model.workspace = true
 [dev-dependencies]
 guitarcraft-formats.workspace = true
 guitarcraft-testkit.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true
