@@ -172,6 +172,7 @@ dependencies = [
  "guitarcraft-gp-format",
  "guitarcraft-model",
  "guitarcraft-testkit",
+ "serde",
  "serde_json",
 ]
 

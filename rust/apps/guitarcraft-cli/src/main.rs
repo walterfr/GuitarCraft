@@ -1,4 +1,109 @@
 //! `guitarcraft-cli`: headless score commands and the automation (MCP) server.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
-fn main() {}
+mod path_policy;
+mod tools;
+
+use std::io::{BufRead, Write};
+use std::path::Path;
+use std::process::ExitCode;
+use std::{env, fs, io};
+
+use craft_mcp_server::{Info, Server};
+use guitarcraft_engine::{Document, export};
+use path_policy::PathPolicy;
+use tools::{AutomationTools, score_info};
+
+const USAGE: &str = "Usage: guitarcraft-cli mcp --automation-read-root <dir> --automation-write-root <dir>
+       guitarcraft-cli dump-score <file>
+       guitarcraft-cli info <file>
+       guitarcraft-cli convert <input> <output>
+
+mcp: starts an MCP server on stdio. Both roots are required; no file outside them is ever read or written.
+dump-score: prints the parsed score as canonical JSON.
+info: prints title, artist, tempo and the tracks as JSON.
+convert: writes the score in the format of the output extension (.gp .musicxml .txt .svg .pdf).";
+
+const READ_ROOT: &str = "--automation-read-root";
+const WRITE_ROOT: &str = "--automation-write-root";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let code = run(&args, io::stdin().lock(), io::stdout().lock(), io::stderr().lock());
+    ExitCode::from(code)
+}
+
+/// Runs one command; returns the exit code. stdout carries only the result or protocol messages.
+fn run(args: &[String], stdin: impl BufRead, mut stdout: impl Write, mut stderr: impl Write) -> u8 {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let outcome = match args.as_slice() {
+        ["dump-score", file] => open(file).and_then(|doc| guitarcraft_model::dump_score(doc.score()).map_err(|e| e.to_string())),
+        ["info", file] => open(file).and_then(|doc| score_info(doc.score()).map(|json| json + "\n")),
+        ["convert", input, output] => open(input).and_then(|doc| convert(&doc, output)),
+        ["mcp", options @ ..] => return mcp(options, stdin, stdout, &mut stderr),
+        _ => return usage(&mut stderr, ""),
+    };
+    match outcome {
+        Ok(text) => match stdout.write_all(text.as_bytes()).and_then(|()| stdout.flush()) {
+            Ok(()) => 0,
+            Err(e) => fail(&mut stderr, &e.to_string()),
+        },
+        Err(message) => fail(&mut stderr, &message),
+    }
+}
+
+fn fail(stderr: &mut impl Write, message: &str) -> u8 {
+    let _ = writeln!(stderr, "{message}");
+    1
+}
+
+fn usage(stderr: &mut impl Write, problem: &str) -> u8 {
+    let _ = writeln!(stderr, "{problem}{USAGE}");
+    2
+}
+
+fn open(file: &str) -> Result<Document, String> {
+    let bytes = fs::read(file).map_err(|e| format!("Cannot read {file}: {e}"))?;
+    Document::from_bytes(&bytes).map_err(|e| format!("Cannot read {file}: {e}"))
+}
+
+fn convert(doc: &Document, output: &str) -> Result<String, String> {
+    let extension = Path::new(output).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let bytes = export(doc.score(), &extension)?;
+    fs::write(output, bytes).map_err(|e| format!("Cannot write {output}: {e}"))?;
+    Ok(format!("Wrote {output}\n"))
+}
+
+fn mcp(options: &[&str], stdin: impl BufRead, stdout: impl Write, stderr: &mut impl Write) -> u8 {
+    let (mut read, mut write) = (None, None);
+    let mut rest = options.iter();
+    while let Some(&key) = rest.next() {
+        let slot = match key {
+            READ_ROOT => &mut read,
+            WRITE_ROOT => &mut write,
+            _ => return usage(stderr, &format!("Unknown or incomplete option: {key}\n")),
+        };
+        match rest.next() {
+            Some(&value) => *slot = Some(value),
+            None => return usage(stderr, &format!("Unknown or incomplete option: {key}\n")),
+        }
+    }
+    let policy = existing_dir(READ_ROOT, read)
+        .and_then(|r| existing_dir(WRITE_ROOT, write).map(|w| (r, w)))
+        .and_then(|(r, w)| PathPolicy::new(Path::new(r), Path::new(w)).map_err(|e| format!("{e}\n")));
+    let policy = match policy {
+        Ok(policy) => policy,
+        Err(problem) => return usage(stderr, &problem),
+    };
+    let info = Info { name: "guitarcraft-cli", title: "GuitarCraft", version: env!("CARGO_PKG_VERSION"), max_line: 1 << 20 };
+    let mut server = Server::new(info, AutomationTools::new(policy))
+        .with_options(craft_mcp_server::Options { tool_errors_as_results: true, ..Default::default() });
+    match server.serve(stdin, stdout) {
+        Ok(()) => 0,
+        Err(e) => fail(stderr, &e.to_string()),
+    }
+}
+
+fn existing_dir<'a>(name: &str, value: Option<&'a str>) -> Result<&'a str, String> {
+    value.filter(|d| Path::new(d).is_dir()).ok_or_else(|| format!("{name} is required and must be an existing directory\n"))
+}
