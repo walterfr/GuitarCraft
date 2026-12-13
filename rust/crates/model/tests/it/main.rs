@@ -1,5 +1,7 @@
 use std::path::Path;
 
+mod theory;
+
 use guitarcraft_model::{BarDirection, MasterBar, Score, dump_score};
 
 /// The dumps come from the Kotlin app: reading one into the model and dumping it again must lose and change nothing.
