@@ -167,7 +167,7 @@ impl State {
         }
     }
 
-    fn change_prefs(&mut self, f: impl FnOnce(&mut Prefs)) {
+    pub(crate) fn change_prefs(&mut self, f: impl FnOnce(&mut Prefs)) {
         if let Some(problem) = self.files.change(f) {
             self.problem = Some(problem);
         }
