@@ -9,14 +9,19 @@ publish.workspace = true
 
 [dependencies]
 craft-behavior.workspace = true
+craft-dialogs.workspace = true
+craft-settings.workspace = true
 craft-sf2.workspace = true
 craft-ui = { workspace = true, features = ["app"] }
 egui.workspace = true
+guitarcraft-edit.workspace = true
 guitarcraft-audio-out.workspace = true
 guitarcraft-engine.workspace = true
 guitarcraft-model.workspace = true
 guitarcraft-playback.workspace = true
 guitarcraft-render.workspace = true
+raw-window-handle = "0.6"
+serde.workspace = true
 
 [lints]
 workspace = true

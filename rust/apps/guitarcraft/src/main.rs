@@ -2,7 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
+mod files;
 mod score_view;
+mod settings;
 
 use craft_behavior::placement::Defaults;
 use craft_ui::buttons::Button;
@@ -13,10 +15,11 @@ use craft_ui::runtime::env::{RootEnv, WindowKey};
 use craft_ui::runtime::frame::FrameInput;
 use craft_ui::shell::AppShell;
 use craft_ui::shell::app::{AppSpec, ShellApp};
+use craft_ui::shell::embed::CloseDecision;
 use egui::Ui;
 use guitarcraft_audio_out::AudioOut;
 use guitarcraft_engine::Document;
-use guitarcraft_playback::{Player, PluckSynth, sequence};
+use guitarcraft_playback::{Player, PluckSynth, Sampler, Synth, sequence};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,10 +35,13 @@ struct State {
     /// The last problem, shown in the options bar until the next action.
     problem: Option<String>,
     audio: Option<(AudioOut, Arc<Mutex<Player>>)>,
+    files: files::Files,
 }
 
 struct Open {
     name: String,
+    /// Where the score was opened from or last saved to.
+    path: Option<std::path::PathBuf>,
     doc: Document,
     track: usize,
     view: score_view::ScoreView,
@@ -47,7 +53,7 @@ impl State {
         match Document::from_bytes(bytes) {
             Ok(doc) => {
                 let view = score_view::ScoreView::new(doc.score(), 0);
-                self.open = Some(Open { name: name.to_owned(), doc, track: 0, view });
+                self.open = Some(Open { name: name.to_owned(), path: None, doc, track: 0, view });
                 self.problem = None;
             }
             Err(e) => self.problem = Some(format!("Cannot open {name}: {e}")),
@@ -65,7 +71,7 @@ impl State {
     fn open_dropped(&mut self, file: &OsFile) {
         match (&file.bytes, &file.path) {
             (Some(bytes), _) => self.open_bytes(&file.name, bytes),
-            (None, Some(path)) => self.open_path(path),
+            (None, Some(path)) => self.request(files::Action::Path(path.clone())),
             (None, None) => self.problem = Some(format!("{}: the file has no content", file.name)),
         }
     }
@@ -91,8 +97,19 @@ impl State {
         }
         let Some(open) = &self.open else { return };
         let seq = sequence(open.doc.score());
+        let font = match self.files.soundfont() {
+            Ok(font) => font,
+            Err(e) => {
+                self.problem = Some(format!("{e}; playing with the built-in sound"));
+                None
+            }
+        };
         match AudioOut::start(|rate| {
-            let mut player = Player::new(Box::new(PluckSynth::new(rate)), rate);
+            let synth: Box<dyn Synth> = match font {
+                Some(font) => Box::new(Sampler::new(font, rate)),
+                None => Box::new(PluckSynth::new(rate)),
+            };
+            let mut player = Player::new(synth, rate);
             player.load(seq);
             player.play();
             Ok(player)
@@ -116,6 +133,7 @@ impl State {
 
 fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     ui.horizontal(|ui| {
+        state.file_menu(ui);
         let open = state.open.is_some();
         let play_label = if state.playing() { "Pause" } else { "Play" };
         if Button::new(play_label).enabled(open).show(ui).clicked() {
@@ -162,6 +180,10 @@ impl ShellApp for App {
         FrameInput::new(RootEnv::default())
     }
 
+    fn close_requested(&mut self) -> CloseDecision {
+        self.state.close_requested()
+    }
+
     fn ui(&mut self, ui: &mut Ui) {
         if self.state.playing() {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
@@ -169,7 +191,7 @@ impl ShellApp for App {
         if ui.input(|i| i.key_pressed(egui::Key::Space)) && self.state.open.is_some() {
             self.state.toggle_play();
         }
-        let title = self.state.open.as_ref().map_or_else(|| TITLE.to_owned(), |o| format!("{} — {TITLE}", o.name));
+        let title = self.state.window_title(TITLE);
         let dropped = DropVeil::new("Drop a score to open it")
             .show_with_files(ui, |ui, _| {
                 AppShell::new(WindowKey::main())
@@ -184,16 +206,20 @@ impl ShellApp for App {
         if let Some(file) = dropped.and_then(|files| files.files.into_iter().next()) {
             self.state.open_dropped(&file);
         }
+        self.state.files_frame(ui);
     }
 }
 
 fn main() {
     let mut state = State::default();
     if let Some(path) = std::env::args_os().nth(1) {
-        state.open_path(std::path::Path::new(&path));
+        state.open_file(std::path::Path::new(&path));
     }
     let spec = AppSpec::new("guitarcraft", TITLE, Defaults::new(WINDOW, WINDOW_MIN));
-    if let Err(error) = craft_ui::shell::app::run(spec, move |_| App { state }) {
+    if let Err(error) = craft_ui::shell::app::run(spec, move |ctx| {
+        state.files.attach(ctx);
+        App { state }
+    }) {
         eprintln!("{error}");
         std::process::exit(1);
     }
