@@ -2,6 +2,7 @@
 mod common;
 mod fx;
 mod midi;
+mod pluck;
 mod sampler;
 mod sequencer;
 mod wav;
