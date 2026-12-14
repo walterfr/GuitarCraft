@@ -155,10 +155,104 @@ impl AudioOut {
     }
 }
 
+/// Mono samples the microphone stream keeps: enough for the lowest bass note at any rate.
+const INPUT_KEEP: usize = 16384;
+
+/// The default input device, recording into a sliding window of the latest mono samples. Dropping it stops the capture.
+pub struct AudioIn {
+    _stream: cpal::Stream,
+    window: Arc<Mutex<Vec<f32>>>,
+    rate: u32,
+}
+
+fn input_stream<T: cpal::SizedSample>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    window: Arc<Mutex<Vec<f32>>>,
+    failed: Arc<AtomicU64>,
+) -> Result<cpal::Stream, String>
+where
+    f32: cpal::FromSample<T>,
+{
+    let channels = usize::from(config.channels).max(1);
+    device
+        .build_input_stream(
+            *config,
+            move |data: &[T], _: &cpal::InputCallbackInfo| {
+                let Ok(mut window) = window.try_lock() else { return };
+                push_mono(&mut window, data.iter().map(|&s| <f32 as cpal::FromSample<T>>::from_sample_(s)), channels);
+            },
+            move |_e: cpal::Error| {
+                failed.fetch_add(1, Ordering::Relaxed);
+            },
+            None,
+        )
+        .map_err(|e| format!("Cannot open the microphone: {e}"))
+}
+
+/// Appends the mean of each `channels`-wide frame to `window`, keeping the latest [`INPUT_KEEP`].
+fn push_mono(window: &mut Vec<f32>, samples: impl Iterator<Item = f32>, channels: usize) {
+    let mut frame = 0.0;
+    let mut seen = 0;
+    for s in samples {
+        frame += s;
+        seen += 1;
+        if seen == channels {
+            window.push(frame / channels as f32);
+            frame = 0.0;
+            seen = 0;
+        }
+    }
+    if let Some(excess) = window.len().checked_sub(INPUT_KEEP).filter(|&e| e > 0) {
+        window.drain(..excess);
+    }
+}
+
+impl AudioIn {
+    /// Opens the default input device. Errors say what is missing: no device, or the system refusing access.
+    pub fn start() -> Result<AudioIn, String> {
+        let device = cpal::default_host().default_input_device().ok_or("No microphone found")?;
+        let supported = device.default_input_config().map_err(|e| format!("Cannot read the microphone's format (is access allowed?): {e}"))?;
+        let format = supported.sample_format();
+        let config: cpal::StreamConfig = supported.into();
+        let window = Arc::new(Mutex::new(Vec::with_capacity(INPUT_KEEP + 4096)));
+        let failed = Arc::new(AtomicU64::new(0));
+        let stream = match format {
+            cpal::SampleFormat::I16 => input_stream::<i16>(&device, &config, Arc::clone(&window), failed),
+            cpal::SampleFormat::I32 => input_stream::<i32>(&device, &config, Arc::clone(&window), failed),
+            cpal::SampleFormat::F32 => input_stream::<f32>(&device, &config, Arc::clone(&window), failed),
+            other => return Err(format!("The microphone uses {other} samples, which this tuner does not read")),
+        }?;
+        stream.play().map_err(|e| format!("Cannot start the microphone (is access allowed?): {e}"))?;
+        Ok(AudioIn { _stream: stream, window, rate: config.sample_rate })
+    }
+
+    /// The device's sample rate.
+    pub fn sample_rate(&self) -> u32 {
+        self.rate
+    }
+
+    /// The latest `count` mono samples (fewer until that many arrived).
+    pub fn latest(&self, count: usize) -> Vec<f32> {
+        let Ok(window) = self.window.lock() else { return Vec::new() };
+        window.get(window.len().saturating_sub(count)..).map(<[f32]>::to_vec).unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use guitarcraft_playback::{PluckSynth, sequence};
+
+    #[test]
+    fn the_input_window_averages_channels_and_keeps_only_the_latest() {
+        let mut window = Vec::new();
+        push_mono(&mut window, [1.0, 3.0, 5.0, 7.0].into_iter(), 2);
+        assert_eq!(window, [2.0, 6.0]);
+        push_mono(&mut window, (0..INPUT_KEEP).map(|i| i as f32), 1);
+        assert_eq!(window.len(), INPUT_KEEP);
+        assert_eq!(window.last().copied(), Some((INPUT_KEEP - 1) as f32));
+    }
 
     #[test]
     fn fill_writes_both_sides_of_every_frame_and_folds_mono() {

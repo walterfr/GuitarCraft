@@ -10,10 +10,12 @@ mod keymap;
 mod panels;
 mod score_view;
 mod settings;
+mod tools;
+mod transport;
 
 use craft_behavior::placement::Defaults;
-use craft_ui::buttons::Button;
-use craft_ui::contract::{BodyCx, Props as _, Show as _};
+use craft_ui::buttons::{Button, ToggleButton};
+use craft_ui::contract::{Bind, BodyCx, Props as _, Show as _};
 use craft_ui::popover::DropVeil;
 use craft_ui::runtime::drag::OsFile;
 use craft_ui::runtime::env::{RootEnv, WindowKey};
@@ -22,10 +24,7 @@ use craft_ui::shell::app::{AppSpec, ShellApp};
 use craft_ui::shell::embed::CloseDecision;
 use craft_ui::shell::{AppShell, Slot, SlotSize};
 use egui::Ui;
-use guitarcraft_audio_out::AudioOut;
 use guitarcraft_engine::Document;
-use guitarcraft_playback::{Player, PluckSynth, Sampler, Synth, sequence};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const TITLE: &str = "GuitarCraft";
@@ -41,12 +40,15 @@ struct State {
     open: Option<Open>,
     /// The last problem, shown in the options bar until the next action.
     problem: Option<String>,
-    audio: Option<(AudioOut, Arc<Mutex<Player>>)>,
     commands: commands::Commands,
     dialogs: dialogs::Dialogs,
     /// The inspector, the bottom dock and the mixer.
     docks: panels::Docks,
     files: files::Files,
+    /// Play/pause/seek/loop/tempo, the output and the backing track.
+    transport: transport::Transport,
+    tools: tools::Tools,
+    tools_open: bool,
 }
 
 struct Open {
@@ -98,39 +100,39 @@ impl State {
     }
 
     fn playing(&self) -> bool {
-        self.audio.as_ref().is_some_and(|(_, player)| player.lock().is_ok_and(|p| p.is_playing()))
+        self.transport.playing()
+    }
+
+    /// Before the output opens: the chosen SoundFont (cached once loaded) and the mixer go to the transport.
+    fn prepare_audio(&mut self) {
+        if self.transport.active() {
+            return;
+        }
+        match self.files.soundfont() {
+            Ok(font) => self.transport.font = font,
+            Err(e) => {
+                self.problem = Some(format!("{e}; playing with the built-in sound"));
+                self.transport.font = None;
+            }
+        }
+        self.transport.set_mix(self.docks.mix_state());
     }
 
     fn toggle_play(&mut self) {
-        if let Some((_, player)) = &self.audio {
-            if let Ok(mut p) = player.lock() {
-                if p.is_playing() { p.pause() } else { p.play() }
-            }
-            return;
-        }
+        self.prepare_audio();
         let Some(open) = &self.open else { return };
-        let seq = sequence(open.doc.score());
-        let mix = self.docks.mix_state();
-        let font = match self.files.soundfont() {
-            Ok(font) => font,
-            Err(e) => {
-                self.problem = Some(format!("{e}; playing with the built-in sound"));
-                None
-            }
-        };
-        match AudioOut::start(|rate| {
-            let synth: Box<dyn Synth> = match font {
-                Some(font) => Box::new(Sampler::new(font, rate)),
-                None => Box::new(PluckSynth::new(rate)),
-            };
-            let mut player = Player::new(synth, rate);
-            player.load(seq);
-            player.set_mix_state(mix.clone());
-            player.play();
-            Ok(player)
-        }) {
-            Ok(audio) => self.audio = Some(audio),
-            Err(e) => self.problem = Some(e),
+        if let Err(e) = self.transport.toggle_play(open.doc.score()) {
+            self.problem = Some(e);
+        }
+    }
+
+    /// Seeks to the start of `bar` (0-based); the score view calls this when a bar is clicked.
+    #[allow(dead_code)]
+    fn seek_bar(&mut self, bar: i32) {
+        if let Some(open) = &self.open
+            && let Err(e) = self.transport.seek_bar(open.doc.score(), bar)
+        {
+            self.problem = Some(e);
         }
     }
 
@@ -138,6 +140,8 @@ impl State {
     fn sync(&mut self) {
         if self.commands.take_dirty() {
             self.problem = self.commands.error.take();
+            // The player holds the sequence built when it started; an edit makes it stale.
+            self.stop();
         }
     }
 
@@ -145,23 +149,26 @@ impl State {
     fn apply(&mut self, out: panels::Outcome) {
         if let Some(track) = out.track {
             self.set_track(track);
+        } else if out.edited {
+            self.stop();
         }
     }
 
     fn stop(&mut self) {
-        self.audio = None;
+        self.transport.stop();
     }
 
     /// The (bar, beat), both from 0, while playing or paused.
     fn playback_position(&self) -> Option<(i32, i32)> {
-        let (_, player) = self.audio.as_ref()?;
-        player.lock().ok().map(|p| p.current_position())
+        if self.transport.active() { self.transport.position() } else { None }
     }
 
     /// "Bar 3, beat 2" while playing or paused.
     fn position(&self) -> Option<String> {
-        let (_, player) = self.audio.as_ref()?;
-        let (bar, beat) = player.lock().ok()?.current_position();
+        if !self.transport.active() {
+            return None;
+        }
+        let (bar, beat) = self.transport.position()?;
         Some(format!("Bar {}, beat {}", bar + 1, beat + 1))
     }
 }
@@ -169,14 +176,15 @@ impl State {
 fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     ui.horizontal(|ui| {
         state.file_menu(ui);
-        let open = state.open.is_some();
-        let play_label = if state.playing() { "Pause" } else { "Play" };
-        if Button::new(play_label).enabled(open).show(ui).clicked() {
-            state.toggle_play();
+        if state.open.is_some() {
+            state.prepare_audio();
         }
-        if Button::new("Stop").enabled(state.audio.is_some()).show(ui).clicked() {
-            state.stop();
+        if let Some(problem) = state.transport.show_bar(ui, state.open.as_ref().map(|o| o.doc.score())) {
+            state.problem = Some(problem);
         }
+        let mut tools_open = state.tools_open;
+        ToggleButton::new("Tools", Bind::bound(&mut tools_open)).id_salt("tools").show(ui);
+        state.tools_open = tools_open;
         if let Some(open) = &state.open {
             let tracks = open.doc.score().tracks.len();
             let track = open.track;
@@ -200,7 +208,7 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
             (None, None) => "Drop a score (.gp, .gp5, .gpx, .musicxml, …) on the window.".to_owned(),
         };
         ui.label(status);
-        if open {
+        if state.open.is_some() {
             if Button::new("Inspector (F5)").show(ui).clicked() {
                 state.docks.inspector = !state.docks.inspector;
             }
@@ -266,10 +274,23 @@ fn dock_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     state.apply(out);
 }
 
+fn tools_panel(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        if let Some(open) = &state.open {
+            let bars = i32::try_from(open.doc.score().master_bars.len()).unwrap_or(i32::MAX);
+            ui.collapsing("Transport", |ui| state.transport.show_panel(ui, bars));
+        }
+        state.tools.show(ui, &mut state.transport);
+    });
+}
+
 fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
     let outcome = dialogs::show(cx, &mut state.dialogs, state.open.as_mut().map(|o| &mut o.doc));
     if outcome.problem.is_some() {
         state.problem = outcome.problem;
+    }
+    if outcome.changed {
+        state.stop();
     }
     let playback = state.playback_position();
     if let Some(open) = &mut state.open {
@@ -297,11 +318,7 @@ impl ShellApp for App {
         self.state.docks.handle_keys(ui);
         if self.state.docks.take_mix_changed() {
             let mix = self.state.docks.mix_state();
-            if let Some((_, player)) = &self.state.audio
-                && let Ok(mut p) = player.lock()
-            {
-                p.set_mix_state(mix);
-            }
+            self.state.transport.set_mix(mix);
         }
         // Space belongs to a focused control (a button presses itself with it) or text field; only free Space plays.
         let space_free = !ui.ctx().egui_wants_keyboard_input() && ui.memory(|m| m.focused().is_none());
@@ -326,6 +343,7 @@ impl ShellApp for App {
                         |_| None,
                         inspector_slot,
                     )
+                    .bottom(Slot::new("tools").visible(self.state.tools_open).size(SlotSize::Content), |_| None, tools_panel)
                     .body_label("Score")
                     .body(body)
                     .show(ui, &mut self.state);

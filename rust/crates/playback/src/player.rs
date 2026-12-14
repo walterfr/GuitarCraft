@@ -7,7 +7,7 @@
 use std::f64::consts::PI;
 use std::sync::Arc;
 
-use crate::sequencer::{BarTickRange, MidiEvent, SequencedScore, SpeedTrainerConfig, TrackMixState};
+use crate::sequencer::{BarTickRange, MidiEvent, SequencedScore, SpeedTrainerConfig, TrackMixState, ticks_to_ms};
 use crate::synth::Synth;
 
 const CHANNELS: u8 = 16;
@@ -112,6 +112,22 @@ fn build_click(rate: f64, freq: f64, amplitude: f64) -> Vec<f32> {
         .collect()
 }
 
+/// A recorded backing track, decoded: two channels (mono repeated) at the file's own rate.
+#[derive(Clone, Debug, Default)]
+pub struct BackingTrack {
+    pub rate: u32,
+    pub left: Vec<f32>,
+    pub right: Vec<f32>,
+}
+
+/// The backing track and where it plays: `pos` is the file frame (negative before its start) of the next output frame.
+struct Backing {
+    track: Arc<BackingTrack>,
+    volume: f32,
+    offset_ms: i64,
+    pos: f64,
+}
+
 /// The click being played: accent or not, and how far into it.
 #[derive(Clone, Copy)]
 struct Click {
@@ -155,6 +171,9 @@ pub struct Player {
     accent_click: Vec<f32>,
     normal_click: Vec<f32>,
     trainer: SpeedTrainerConfig,
+    trainer_every: u32,
+    loops_done: u32,
+    backing: Option<Backing>,
 }
 
 fn eff_bpm(bpm: i32, scale: f32) -> f64 {
@@ -189,6 +208,9 @@ impl Player {
             accent_click: build_click(rate, 1200.0, 0.90),
             normal_click: build_click(rate, 800.0, 0.62),
             trainer: SpeedTrainerConfig::default(),
+            trainer_every: 1,
+            loops_done: 0,
+            backing: None,
         }
     }
 
@@ -248,6 +270,7 @@ impl Player {
         self.metronome_sync = false;
         self.click = None;
         self.replay_programs(start);
+        self.sync_backing(start as f64);
         let at_start = start == 0 || valid_loop.is_some_and(|l| l.0 == start);
         self.count_in = (self.count_in_enabled && at_start).then_some(CountIn {
             beats_left: COUNT_IN_BEATS,
@@ -288,6 +311,7 @@ impl Player {
         let tick = self.tick_f64();
         self.tempo_scale = if scale.is_finite() { scale.clamp(MIN_SCALE, MAX_SCALE) } else { 1.0 };
         self.reanchor(tick);
+        self.sync_backing(tick);
     }
 
     /// The tempo scale now, which the speed trainer changes at each loop.
@@ -354,6 +378,38 @@ impl Player {
 
     pub fn set_speed_trainer(&mut self, config: SpeedTrainerConfig) {
         self.trainer = config;
+        self.loops_done = 0;
+    }
+
+    /// The speed trainer steps once every `loops` passes of the loop (at least 1; the default).
+    pub fn set_speed_trainer_every(&mut self, loops: u32) {
+        self.trainer_every = loops.max(1);
+        self.loops_done = 0;
+    }
+
+    /// Plays `track` along with the score (or removes it). It runs at its own speed from the playhead's time, so it is
+    /// in step at the point where it was synchronized (play, seek, loop, tempo change) and only while the tempo does not change.
+    pub fn set_backing(&mut self, track: Option<Arc<BackingTrack>>) {
+        let (volume, offset_ms) = self.backing.as_ref().map_or((0.85, 0), |b| (b.volume, b.offset_ms));
+        self.backing = track.map(|track| Backing { track, volume, offset_ms, pos: 0.0 });
+        let tick = self.tick_f64();
+        self.sync_backing(tick);
+    }
+
+    /// The backing track's gain, 0..=1.
+    pub fn set_backing_volume(&mut self, volume: f32) {
+        if let Some(b) = &mut self.backing {
+            b.volume = if volume.is_finite() { volume.clamp(0.0, 1.0) } else { 0.0 };
+        }
+    }
+
+    /// Moves the backing track `offset_ms` later in the file than the score's time (negative: earlier).
+    pub fn set_backing_offset_ms(&mut self, offset_ms: i64) {
+        if let Some(b) = &mut self.backing {
+            b.offset_ms = offset_ms;
+        }
+        let tick = self.tick_f64();
+        self.sync_backing(tick);
     }
 
     // ---- state helpers ----
@@ -417,6 +473,7 @@ impl Player {
             self.synth.pitch_bend(ch, NO_BEND);
         }
         self.replay_programs(tick);
+        self.sync_backing(tick as f64);
     }
 
     // ---- rendering ----
@@ -482,8 +539,35 @@ impl Player {
         if self.metronome_enabled {
             self.mix_metronome(l, r);
         }
+        self.mix_backing(l, r);
         self.frames += frames as u64;
         frames
+    }
+
+    /// Puts the backing track's file position where the score's time `tick` is.
+    fn sync_backing(&mut self, tick: f64) {
+        let Some(seq) = self.seq.as_ref() else { return };
+        let ms = ticks_to_ms(tick as i64, seq.tempo_bpm, seq.ppq, self.tempo_scale);
+        if let Some(b) = &mut self.backing {
+            b.pos = (ms + b.offset_ms) as f64 / 1000.0 * f64::from(b.track.rate);
+        }
+    }
+
+    fn mix_backing(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let Some(b) = &mut self.backing else { return };
+        let step = f64::from(b.track.rate) / self.rate;
+        let (bl, br) = (&b.track.left, &b.track.right);
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            if b.pos >= 0.0 {
+                let i = b.pos as usize;
+                let frac = (b.pos - i as f64) as f32;
+                if let (Some(&l0), Some(&l1), Some(&r0), Some(&r1)) = (bl.get(i), bl.get(i + 1), br.get(i), br.get(i + 1)) {
+                    *l += (l0 + (l1 - l0) * frac) * b.volume;
+                    *r += (r0 + (r1 - r0) * frac) * b.volume;
+                }
+            }
+            b.pos += step;
+        }
     }
 
     fn mix_metronome(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -521,10 +605,16 @@ impl Player {
 
     fn speed_trainer_step(&mut self) {
         if self.trainer.enabled {
+            self.loops_done += 1;
+            if self.loops_done < self.trainer_every {
+                return;
+            }
+            self.loops_done = 0;
             let next = self.trainer.next_scale(self.tempo_scale);
             self.tempo_scale = if next.is_finite() { next.clamp(MIN_SCALE, MAX_SCALE) } else { self.tempo_scale };
             let tick = self.tick_f64();
             self.reanchor(tick);
+            self.sync_backing(tick);
         }
     }
 
