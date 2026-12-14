@@ -1,0 +1,294 @@
+//! Playback transport: the audio output and its player, the settings that survive a restart of playback (tempo, count-in,
+//! metronome, loop, speed trainer, backing track) and the options-bar controls.
+
+use craft_ui::buttons::{Button, ToggleButton};
+use craft_ui::contract::{Bind, Props as _, Show as _};
+use craft_ui::form::SliderField;
+use egui::Ui;
+use guitarcraft_audio_out::AudioOut;
+use guitarcraft_model::Score;
+use guitarcraft_playback::{
+    BackingTrack, BarTickRange, MidiEvent, Player, PluckSynth, SequencedScore, SpeedTrainerConfig, format_playback_time, sequence, ticks_to_ms,
+};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+/// A decoded backing track and what the user set for it.
+#[derive(Clone)]
+pub struct BackingState {
+    pub name: String,
+    pub track: Arc<BackingTrack>,
+    pub peaks: Vec<f32>,
+    pub volume: f64,
+    pub offset_ms: f64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Trainer {
+    pub enabled: bool,
+    pub start_pct: f64,
+    pub step_pct: f64,
+    pub every_loops: f64,
+    pub max_pct: f64,
+}
+
+impl Default for Trainer {
+    fn default() -> Self {
+        Trainer { enabled: false, start_pct: 60.0, step_pct: 5.0, every_loops: 1.0, max_pct: 100.0 }
+    }
+}
+
+#[derive(Clone)]
+pub struct Settings {
+    pub tempo_pct: f64,
+    pub count_in: bool,
+    pub metronome: bool,
+    /// Loop bars, 0-based, either order.
+    pub loop_bars: Option<(i32, i32)>,
+    pub trainer: Trainer,
+    pub backing: Option<BackingState>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { tempo_pct: 100.0, count_in: false, metronome: false, loop_bars: None, trainer: Trainer::default(), backing: None }
+    }
+}
+
+impl Settings {
+    /// Gives `player` every setting.
+    fn apply(&self, player: &mut Player) {
+        player.set_tempo_scale((self.tempo_pct / 100.0) as f32);
+        player.set_count_in_enabled(self.count_in);
+        player.set_metronome_enabled(self.metronome);
+        let (a, b) = self.loop_bars.map_or((None, None), |(a, b)| (Some(a), Some(b)));
+        player.set_loop_range(a, b);
+        let t = self.trainer;
+        player.set_speed_trainer(SpeedTrainerConfig {
+            enabled: t.enabled,
+            start_scale: (t.start_pct / 100.0) as f32,
+            end_scale: (t.max_pct / 100.0) as f32,
+            step_scale: (t.step_pct / 100.0) as f32,
+        });
+        player.set_speed_trainer_every(t.every_loops.max(1.0) as u32);
+        self.apply_backing(player);
+    }
+
+    fn apply_backing(&self, player: &mut Player) {
+        player.set_backing(self.backing.as_ref().map(|b| Arc::clone(&b.track)));
+        if let Some(b) = &self.backing {
+            player.set_backing_volume(b.volume as f32);
+            player.set_backing_offset_ms(b.offset_ms as i64);
+        }
+    }
+}
+
+type Audio = (AudioOut, Arc<Mutex<Player>>);
+
+#[derive(Default)]
+pub struct Transport {
+    audio: Option<Audio>,
+    pub settings: Settings,
+    /// Tick count, tempo and resolution of the loaded sequence, for the time display.
+    timing: Option<(i64, i32, i32)>,
+}
+
+impl Transport {
+    pub fn playing(&self) -> bool {
+        self.with_player(|p| p.is_playing()).unwrap_or(false)
+    }
+
+    pub fn active(&self) -> bool {
+        self.audio.is_some()
+    }
+
+    fn with_player<R>(&self, f: impl FnOnce(&mut Player) -> R) -> Option<R> {
+        let (_, player) = self.audio.as_ref()?;
+        player.lock().ok().map(|mut p| f(&mut p))
+    }
+
+    /// Opens the output with `score` loaded, stopped at its start.
+    fn ensure(&mut self, score: &Score) -> Result<(), String> {
+        if self.audio.is_some() {
+            return Ok(());
+        }
+        let seq = sequence(score);
+        self.timing = Some((seq.total_ticks, seq.tempo_bpm, seq.ppq));
+        let settings = self.settings.clone();
+        self.audio = Some(AudioOut::start(|rate| {
+            let mut player = Player::new(Box::new(PluckSynth::new(rate)), rate);
+            player.load(seq);
+            settings.apply(&mut player);
+            Ok(player)
+        })?);
+        Ok(())
+    }
+
+    pub fn toggle_play(&mut self, score: &Score) -> Result<(), String> {
+        self.ensure(score)?;
+        self.with_player(|p| if p.is_playing() { p.pause() } else { p.play() });
+        Ok(())
+    }
+
+    /// Stops and closes the output (also what to call when the score changed).
+    pub fn stop(&mut self) {
+        self.audio = None;
+    }
+
+    /// Moves the playhead to the start of `bar` (0-based), as a click on the score does.
+    pub fn seek_bar(&mut self, score: &Score, bar: i32) -> Result<(), String> {
+        self.ensure(score)?;
+        self.with_player(|p| p.seek_to(bar, 0));
+        Ok(())
+    }
+
+    /// Sets the loop bars (for example from the selection) and tells the player.
+    #[allow(dead_code)]
+    pub fn set_loop(&mut self, bars: Option<(i32, i32)>) {
+        self.settings.loop_bars = bars;
+        self.with_player(|p| p.set_loop_range(bars.map(|b| b.0), bars.map(|b| b.1)));
+    }
+
+    /// The (bar, beat), 0-based, of the playhead.
+    pub fn position(&self) -> Option<(i32, i32)> {
+        self.with_player(|p| p.current_position())
+    }
+
+    /// "mm:ss / mm:ss" at the current tempo.
+    pub fn time_text(&self) -> String {
+        let (Some((total, bpm, ppq)), Some((tick, scale))) = (self.timing, self.with_player(|p| (p.current_tick(), p.tempo_scale()))) else {
+            return "00:00 / 00:00".to_owned();
+        };
+        format!("{} / {}", format_playback_time(ticks_to_ms(tick, bpm, ppq, scale)), format_playback_time(ticks_to_ms(total, bpm, ppq, scale)))
+    }
+
+    /// Playhead as a fraction of the backing track, for its waveform bar.
+    pub fn backing_fraction(&self) -> Option<f32> {
+        let b = self.settings.backing.as_ref()?;
+        let (tick, scale) = self.with_player(|p| (p.current_tick(), p.tempo_scale()))?;
+        let (_, bpm, ppq) = self.timing?;
+        let ms = ticks_to_ms(tick, bpm, ppq, scale) as f64 + b.offset_ms;
+        let len_ms = b.track.left.len() as f64 / f64::from(b.track.rate.max(1)) * 1000.0;
+        (len_ms > 0.0).then(|| (ms / len_ms).clamp(0.0, 1.0) as f32)
+    }
+
+    /// Pushes a changed setting to the live player.
+    pub fn apply_live(&mut self) {
+        let settings = self.settings.clone();
+        self.with_player(|p| settings.apply(p));
+    }
+
+    /// While the trainer runs it moves the tempo itself; shows that in the setting.
+    fn follow_trainer(&mut self) {
+        if self.settings.trainer.enabled
+            && let Some(scale) = self.with_player(|p| p.tempo_scale())
+        {
+            self.settings.tempo_pct = (f64::from(scale) * 100.0).round();
+        }
+    }
+
+    /// Play/Pause, Stop, the time and the tempo, for the options bar. Returns a problem to show.
+    pub fn show_bar(&mut self, ui: &mut Ui, score: Option<&Score>) -> Option<String> {
+        let mut problem = None;
+        self.follow_trainer();
+        let label = if self.playing() { "Pause" } else { "Play" };
+        if Button::new(label).enabled(score.is_some()).show(ui).clicked()
+            && let Some(score) = score
+        {
+            problem = self.toggle_play(score).err();
+        }
+        if Button::new("Stop").enabled(self.active()).show(ui).clicked() {
+            self.stop();
+        }
+        ui.label(self.time_text());
+        for (text, delta) in [("Slower", -5.0), ("Faster", 5.0)] {
+            if Button::new(text).show(ui).clicked() {
+                self.settings.tempo_pct = (self.settings.tempo_pct + delta).clamp(25.0, 200.0);
+                self.apply_live();
+            }
+        }
+        ui.label(format!("Tempo {:.0}%", self.settings.tempo_pct));
+        problem
+    }
+
+    /// The full controls: tempo, count-in, metronome, loop and speed trainer.
+    pub fn show_panel(&mut self, ui: &mut Ui, bars: i32) {
+        let before = self.settings.clone();
+        let s = &mut self.settings;
+        SliderField::new("Tempo (%)", Bind::bound(&mut s.tempo_pct), 25.0..=200.0).step(5.0).show(ui);
+        ui.horizontal(|ui| {
+            ToggleButton::new("Count-in", Bind::bound(&mut s.count_in)).id_salt("count_in").show(ui);
+            ToggleButton::new("Metronome while playing", Bind::bound(&mut s.metronome)).id_salt("metro_play").show(ui);
+        });
+        let last = f64::from((bars - 1).max(0));
+        let (mut a, mut b) = s.loop_bars.map_or((1.0, f64::from(bars.max(1))), |(a, b)| (f64::from(a.min(b) + 1), f64::from(a.max(b) + 1)));
+        SliderField::new("Loop from bar", Bind::bound(&mut a), 1.0..=last + 1.0).step(1.0).show(ui);
+        SliderField::new("Loop to bar", Bind::bound(&mut b), 1.0..=last + 1.0).step(1.0).show(ui);
+        let looping = s.loop_bars.is_some();
+        let (new_a, new_b) = (a as i32 - 1, b as i32 - 1);
+        if looping && s.loop_bars != Some((new_a, new_b)) || (!looping && ui.button("Loop these bars").clicked()) {
+            s.loop_bars = Some((new_a, new_b));
+        }
+        if looping && ui.button("Clear loop").clicked() {
+            s.loop_bars = None;
+        }
+        ui.separator();
+        let t = &mut s.trainer;
+        ToggleButton::new("Speed trainer", Bind::bound(&mut t.enabled)).id_salt("trainer").show(ui);
+        SliderField::new("Start (%)", Bind::bound(&mut t.start_pct), 25.0..=200.0).step(5.0).show(ui);
+        SliderField::new("Step (%)", Bind::bound(&mut t.step_pct), 1.0..=25.0).step(1.0).show(ui);
+        SliderField::new("Every N loops", Bind::bound(&mut t.every_loops), 1.0..=16.0).step(1.0).show(ui);
+        SliderField::new("Maximum (%)", Bind::bound(&mut t.max_pct), 25.0..=200.0).step(5.0).show(ui);
+        if !before.trainer.enabled && s.trainer.enabled {
+            s.tempo_pct = s.trainer.start_pct;
+        }
+        let changed = (before.tempo_pct, before.count_in, before.metronome, before.loop_bars, before.trainer)
+            != (s.tempo_pct, s.count_in, s.metronome, s.loop_bars, s.trainer);
+        if changed {
+            self.apply_live();
+        }
+    }
+}
+
+/// A one-bar loop of four beats at 120 bpm with no notes: the player's metronome then clicks at any tempo scale.
+pub fn click_sequence() -> SequencedScore {
+    SequencedScore {
+        tempo_bpm: 120,
+        ppq: 960,
+        total_ticks: 3840,
+        events: vec![MidiEvent::BeatMarker { tick: 0, bar_index: 0, beat_index: 0 }],
+        bar_tick_ranges: vec![BarTickRange { bar_index: 0, start_tick: 0, end_tick: 3840 }],
+        track_fx: BTreeMap::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_trainer_steps_every_n_loops_up_to_the_maximum() {
+        let rate = 8000;
+        let mut player = Player::new(Box::new(PluckSynth::new(rate)), rate);
+        player.load(click_sequence());
+        let settings = Settings {
+            tempo_pct: 60.0,
+            loop_bars: Some((0, 0)),
+            trainer: Trainer { enabled: true, start_pct: 60.0, step_pct: 20.0, every_loops: 2.0, max_pct: 100.0 },
+            ..Settings::default()
+        };
+        settings.apply(&mut player);
+        player.play();
+        let (mut l, mut r) = (vec![0.0; 4000], vec![0.0; 4000]);
+        let mut scales = Vec::new();
+        // A bar is 2 s at 120 bpm, 3.33 s at 60 %.
+        for _ in 0..(8000 * 40 / 4000) {
+            player.render(&mut l, &mut r);
+            let s = (f64::from(player.tempo_scale()) * 100.0).round() as i32;
+            if scales.last() != Some(&s) {
+                scales.push(s);
+            }
+        }
+        assert_eq!(scales, [60, 80, 100], "two loops per step, then held at the maximum");
+    }
+}

@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+craft-audio = { workspace = true, features = ["decode"] }
 craft-behavior.workspace = true
 craft-sf2.workspace = true
 craft-ui = { workspace = true, features = ["app"] }
@@ -17,6 +18,7 @@ guitarcraft-engine.workspace = true
 guitarcraft-model.workspace = true
 guitarcraft-playback.workspace = true
 guitarcraft-render.workspace = true
+guitarcraft-tuner.workspace = true
 
 [lints]
 workspace = true

@@ -3,21 +3,20 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 mod score_view;
+mod tools;
+mod transport;
 
 use craft_behavior::placement::Defaults;
-use craft_ui::buttons::Button;
-use craft_ui::contract::{BodyCx, Props as _, Show as _};
+use craft_ui::buttons::{Button, ToggleButton};
+use craft_ui::contract::{Bind, BodyCx, Props as _, Show as _};
 use craft_ui::popover::DropVeil;
 use craft_ui::runtime::drag::OsFile;
 use craft_ui::runtime::env::{RootEnv, WindowKey};
 use craft_ui::runtime::frame::FrameInput;
-use craft_ui::shell::AppShell;
 use craft_ui::shell::app::{AppSpec, ShellApp};
+use craft_ui::shell::{AppShell, Slot, SlotSize};
 use egui::Ui;
-use guitarcraft_audio_out::AudioOut;
 use guitarcraft_engine::Document;
-use guitarcraft_playback::{Player, PluckSynth, sequence};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const TITLE: &str = "GuitarCraft";
@@ -31,7 +30,10 @@ struct State {
     open: Option<Open>,
     /// The last problem, shown in the options bar until the next action.
     problem: Option<String>,
-    audio: Option<(AudioOut, Arc<Mutex<Player>>)>,
+    /// Play/pause/seek/loop/tempo, the output and the backing track.
+    transport: transport::Transport,
+    tools: tools::Tools,
+    tools_open: bool,
 }
 
 struct Open {
@@ -79,51 +81,49 @@ impl State {
     }
 
     fn playing(&self) -> bool {
-        self.audio.as_ref().is_some_and(|(_, player)| player.lock().is_ok_and(|p| p.is_playing()))
+        self.transport.playing()
     }
 
     fn toggle_play(&mut self) {
-        if let Some((_, player)) = &self.audio {
-            if let Ok(mut p) = player.lock() {
-                if p.is_playing() { p.pause() } else { p.play() }
-            }
-            return;
+        if let Some(open) = &self.open
+            && let Err(e) = self.transport.toggle_play(open.doc.score())
+        {
+            self.problem = Some(e);
         }
-        let Some(open) = &self.open else { return };
-        let seq = sequence(open.doc.score());
-        match AudioOut::start(|rate| {
-            let mut player = Player::new(Box::new(PluckSynth::new(rate)), rate);
-            player.load(seq);
-            player.play();
-            Ok(player)
-        }) {
-            Ok(audio) => self.audio = Some(audio),
-            Err(e) => self.problem = Some(e),
+    }
+
+    /// Seeks to the start of `bar` (0-based); the score view calls this when a bar is clicked.
+    #[allow(dead_code)]
+    fn seek_bar(&mut self, bar: i32) {
+        if let Some(open) = &self.open
+            && let Err(e) = self.transport.seek_bar(open.doc.score(), bar)
+        {
+            self.problem = Some(e);
         }
     }
 
     fn stop(&mut self) {
-        self.audio = None;
+        self.transport.stop();
     }
 
     /// "Bar 3, beat 2" while playing or paused.
     fn position(&self) -> Option<String> {
-        let (_, player) = self.audio.as_ref()?;
-        let (bar, beat) = player.lock().ok()?.current_position();
+        if !self.transport.active() {
+            return None;
+        }
+        let (bar, beat) = self.transport.position()?;
         Some(format!("Bar {}, beat {}", bar + 1, beat + 1))
     }
 }
 
 fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     ui.horizontal(|ui| {
-        let open = state.open.is_some();
-        let play_label = if state.playing() { "Pause" } else { "Play" };
-        if Button::new(play_label).enabled(open).show(ui).clicked() {
-            state.toggle_play();
+        if let Some(problem) = state.transport.show_bar(ui, state.open.as_ref().map(|o| o.doc.score())) {
+            state.problem = Some(problem);
         }
-        if Button::new("Stop").enabled(state.audio.is_some()).show(ui).clicked() {
-            state.stop();
-        }
+        let mut tools_open = state.tools_open;
+        ToggleButton::new("Tools", Bind::bound(&mut tools_open)).id_salt("tools").show(ui);
+        state.tools_open = tools_open;
         if let Some(open) = &state.open {
             let tracks = open.doc.score().tracks.len();
             let track = open.track;
@@ -144,6 +144,16 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
             (None, None) => "Drop a score (.gp, .gp5, .gpx, .musicxml, …) on the window.".to_owned(),
         };
         ui.label(status);
+    });
+}
+
+fn tools_panel(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        if let Some(open) = &state.open {
+            let bars = i32::try_from(open.doc.score().master_bars.len()).unwrap_or(i32::MAX);
+            ui.collapsing("Transport", |ui| state.transport.show_panel(ui, bars));
+        }
+        state.tools.show(ui, &mut state.transport);
     });
 }
 
@@ -175,6 +185,7 @@ impl ShellApp for App {
                 AppShell::new(WindowKey::main())
                     .window_title(title.clone())
                     .options_bar(true, |_| None, options_bar)
+                    .bottom(Slot::new("tools").visible(self.state.tools_open).size(SlotSize::Content), |_| None, tools_panel)
                     .body_label("Score")
                     .body(body)
                     .show(ui, &mut self.state);
