@@ -14,6 +14,7 @@ mod waveform;
 
 pub use fx::TrackFxProcessor;
 pub use midi::{write_midi, write_midi_sequence};
+pub use sampler::Sampler;
 pub use sequencer::{
     BarTickRange, MidiEvent, PPQ, SequencedScore, SpeedTrainerConfig, TrackMixState, compute_beat_ticks, expand_play_order, format_playback_time,
     sequence, ticks_to_ms,
