@@ -3,7 +3,7 @@
 use guitarcraft_model::{BarlineStyle, Beat, Duration, MasterBar, Note, Score, SlideType, TimeSignature, Track};
 use guitarcraft_notation::{BarLayout, BeamGroup, BeatLayout, ScoreLayout, SystemLayout, beam_count, layout};
 
-use crate::{Anchor, Document, Op, PageSize, Stroke, estimate_text_width, take_utf16};
+use crate::{Anchor, BarBox, BeatBox, Document, Op, PageSize, Stroke, estimate_text_width, take_utf16};
 
 const COLOR_BG: u32 = 0xFF_FFFF;
 const COLOR_TEXT: u32 = 0x11_1827;
@@ -39,27 +39,33 @@ fn fu(v: usize) -> f32 {
 /// The display list for `track_index` (the first track when there is no such track), with standard notation above the
 /// tablature when `standard_notation` is set and the track is not drums.
 pub fn render(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> Document {
+    render_with_map(score, track_index, standard_notation, page_size).0
+}
+
+/// [`render`] plus, for each page, where its bars and beats are, for pointing at the score.
+pub fn render_with_map(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> (Document, Vec<Vec<BarBox>>) {
     let track = score.tracks.get(track_index).or_else(|| score.tracks.first());
     let content_width = (fl(page_size.width_pt()) - MARGIN_X * 2.0).max(120.0);
     let layout = track.map(|t| layout(score, t, content_width));
     let doc = Doc::build(score, track, layout.as_ref(), content_width, standard_notation, page_size);
     let count = doc.pages.len();
-    let pages = doc
+    let (pages, maps) = doc
         .pages
         .iter()
         .enumerate()
         .map(|(i, systems)| {
             let mut p = Painter::default();
             doc.page(&mut p, systems, i, count);
-            p.ops
+            (p.ops, p.bars)
         })
-        .collect();
-    Document { page_size, pages }
+        .unzip();
+    (Document { page_size, pages }, maps)
 }
 
 #[derive(Default)]
 struct Painter {
     ops: Vec<Op>,
+    bars: Vec<BarBox>,
 }
 
 impl Painter {
@@ -301,6 +307,7 @@ impl<'a> Doc<'a> {
                 }
             }
             tab_bar(p, bars, i, sys.x_scale, self.tab_strings, st);
+            p.bars.push(bar_box(bar, bar_x, sys.x_scale, self.tab_strings, st));
         }
     }
 
@@ -716,6 +723,28 @@ fn standard_rest(p: &mut Painter, duration: Duration, cx: f32, mid: f32) {
                 p.line(hx - 2.0, hy + 0.8, hx, hy, COLOR_TEXT, 1.0);
             }
         }
+    }
+}
+
+fn bar_box(bar: &BarLayout<'_>, bar_x: f32, x_scale: f32, strings: i32, st: &Staves) -> BarBox {
+    let beats = bar
+        .beats
+        .iter()
+        .map(|bl| {
+            let x = bar_x + (bl.x_in_bar - 2.0) * x_scale;
+            BeatBox { beat_index: bl.beat_index, x, width: (bl.width.max(9.0) + 2.0) * x_scale, center_x: bar_x + (bl.x_in_bar + 4.5) * x_scale }
+        })
+        .collect();
+    BarBox {
+        bar_index: bar.bar_index,
+        x: bar_x,
+        width: bar.width * x_scale,
+        top: st.top - 14.0,
+        bottom: st.tab_bottom + 20.0,
+        tab_top: st.tab_top,
+        tab_line_spacing: TAB_LINE_SPACING,
+        strings,
+        beats,
     }
 }
 

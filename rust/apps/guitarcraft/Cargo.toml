@@ -13,6 +13,7 @@ craft-sf2.workspace = true
 craft-ui = { workspace = true, features = ["app"] }
 egui.workspace = true
 guitarcraft-audio-out.workspace = true
+guitarcraft-edit.workspace = true
 guitarcraft-engine.workspace = true
 guitarcraft-model.workspace = true
 guitarcraft-playback.workspace = true
