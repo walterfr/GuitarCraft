@@ -1,0 +1,25 @@
+[package]
+name = "guitarcraft"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+craft-behavior.workspace = true
+craft-sf2.workspace = true
+craft-ui = { workspace = true, features = ["app"] }
+egui.workspace = true
+guitarcraft-audio-out.workspace = true
+guitarcraft-engine.workspace = true
+guitarcraft-model.workspace = true
+guitarcraft-playback.workspace = true
+guitarcraft-render.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+guitarcraft-testkit.workspace = true
