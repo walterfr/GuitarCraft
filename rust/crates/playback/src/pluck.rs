@@ -3,7 +3,7 @@
 
 use std::f64::consts::PI;
 
-use crate::synth::{BEND_UNITS_PER_SEMITONE, PERCUSSION_CHANNEL, Synth};
+use crate::synth::{BEND_UNITS_PER_SEMITONE, MAX_CHANNEL_GAIN, PERCUSSION_CHANNEL, Synth};
 
 const MAX_VOICES: usize = 24;
 const CHANNELS: usize = 16;
@@ -356,7 +356,7 @@ impl Synth for PluckSynth {
     fn set_channel_mix(&mut self, channel: u8, gain: f32, pan: f32) {
         let ch = usize::from(channel);
         if let (Some(g), Some(p)) = (self.gain.get_mut(ch), self.pan.get_mut(ch)) {
-            *g = if gain.is_finite() { f64::from(gain.clamp(0.0, 1.5)) } else { 0.0 };
+            *g = if gain.is_finite() { f64::from(gain.clamp(0.0, MAX_CHANNEL_GAIN)) } else { 0.0 };
             *p = pan_gains(if pan.is_finite() { pan } else { 0.0 });
         }
     }

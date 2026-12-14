@@ -8,7 +8,7 @@
 //! - pan: constant power (`cos`/`sin` of a quarter turn) of region pan plus channel pan, clamped to -1..=1;
 //! - gain: `region.gain * (velocity / 127)^2 * channel gain`;
 //! - stealing: the oldest released voice, else the oldest voice.
-use crate::synth::{BEND_UNITS_PER_SEMITONE, PERCUSSION_CHANNEL, Synth};
+use crate::synth::{BEND_UNITS_PER_SEMITONE, MAX_CHANNEL_GAIN, PERCUSSION_CHANNEL, Synth};
 use craft_sf2::{Preset, Region, SoundFont};
 use std::sync::Arc;
 
@@ -255,7 +255,7 @@ impl Synth for Sampler {
 
     fn set_channel_mix(&mut self, channel: u8, gain: f32, pan: f32) {
         if let Some(c) = self.channels.get_mut(usize::from(channel)) {
-            c.gain = sane(gain, 0.0, 1.0, 1.0);
+            c.gain = sane(gain, 0.0, MAX_CHANNEL_GAIN, 1.0);
             c.pan = sane(pan, -1.0, 1.0, 0.0);
         }
     }

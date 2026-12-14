@@ -201,3 +201,17 @@ fn percussion_channel_falls_back_to_the_melodic_preset() {
     s.note_on(9, 60, 100);
     assert!(peak(&render(&mut s, 1000).0) > 0.1);
 }
+
+#[test]
+fn a_track_volume_above_one_is_louder_than_one() {
+    let mut s = sampler_with(vec![LOOP]);
+    let level = |s: &mut Sampler, gain: f32| {
+        s.all_notes_off();
+        render(s, 5000);
+        s.set_channel_mix(0, gain, 0.0);
+        s.note_on(0, 60, 100);
+        peak(&render(s, 2000).0)
+    };
+    let unity = level(&mut s, 1.0);
+    assert!(level(&mut s, 1.5) > unity * 1.2);
+}

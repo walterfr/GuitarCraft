@@ -4,6 +4,9 @@
 /// Pitch-bend units per semitone: the sequencer writes 8192 ± 2048 per semitone (±4 semitones).
 pub const BEND_UNITS_PER_SEMITONE: f64 = 2048.0;
 
+/// Highest channel gain: a track's volume goes up to 1.5 (150 %).
+pub const MAX_CHANNEL_GAIN: f32 = 1.5;
+
 /// MIDI channel 10 (0-based 9) plays drums (General MIDI percussion keys).
 pub const PERCUSSION_CHANNEL: u8 = 9;
 
@@ -18,7 +21,7 @@ pub trait Synth: Send {
     fn program_change(&mut self, channel: u8, program: u8);
     /// 0..=16383, 8192 = no bend; see [`BEND_UNITS_PER_SEMITONE`]. Applies to sounding notes.
     fn pitch_bend(&mut self, channel: u8, value: u16);
-    /// Linear gain (0..=1) and pan (-1 left ..= 1 right) of `channel`, applied to sounding notes.
+    /// Linear gain (0..=[`MAX_CHANNEL_GAIN`]) and pan (-1 left ..= 1 right) of `channel`, applied to sounding notes.
     fn set_channel_mix(&mut self, channel: u8, gain: f32, pan: f32);
     /// Releases every note now (stop, seek, loop jump).
     fn all_notes_off(&mut self);
