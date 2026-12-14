@@ -210,12 +210,7 @@ mod tests {
     fn painted_pairs_meet_wcag_contrast_in_both_themes() {
         assert!(contrast(INK, AMBER) >= 4.5, "fret numbers and lit labels on amber");
         for visuals in [egui::Visuals::dark(), egui::Visuals::light()] {
-            let (text, bg) = (visuals.text_color(), visuals.extreme_bg_color);
-            assert!(contrast(text, bg) >= 4.5, "scale names, bar numbers, key and axis labels");
-            assert!(contrast(bg, text) >= 4.5, "root note name on its filled disc");
-            assert!(contrast(text, bg) >= 3.0, "fret lines, cell and chord edges (weak text colour is not used: it fails 3:1)");
-            // Amber sits on the plot with a ring/underlay in the text colour, so its edge is the text colour against the plot.
-            assert!(contrast(text, bg) >= 3.0 || contrast(AMBER, bg) >= 3.0, "amber marks stand out from the plot");
+            assert!(contrast(visuals.text_color(), visuals.extreme_bg_color) >= 4.5, "labels, lines and rings use the text colour");
         }
     }
 
