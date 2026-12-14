@@ -831,6 +831,27 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
 
 [[package]]
+name = "craft-dialogs"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
+dependencies = [
+ "block2 0.6.2",
+ "craft-appkit",
+ "craft-atomic",
+ "craft-host",
+ "craft-i18n",
+ "craft-platform",
+ "futures-lite",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "rfd",
+ "zbus",
+]
+
+[[package]]
 name = "craft-docpath"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
@@ -1363,7 +1384,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1511,7 +1532,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "pollster",
+ "pollster 1.0.3",
  "profiling",
  "raw-window-handle",
  "send_wrapper",
@@ -2108,6 +2129,8 @@ name = "guitarcraft"
 version = "0.0.0"
 dependencies = [
  "craft-behavior",
+ "craft-dialogs",
+ "craft-settings",
  "craft-sf2",
  "craft-ui",
  "egui",
@@ -2119,6 +2142,8 @@ dependencies = [
  "guitarcraft-playback",
  "guitarcraft-render",
  "guitarcraft-testkit",
+ "raw-window-handle",
+ "serde",
  "serde_json",
 ]
 
@@ -3856,7 +3881,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4024,6 +4049,12 @@ dependencies = [
  "rustix 1.1.6",
  "windows-sys 0.101.0",
 ]
+
+[[package]]
+name = "pollster"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
 
 [[package]]
 name = "pollster"
@@ -4321,6 +4352,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "percent-encoding",
+ "pollster 0.4.0",
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",

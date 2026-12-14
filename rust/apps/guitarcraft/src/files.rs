@@ -1,0 +1,458 @@
+//! New, Open, Save, Save As, Export, recent files, the SoundFont choice and the unsaved-changes guard.
+//!
+//! Every file dialog and message box goes through `craft-dialogs`: a request is queued with its continuation ([`Then`]),
+//! shown at the end of the frame and answered on a later one, so nothing blocks the event loop.
+
+use crate::settings::Prefs;
+use crate::{Open, State};
+use craft_dialogs::{Answer, Dialogs, FileDialog, Message, MessageButtons, MessageLevel, MessageResult, Wake};
+use craft_settings::{Location, SettingsStore};
+use craft_sf2::SoundFont;
+use craft_ui::buttons::Button;
+use craft_ui::contract::Entry;
+use craft_ui::contract::{Show as _, Trigger};
+use craft_ui::menu::Menu;
+use egui::{Context, Key, KeyboardShortcut, Modifiers, Ui, ViewportCommand};
+use guitarcraft_edit::ScoreEditor;
+use guitarcraft_engine::{Document, EXPORT_EXTENSIONS, export};
+use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Extensions `Document::from_bytes` reads.
+const IMPORT_EXTENSIONS: &[&str] = &["gp3", "gp4", "gp5", "gpx", "gp", "musicxml", "xml", "mxl", "json"];
+/// The format Save writes.
+const SAVE_EXTENSION: &str = "gp";
+
+/// What waits for the user's answer to a dialog.
+pub enum Then {
+    Open,
+    /// Save under a new name, then go on with the action (if any).
+    SaveAs(Option<Action>),
+    Export,
+    SoundFont,
+    /// The Save / Don't save / Cancel question before `Action`.
+    Guard(Action),
+}
+
+/// What discards the open score and so waits for the guard.
+#[derive(Clone)]
+pub enum Action {
+    New,
+    Open,
+    Path(PathBuf),
+    Close,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Cmd {
+    New,
+    Open,
+    Recent(usize),
+    ClearRecent,
+    Save,
+    SaveAs,
+    Export,
+    SoundFont,
+    DefaultSound,
+}
+
+/// Dialogs, preferences and the loaded SoundFont.
+pub struct Files {
+    dialogs: Dialogs<Then>,
+    prefs: SettingsStore<Prefs>,
+    ctx: Option<Context>,
+    /// The user answered the guard for closing the window.
+    close_confirmed: bool,
+    font: Option<(PathBuf, Arc<SoundFont>)>,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Self { dialogs: Dialogs::new(Wake::none()), prefs: SettingsStore::open(Location::Auto).0, ctx: None, close_confirmed: false, font: None }
+    }
+}
+
+impl Files {
+    /// Wakes the event loop when a dialog answers.
+    pub fn attach(&mut self, ctx: &Context) {
+        let wake = ctx.clone();
+        self.dialogs = Dialogs::new(Wake::new(move || wake.request_repaint()));
+        self.ctx = Some(ctx.clone());
+    }
+
+    pub fn prefs(&self) -> &Prefs {
+        self.prefs.get()
+    }
+
+    fn change(&mut self, f: impl FnOnce(&mut Prefs)) -> Option<String> {
+        self.prefs.update(f);
+        self.prefs.flush().err().map(|e| format!("Cannot save settings: {e}"))
+    }
+
+    /// The SoundFont of the settings, loaded once per path. `Err` says why playback falls back to the plucked-string synth.
+    pub fn soundfont(&mut self) -> Result<Option<Arc<SoundFont>>, String> {
+        let Some(path) = self.prefs.get().soundfont.clone() else { return Ok(None) };
+        if let Some((loaded, font)) = &self.font
+            && *loaded == path
+        {
+            return Ok(Some(Arc::clone(font)));
+        }
+        let name = path.display();
+        let bytes = std::fs::read(&path).map_err(|e| format!("Cannot read SoundFont {name}: {e}"))?;
+        let font = Arc::new(craft_sf2::read(&bytes).map_err(|e| format!("Cannot use SoundFont {name}: {e}"))?);
+        self.font = Some((path, Arc::clone(&font)));
+        Ok(Some(font))
+    }
+}
+
+/// The lower-case extension of `path` when it is one of `allowed`.
+fn extension_in(path: &Path, allowed: &[&str]) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    allowed.contains(&ext.as_str()).then_some(ext)
+}
+
+/// `path` with `.gp` unless it already has it.
+fn with_save_extension(path: PathBuf) -> PathBuf {
+    if extension_in(&path, &[SAVE_EXTENSION]).is_some() { path } else { path.with_extension(SAVE_EXTENSION) }
+}
+
+/// Writes through a temporary file so a failure never leaves a half-written score.
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    let temp = PathBuf::from(temp);
+    std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path)).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        format!("Cannot write {}: {e}", path.display())
+    })
+}
+
+/// A dialog parent for `show_pending` when the window handle is not reachable from `ShellApp::ui`: the dialogs show
+/// unowned (modal on Windows and Linux; macOS needs a parent for Save and message sheets).
+struct NoParent;
+
+impl HasWindowHandle for NoParent {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        Err(HandleError::Unavailable)
+    }
+}
+
+impl HasDisplayHandle for NoParent {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        Err(HandleError::Unavailable)
+    }
+}
+
+impl State {
+    /// The window title: the file name, a `*` while there are unsaved changes.
+    pub fn window_title(&self, app: &str) -> String {
+        match &self.open {
+            Some(open) => format!("{}{} — {app}", if open.doc.is_dirty() { "*" } else { "" }, open.name),
+            None => app.to_owned(),
+        }
+    }
+
+    fn dirty(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| o.doc.is_dirty())
+    }
+
+    fn report<T>(&mut self, result: Result<T, String>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(e) => {
+                self.problem = Some(e);
+                None
+            }
+        }
+    }
+
+    fn change_prefs(&mut self, f: impl FnOnce(&mut Prefs)) {
+        if let Some(problem) = self.files.change(f) {
+            self.problem = Some(problem);
+        }
+    }
+
+    /// Opens `path` and remembers it in the recent files.
+    pub fn open_file(&mut self, path: &Path) {
+        self.open_path(path);
+        if self.problem.is_none() {
+            if let Some(open) = &mut self.open {
+                open.path = Some(path.to_path_buf());
+            }
+            self.change_prefs(|p| p.remember(path));
+        }
+    }
+
+    /// Does `action`, after the guard when the score has unsaved changes.
+    pub fn request(&mut self, action: Action) {
+        if self.dirty() {
+            let name = self.open.as_ref().map_or_else(String::new, |o| o.name.clone());
+            let message = Message {
+                level: MessageLevel::Warning,
+                title: "Unsaved changes".to_owned(),
+                description: format!("Save the changes to {name} before continuing?"),
+                buttons: MessageButtons::YesNoCancelCustom("Save".to_owned(), "Don't save".to_owned(), "Cancel".to_owned()),
+            };
+            self.files.dialogs.ask_message(message, Then::Guard(action));
+        } else {
+            self.perform(action);
+        }
+    }
+
+    fn perform(&mut self, action: Action) {
+        match action {
+            Action::New => {
+                self.stop();
+                let doc = Document::new(ScoreEditor::blank_score("Untitled", 120, 4));
+                let view = crate::score_view::ScoreView::new(doc.score(), 0);
+                self.open = Some(Open { name: "Untitled.gp".to_owned(), path: None, doc, track: 0, view });
+                self.problem = None;
+            }
+            Action::Open => {
+                let dir = self.files.prefs().recent.first().and_then(|p| p.parent()).map(Path::to_path_buf);
+                let mut dialog = FileDialog::open().title("Open score").filter("Scores", IMPORT_EXTENSIONS);
+                dialog.directory = dir;
+                self.files.dialogs.ask(dialog, Then::Open);
+            }
+            Action::Path(path) => self.open_file(&path),
+            Action::Close => {
+                self.files.close_confirmed = true;
+                if let Some(ctx) = &self.files.ctx {
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+        }
+    }
+
+    /// Whether the window may close now; otherwise the guard asks.
+    pub fn close_requested(&mut self) -> craft_ui::shell::embed::CloseDecision {
+        use craft_ui::shell::embed::CloseDecision;
+        if !self.dirty() || self.files.close_confirmed {
+            return CloseDecision::Close;
+        }
+        if !self.files.dialogs.is_open() && self.files.dialogs.queued() == 0 {
+            self.request(Action::Close);
+        }
+        CloseDecision::Hold
+    }
+
+    /// Saves to the file the score came from when it is a `.gp`; otherwise asks for a name. `then` runs once it is saved.
+    fn save(&mut self, then: Option<Action>) {
+        let target = self.open.as_ref().and_then(|o| o.path.clone()).filter(|p| extension_in(p, &[SAVE_EXTENSION]).is_some());
+        match target {
+            Some(path) => self.write_score(&path, then),
+            None => self.save_as(then),
+        }
+    }
+
+    fn save_as(&mut self, then: Option<Action>) {
+        let Some(open) = &self.open else { return };
+        let stem = Path::new(&open.name).file_stem().map_or_else(|| "score".to_owned(), |s| s.to_string_lossy().into_owned());
+        let mut dialog =
+            FileDialog::save().title("Save score").filter("GuitarCraft score", &[SAVE_EXTENSION]).file_name(format!("{stem}.{SAVE_EXTENSION}"));
+        dialog.directory = open.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        self.files.dialogs.ask(dialog, Then::SaveAs(then));
+    }
+
+    fn write_score(&mut self, path: &Path, then: Option<Action>) {
+        let Some(open) = &mut self.open else { return };
+        let written = export(open.doc.score(), SAVE_EXTENSION).and_then(|bytes| write_file(path, &bytes));
+        if self.report(written).is_none() {
+            return;
+        }
+        if let Some(open) = &mut self.open {
+            open.doc.mark_saved();
+            open.path = Some(path.to_path_buf());
+            open.name = path.file_name().map_or_else(|| open.name.clone(), |n| n.to_string_lossy().into_owned());
+        }
+        self.problem = None;
+        self.change_prefs(|p| p.remember(path));
+        if let Some(action) = then {
+            self.perform(action);
+        }
+    }
+
+    fn export_as(&mut self) {
+        let Some(open) = &self.open else { return };
+        let stem = Path::new(&open.name).file_stem().map_or_else(|| "score".to_owned(), |s| s.to_string_lossy().into_owned());
+        let mut dialog = FileDialog::save().title("Export score").file_name(format!("{stem}.{}", EXPORT_EXTENSIONS[0]));
+        for ext in EXPORT_EXTENSIONS {
+            dialog = dialog.filter(format!(".{ext}"), &[ext]);
+        }
+        self.files.dialogs.ask(dialog, Then::Export);
+    }
+
+    fn write_export(&mut self, path: &Path, filter: Option<usize>) {
+        let Some(open) = &self.open else { return };
+        let ext = extension_in(path, EXPORT_EXTENSIONS).or_else(|| filter.and_then(|i| EXPORT_EXTENSIONS.get(i)).map(|e| (*e).to_owned()));
+        let Some(ext) = ext else {
+            self.problem = Some(format!("Cannot export {}: use one of .{}", path.display(), EXPORT_EXTENSIONS.join(" .")));
+            return;
+        };
+        let target = if extension_in(path, EXPORT_EXTENSIONS).is_some() { path.to_path_buf() } else { path.with_extension(&ext) };
+        let written = export(open.doc.score(), &ext).and_then(|bytes| write_file(&target, &bytes));
+        if self.report(written).is_some() {
+            self.problem = Some(format!("Exported {}", target.display()));
+        }
+    }
+
+    fn run(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::New => self.request(Action::New),
+            Cmd::Open => self.request(Action::Open),
+            Cmd::Recent(i) => {
+                if let Some(path) = self.files.prefs().recent.get(i).cloned() {
+                    self.request(Action::Path(path));
+                }
+            }
+            Cmd::ClearRecent => self.change_prefs(|p| p.recent.clear()),
+            Cmd::Save => self.save(None),
+            Cmd::SaveAs => self.save_as(None),
+            Cmd::Export => self.export_as(),
+            Cmd::SoundFont => self.files.dialogs.ask(FileDialog::open().title("Choose SoundFont").filter("SoundFont", &["sf2"]), Then::SoundFont),
+            Cmd::DefaultSound => {
+                self.change_prefs(|p| p.soundfont = None);
+                self.stop();
+            }
+        }
+    }
+
+    fn answer(&mut self, then: Then, answer: Answer) {
+        let picked = match &answer {
+            Answer::Paths(paths) => paths.first().map(|p| (p.clone(), None)),
+            Answer::Saved { path, filter } => Some((path.clone(), *filter)),
+            Answer::Unavailable(why) => {
+                self.problem = Some(format!("Dialog unavailable: {why}"));
+                return;
+            }
+            Answer::Message(result) => {
+                if let Then::Guard(action) = then {
+                    self.guard_answer(action, result);
+                }
+                return;
+            }
+            Answer::Cancelled => None,
+        };
+        let Some((path, filter)) = picked else { return };
+        match then {
+            Then::Open => self.request(Action::Path(path)),
+            Then::SaveAs(next) => self.write_score(&with_save_extension(path), next),
+            Then::Export => self.write_export(&path, filter),
+            Then::SoundFont => {
+                self.change_prefs(|p| p.soundfont = Some(path));
+                self.stop();
+                if let Err(e) = self.files.soundfont() {
+                    self.problem = Some(e);
+                }
+            }
+            Then::Guard(_) => {}
+        }
+    }
+
+    fn guard_answer(&mut self, action: Action, result: &MessageResult) {
+        match result {
+            MessageResult::Yes => self.save(Some(action)),
+            MessageResult::Custom(label) if label == "Save" => self.save(Some(action)),
+            MessageResult::No => self.perform(action),
+            MessageResult::Custom(label) if label == "Don't save" => self.perform(action),
+            _ => {}
+        }
+    }
+
+    /// Ctrl+N / O / S / Shift+S. Not while a dialog is open.
+    fn shortcuts(&mut self, ui: &Ui) {
+        if self.files.dialogs.is_open() {
+            return;
+        }
+        let pressed = |ui: &Ui, mods, key| ui.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, key)));
+        let save_as = pressed(ui, Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+        let cmd = if save_as {
+            Some(Cmd::SaveAs)
+        } else if pressed(ui, Modifiers::COMMAND, Key::S) {
+            Some(Cmd::Save)
+        } else if pressed(ui, Modifiers::COMMAND, Key::N) {
+            Some(Cmd::New)
+        } else if pressed(ui, Modifiers::COMMAND, Key::O) {
+            Some(Cmd::Open)
+        } else {
+            None
+        };
+        if let Some(cmd) = cmd
+            && (self.open.is_some() || matches!(cmd, Cmd::New | Cmd::Open))
+        {
+            self.run(cmd);
+        }
+    }
+
+    /// The "File" menu button of the options bar.
+    pub fn file_menu(&mut self, ui: &mut Ui) {
+        let opener = Button::new("File").show(ui);
+        let open = self.open.is_some();
+        let mut entries = vec![
+            Entry::new(Cmd::New, "New (Ctrl+N)"),
+            Entry::new(Cmd::Open, "Open… (Ctrl+O)"),
+            Entry::new(Cmd::Save, "Save (Ctrl+S)").enabled(open),
+            Entry::new(Cmd::SaveAs, "Save As… (Ctrl+Shift+S)").enabled(open),
+            Entry::new(Cmd::Export, "Export…").enabled(open),
+            Entry::separator(),
+        ];
+        let recent = &self.files.prefs().recent;
+        entries.push(Entry::heading("Recent files"));
+        if recent.is_empty() {
+            entries.push(Entry::new(Cmd::ClearRecent, "No recent files").enabled(false));
+        }
+        for (i, path) in recent.iter().enumerate() {
+            let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            entries.push(Entry::new(Cmd::Recent(i), name));
+        }
+        entries.push(Entry::new(Cmd::ClearRecent, "Clear recent files").enabled(!recent.is_empty()));
+        entries.push(Entry::separator());
+        entries.push(Entry::new(Cmd::SoundFont, "Choose SoundFont…"));
+        entries.push(Entry::new(Cmd::DefaultSound, "Use the built-in sound").enabled(self.files.prefs().soundfont.is_some()));
+        if let Some(cmd) = Menu::new("File").values().opened_by(&opener, Trigger::Press).pick(ui, &entries).picked {
+            self.run(cmd);
+        }
+    }
+
+    /// Each frame, last: shortcuts, the answers that came in, and the next dialog.
+    pub fn files_frame(&mut self, ui: &Ui) {
+        self.shortcuts(ui);
+        for (then, answer) in self.files.dialogs.take_answers() {
+            self.answer(then, answer);
+        }
+        self.files.dialogs.show_pending(None::<&NoParent>);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_export_extension_is_written_and_every_import_extension_is_listed_once() {
+        let score = ScoreEditor::blank_score("t", 120, 1);
+        for ext in EXPORT_EXTENSIONS {
+            assert!(export(&score, ext).is_ok_and(|b| !b.is_empty()), "{ext}");
+            assert_eq!(extension_in(Path::new(&format!("a.{}", ext.to_uppercase())), EXPORT_EXTENSIONS).as_deref(), Some(*ext));
+        }
+        let mut seen = IMPORT_EXTENSIONS.to_vec();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), IMPORT_EXTENSIONS.len());
+    }
+
+    #[test]
+    fn what_save_writes_opens_again() {
+        let score = ScoreEditor::blank_score("t", 120, 2);
+        let bytes = export(&score, SAVE_EXTENSION).unwrap_or_default();
+        assert!(Document::from_bytes(&bytes).is_ok_and(|d| d.score().master_bars.len() == 2));
+    }
+
+    #[test]
+    fn save_as_forces_the_gp_extension() {
+        assert_eq!(with_save_extension(PathBuf::from("x.gp5")), PathBuf::from("x.gp"));
+        assert_eq!(with_save_extension(PathBuf::from("x.GP")), PathBuf::from("x.GP"));
+        assert_eq!(with_save_extension(PathBuf::from("x")), PathBuf::from("x.gp"));
+    }
+}
