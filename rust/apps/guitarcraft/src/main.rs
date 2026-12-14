@@ -2,6 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
+mod commands;
+mod edit_palette;
+mod keymap;
 mod score_view;
 
 use craft_behavior::placement::Defaults;
@@ -13,6 +16,7 @@ use craft_ui::runtime::env::{RootEnv, WindowKey};
 use craft_ui::runtime::frame::FrameInput;
 use craft_ui::shell::AppShell;
 use craft_ui::shell::app::{AppSpec, ShellApp};
+use craft_ui::shell::{Slot, SlotSize};
 use egui::Ui;
 use guitarcraft_audio_out::AudioOut;
 use guitarcraft_engine::Document;
@@ -32,6 +36,7 @@ struct State {
     /// The last problem, shown in the options bar until the next action.
     problem: Option<String>,
     audio: Option<(AudioOut, Arc<Mutex<Player>>)>,
+    commands: commands::Commands,
 }
 
 struct Open {
@@ -102,6 +107,17 @@ impl State {
         }
     }
 
+    /// After a command ran: shows its problem, or clears the last one, and redraws the score for the edited document.
+    fn sync(&mut self) {
+        if !self.commands.take_dirty() {
+            return;
+        }
+        self.problem = self.commands.error.take();
+        if let Some(open) = &mut self.open {
+            open.view = score_view::ScoreView::new(open.doc.score(), open.track);
+        }
+    }
+
     fn stop(&mut self) {
         self.audio = None;
     }
@@ -147,6 +163,23 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     });
 }
 
+fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    if let Some(id) = commands::Commands::menu_bar(ui, state.open.as_ref().map(|o| &o.doc))
+        && let Some(open) = &mut state.open
+    {
+        state.commands.dispatch(&mut open.doc, id);
+        state.sync();
+    }
+}
+
+fn palette_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    let request = state.open.as_ref().and_then(|open| edit_palette::show(ui, &open.doc));
+    if let (Some(request), Some(open)) = (request, &mut state.open) {
+        state.commands.exec(&mut open.doc, request.id, &request.args);
+        state.sync();
+    }
+}
+
 fn body(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     if let Some(open) = &state.open {
         open.view.show(ui);
@@ -166,21 +199,33 @@ impl ShellApp for App {
         if self.state.playing() {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
-        if ui.input(|i| i.key_pressed(egui::Key::Space)) && self.state.open.is_some() {
+        // Space belongs to a focused control (a button presses itself with it) or text field; only free Space plays.
+        let space_free = !ui.ctx().egui_wants_keyboard_input() && ui.memory(|m| m.focused().is_none());
+        if space_free && ui.input(|i| i.key_pressed(egui::Key::Space)) && self.state.open.is_some() {
             self.state.toggle_play();
+        }
+        if let Some(open) = &mut self.state.open {
+            self.state.commands.handle_keys(ui.ctx(), &mut open.doc);
+            self.state.sync();
         }
         let title = self.state.open.as_ref().map_or_else(|| TITLE.to_owned(), |o| format!("{} — {TITLE}", o.name));
         let dropped = DropVeil::new("Drop a score to open it")
             .show_with_files(ui, |ui, _| {
                 AppShell::new(WindowKey::main())
                     .window_title(title.clone())
+                    .top(Slot::new("menu").size(SlotSize::OptionsBar), |_| None, menu_slot)
                     .options_bar(true, |_| None, options_bar)
+                    .start(Slot::new("palette").visible(self.state.commands.panel_open).size(SlotSize::RailWidth), |_| None, palette_slot)
                     .body_label("Score")
                     .body(body)
                     .show(ui, &mut self.state);
             })
             .dropped
             .clone();
+        if let Some(open) = &mut self.state.open {
+            self.state.commands.overlays(ui, &mut open.doc);
+            self.state.sync();
+        }
         if let Some(file) = dropped.and_then(|files| files.files.into_iter().next()) {
             self.state.open_dropped(&file);
         }
