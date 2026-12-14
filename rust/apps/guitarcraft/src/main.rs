@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
+mod panels;
 mod score_view;
 
 use craft_behavior::placement::Defaults;
@@ -11,8 +12,8 @@ use craft_ui::popover::DropVeil;
 use craft_ui::runtime::drag::OsFile;
 use craft_ui::runtime::env::{RootEnv, WindowKey};
 use craft_ui::runtime::frame::FrameInput;
-use craft_ui::shell::AppShell;
 use craft_ui::shell::app::{AppSpec, ShellApp};
+use craft_ui::shell::{AppShell, Slot, SlotSize};
 use egui::Ui;
 use guitarcraft_audio_out::AudioOut;
 use guitarcraft_engine::Document;
@@ -22,6 +23,8 @@ use std::time::Duration;
 
 const TITLE: &str = "GuitarCraft";
 const WINDOW: [f32; 2] = [1200.0, 800.0];
+/// Height of the bottom dock.
+const DOCK_HEIGHT: f32 = 200.0;
 const WINDOW_MIN: [f32; 2] = [640.0, 480.0];
 
 /// What the window shows and plays.
@@ -32,6 +35,8 @@ struct State {
     /// The last problem, shown in the options bar until the next action.
     problem: Option<String>,
     audio: Option<(AudioOut, Arc<Mutex<Player>>)>,
+    /// The inspector, the bottom dock and the mixer.
+    docks: panels::Docks,
 }
 
 struct Open {
@@ -47,6 +52,7 @@ impl State {
         match Document::from_bytes(bytes) {
             Ok(doc) => {
                 let view = score_view::ScoreView::new(doc.score(), 0);
+                self.docks.mix = panels::Mix::default();
                 self.open = Some(Open { name: name.to_owned(), doc, track: 0, view });
                 self.problem = None;
             }
@@ -73,6 +79,7 @@ impl State {
     fn set_track(&mut self, track: usize) {
         self.stop();
         if let Some(open) = &mut self.open {
+            open.doc.editor_mut().select_track(track);
             open.track = track;
             open.view = score_view::ScoreView::new(open.doc.score(), track);
         }
@@ -91,14 +98,27 @@ impl State {
         }
         let Some(open) = &self.open else { return };
         let seq = sequence(open.doc.score());
+        let mix = self.docks.mix_state();
         match AudioOut::start(|rate| {
             let mut player = Player::new(Box::new(PluckSynth::new(rate)), rate);
             player.load(seq);
+            player.set_mix_state(mix.clone());
             player.play();
             Ok(player)
         }) {
             Ok(audio) => self.audio = Some(audio),
             Err(e) => self.problem = Some(e),
+        }
+    }
+
+    /// Applies what a panel did: draws the pages again after an edit, shows the track it picked.
+    fn apply(&mut self, out: panels::Outcome) {
+        if let Some(track) = out.track {
+            self.set_track(track);
+        } else if out.edited
+            && let Some(open) = &mut self.open
+        {
+            open.view = score_view::ScoreView::new(open.doc.score(), open.track);
         }
     }
 
@@ -144,7 +164,29 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
             (None, None) => "Drop a score (.gp, .gp5, .gpx, .musicxml, …) on the window.".to_owned(),
         };
         ui.label(status);
+        if open {
+            if Button::new("Inspector (F5)").show(ui).clicked() {
+                state.docks.inspector = !state.docks.inspector;
+            }
+            if Button::new("Panels (F9)").show(ui).clicked() {
+                state.docks.toggle(panels::DockTab::Fretboard);
+            }
+        }
     });
+}
+
+fn inspector_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    let Some(open) = &mut state.open else { return };
+    let out = panels::show_inspector(ui, &mut open.doc);
+    state.apply(out);
+}
+
+fn dock_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    let State { open, docks, .. } = state;
+    let Some(open) = open else { return };
+    ui.set_min_height(DOCK_HEIGHT);
+    let out = docks.show_dock(ui, &mut open.doc);
+    state.apply(out);
 }
 
 fn body(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
@@ -166,6 +208,15 @@ impl ShellApp for App {
         if self.state.playing() {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
+        self.state.docks.handle_keys(ui);
+        if self.state.docks.take_mix_changed() {
+            let mix = self.state.docks.mix_state();
+            if let Some((_, player)) = &self.state.audio
+                && let Ok(mut p) = player.lock()
+            {
+                p.set_mix_state(mix);
+            }
+        }
         if ui.input(|i| i.key_pressed(egui::Key::Space)) && self.state.open.is_some() {
             self.state.toggle_play();
         }
@@ -175,6 +226,12 @@ impl ShellApp for App {
                 AppShell::new(WindowKey::main())
                     .window_title(title.clone())
                     .options_bar(true, |_| None, options_bar)
+                    .bottom(Slot::new("dock").size(SlotSize::Content).label("Panels").visible(self.state.docks.dock.is_some()), |_| None, dock_slot)
+                    .end(
+                        Slot::new("inspector").size(SlotSize::Content).label("Inspector").visible(self.state.docks.inspector),
+                        |_| None,
+                        inspector_slot,
+                    )
                     .body_label("Score")
                     .body(body)
                     .show(ui, &mut self.state);
