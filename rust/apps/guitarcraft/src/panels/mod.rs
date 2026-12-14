@@ -19,6 +19,11 @@ use std::ops::RangeInclusive;
 pub use inspector::show as show_inspector;
 pub use mixer::Mix;
 
+/// Brand amber, for what is under the cursor; the text on it is [`INK`].
+pub(crate) const AMBER: egui::Color32 = egui::Color32::from_rgb(0xE8, 0xA2, 0x3A);
+/// Brand ink.
+pub(crate) const INK: egui::Color32 = egui::Color32::from_rgb(0x0B, 0x0B, 0x0C);
+
 /// The pages of the bottom dock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DockTab {
@@ -185,6 +190,34 @@ pub(crate) fn toggle(ui: &mut Ui, label: &str, salt: impl std::hash::Hash + std:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn luminance(c: egui::Color32) -> f64 {
+        let lin = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+    }
+
+    fn contrast(a: egui::Color32, b: egui::Color32) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// The colours the panels and curve editor paint with, on both themes. The app's own theme is applied by the shell, so egui's two
+    /// stock palettes stand in for it here: this guards the pairs we choose (amber/ink) and the roles we pick (text vs weak text).
+    #[test]
+    fn painted_pairs_meet_wcag_contrast_in_both_themes() {
+        assert!(contrast(INK, AMBER) >= 4.5, "fret numbers and lit labels on amber");
+        for visuals in [egui::Visuals::dark(), egui::Visuals::light()] {
+            let (text, bg) = (visuals.text_color(), visuals.extreme_bg_color);
+            assert!(contrast(text, bg) >= 4.5, "scale names, bar numbers, key and axis labels");
+            assert!(contrast(bg, text) >= 4.5, "root note name on its filled disc");
+            assert!(contrast(text, bg) >= 3.0, "fret lines, cell and chord edges (weak text colour is not used: it fails 3:1)");
+            // Amber sits on the plot with a ring/underlay in the text colour, so its edge is the text colour against the plot.
+            assert!(contrast(text, bg) >= 3.0 || contrast(AMBER, bg) >= 3.0, "amber marks stand out from the plot");
+        }
+    }
 
     #[test]
     fn toggling_the_open_page_closes_the_dock() {

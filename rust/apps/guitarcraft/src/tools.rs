@@ -88,9 +88,9 @@ impl Tools {
     }
 
     fn backing(&mut self, ui: &mut Ui, transport: &mut Transport) {
-        ui.label("Audio file path (WAV, MP3, OGG, FLAC, …)");
+        let label = ui.label("Audio file path (WAV, MP3, OGG, FLAC, …)");
         ui.horizontal(|ui| {
-            ui.text_edit_singleline(&mut self.backing_path);
+            ui.text_edit_singleline(&mut self.backing_path).labelled_by(label.id);
             if Button::new("Load").show(ui).clicked() {
                 let path = std::path::PathBuf::from(self.backing_path.trim().trim_matches('"'));
                 let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -245,7 +245,8 @@ fn cents_word(r: &TunerReading) -> &'static str {
 
 /// A -50..+50 cents scale with a marker; the number is also written next to it.
 fn needle(ui: &mut Ui, cents: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(360.0), 22.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(360.0), 22.0), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Tuner needle, {cents:+.0} cents")));
     let text = ui.visuals().text_color();
     let p = ui.painter();
     p.rect_stroke(rect, 2.0, Stroke::new(1.0, text), egui::StrokeKind::Inside);
@@ -255,7 +256,9 @@ fn needle(ui: &mut Ui, cents: f32) {
 }
 
 fn waveform(ui: &mut Ui, peaks: &[f32], fraction: Option<f32>) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::hover());
+    let at = fraction.map_or_else(String::new, |f| format!(", at {:.0}%", f * 100.0));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Backing track waveform{at}")));
     let p = ui.painter();
     let color: Color32 = ui.visuals().text_color();
     p.rect_stroke(rect, 2.0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
