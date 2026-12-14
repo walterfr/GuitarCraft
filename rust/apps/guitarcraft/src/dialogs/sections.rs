@@ -40,7 +40,8 @@ impl Body for Sections {
         ui.set_min_width(380.0);
         text_field(ui, "Filter sections", &mut self.filter);
         let needle = self.filter.to_lowercase();
-        let shown: Vec<&(i32, String)> = self.list.iter().filter(|(i, t)| needle.is_empty() || t.to_lowercase().contains(&needle) || format!("{}", i + 1) == needle).collect();
+        let shown: Vec<&(i32, String)> =
+            self.list.iter().filter(|(i, t)| needle.is_empty() || t.to_lowercase().contains(&needle) || format!("{}", i + 1) == needle).collect();
         if shown.is_empty() {
             ui.label(if self.list.is_empty() { "No sections in the score." } else { "No section matches the filter." });
         }

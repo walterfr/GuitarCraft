@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn the_fix_is_one_undoable_command() {
         let mut doc = Document::new(guitarcraft_edit::ScoreEditor::blank_score("t", 120, 2));
-        let _ = doc.editor_mut().delete_beat();
+        doc.editor_mut().delete_beat();
         let broken = check_bar_durations(doc.score(), None);
         assert!(!broken.is_empty(), "deleting the only beat of bar 1 leaves it short");
         let body = BarCheck { issues: broken };

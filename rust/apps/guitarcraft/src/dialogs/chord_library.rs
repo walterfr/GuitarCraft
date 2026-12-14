@@ -77,7 +77,11 @@ impl Body for ChordLibrary {
     }
 
     fn buttons(&self) -> Vec<Btn> {
-        vec![Btn::accept("Use chord").enabled(self.selected.is_some()), Btn::other("Remove chord").enabled(self.current.is_some()), Btn::cancel("Close")]
+        vec![
+            Btn::accept("Use chord").enabled(self.selected.is_some()),
+            Btn::other("Remove chord").enabled(self.current.is_some()),
+            Btn::cancel("Close"),
+        ]
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut Vec<Action>) {

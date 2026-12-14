@@ -93,12 +93,8 @@ impl Curve {
 
     /// The point nearest to `at` within the hit radius, as the plot lays them out.
     fn hit(&self, plot: Rect, at: Pos2) -> Option<usize> {
-        let (index, distance) = self
-            .points
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (i, self.to_screen(plot, p).distance(at)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let (index, distance) =
+            self.points.iter().enumerate().map(|(i, p)| (i, self.to_screen(plot, p).distance(at))).min_by(|a, b| a.1.total_cmp(&b.1))?;
         (distance <= HIT_RADIUS).then_some(index)
     }
 
@@ -107,7 +103,7 @@ impl Curve {
         Pos2::new(plot.left() + p.position as f32 / 100.0 * plot.width(), plot.bottom() - fy * plot.height())
     }
 
-    fn from_screen(&self, plot: Rect, at: Pos2) -> (i32, i32) {
+    fn screen_to_point(&self, plot: Rect, at: Pos2) -> (i32, i32) {
         self.snap((at.x - plot.left()) / plot.width().max(1.0), (plot.bottom() - at.y) / plot.height().max(1.0))
     }
 
@@ -127,14 +123,14 @@ impl Curve {
                 self.selected = self.dragging.or(self.selected);
             }
             if let (true, Some(index)) = (response.dragged(), self.dragging) {
-                let (position, value) = self.from_screen(plot, at);
+                let (position, value) = self.screen_to_point(plot, at);
                 self.dragging = Some(self.move_point(index, position, value));
             }
             if response.clicked() {
                 match self.hit(plot, at) {
                     Some(index) => self.selected = Some(index),
                     None => {
-                        let (position, value) = self.from_screen(plot, at);
+                        let (position, value) = self.screen_to_point(plot, at);
                         self.add(position, value);
                     }
                 }

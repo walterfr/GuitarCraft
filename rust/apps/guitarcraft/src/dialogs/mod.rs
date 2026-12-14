@@ -159,8 +159,11 @@ impl StackDialog for Modal {
         let buttons = self.body.buttons().into_iter().map(|b| FooterButton::new(b.label, b.role).enabled(b.enabled));
         let mut now = Vec::new();
         let body = &mut self.body;
-        let shown =
-            Dialog::new(body.title()).close_on_enter(true).buttons(buttons).opened(Bind::bound(&mut self.open)).show(ui, |ui, _| body.ui(ui, &mut now));
+        let shown = Dialog::new(body.title())
+            .close_on_enter(true)
+            .buttons(buttons)
+            .opened(Bind::bound(&mut self.open))
+            .show(ui, |ui, _| body.ui(ui, &mut now));
         if !now.is_empty() {
             self.now.lock().unwrap_or_else(PoisonError::into_inner).append(&mut now);
         }
