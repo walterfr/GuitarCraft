@@ -1,9 +1,9 @@
 //! The fretboard: the notes under the cursor, an optional scale overlay, and a click on a fret enters that note.
 
-use super::{Outcome, ScaleOverlay, cursor_notes};
+use super::{AMBER, INK, Outcome, ScaleOverlay, cursor_notes};
 use craft_ui::buttons::Button;
 use craft_ui::contract::Show as _;
-use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use egui::{Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use guitarcraft_engine::Document;
 use guitarcraft_model::theory::{NOTE_NAMES, SCALES, fret_in_scale};
 use guitarcraft_model::{Score, Track};
@@ -17,8 +17,6 @@ const TOP_PAD: f32 = 24.0;
 const BOTTOM_PAD: f32 = 14.0;
 const STRING_STEP: f32 = 22.0;
 const DOT_RADIUS: f32 = 8.0;
-/// Brand amber: the notes under the cursor.
-const AMBER: Color32 = Color32::from_rgb(0xE8, 0xA2, 0x3A);
 /// Inlays on the dotted frets.
 const INLAYS: [i32; 15] = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24, 27, 29, 31, 33, 36];
 
@@ -149,7 +147,7 @@ fn paint(ui: &Ui, rect: Rect, g: Geometry, track: &Track, active: &[(i32, i32)],
     let painter = ui.painter_at(rect);
     let visuals = ui.visuals();
     let ink = visuals.text_color();
-    let faint = visuals.weak_text_color();
+    let bg = visuals.extreme_bg_color;
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y);
     let board_top = at(0.0, TOP_PAD - 8.0).y;
     let board_bottom = at(0.0, g.string_y(g.strings as i32) + 8.0).y;
@@ -161,11 +159,11 @@ fn paint(ui: &Ui, rect: Rect, g: Geometry, track: &Track, active: &[(i32, i32)],
     );
     for fret in 1..=g.frets {
         let x = at(g.nut_x() + fret as f32 * FRET_WIDTH, 0.0).x;
-        painter.line_segment([Pos2::new(x, board_top), Pos2::new(x, board_bottom)], Stroke::new(1.0, faint));
+        painter.line_segment([Pos2::new(x, board_top), Pos2::new(x, board_bottom)], Stroke::new(1.0, ink));
         let centre = at(g.fret_center_x(fret), 0.0).x;
-        painter.text(Pos2::new(centre, rect.min.y + 6.0), Align2::CENTER_CENTER, fret.to_string(), FontId::proportional(10.0), faint);
+        painter.text(Pos2::new(centre, rect.min.y + 6.0), Align2::CENTER_CENTER, fret.to_string(), FontId::proportional(10.0), ink);
         if INLAYS.contains(&fret) {
-            painter.circle_filled(Pos2::new(centre, (board_top + board_bottom) / 2.0), 3.0, faint);
+            painter.circle_filled(Pos2::new(centre, (board_top + board_bottom) / 2.0), 3.0, ink);
         }
     }
     painter.line_segment([Pos2::new(at(g.nut_x(), 0.0).x, board_top), Pos2::new(at(g.nut_x(), 0.0).x, board_bottom)], Stroke::new(3.0, ink));
@@ -182,20 +180,21 @@ fn paint(ui: &Ui, rect: Rect, g: Geometry, track: &Track, active: &[(i32, i32)],
                     let centre = at(g.fret_center_x(fret), g.string_y(string));
                     let root = (open + fret - o.root).rem_euclid(12) == 0;
                     let name = NOTE_NAMES[(open + fret).rem_euclid(12) as usize];
+                    // The root is a filled disc and the other scale notes an outline, so it is not colour alone.
                     if root {
-                        painter.circle_filled(centre, DOT_RADIUS - 2.0, faint);
+                        painter.circle_filled(centre, DOT_RADIUS - 2.0, ink);
                     } else {
-                        painter.circle_stroke(centre, DOT_RADIUS - 2.0, Stroke::new(1.0, faint));
+                        painter.circle_stroke(centre, DOT_RADIUS - 2.0, Stroke::new(1.0, ink));
                     }
-                    painter.text(centre, Align2::CENTER_CENTER, name, FontId::proportional(8.0), if root { visuals.extreme_bg_color } else { faint });
+                    painter.text(centre, Align2::CENTER_CENTER, name, FontId::proportional(8.0), if root { bg } else { ink });
                 }
             }
         }
     }
     for &(string, fret) in active {
         let centre = at(g.fret_center_x(fret.clamp(0, g.frets)), g.string_y(string.clamp(1, g.strings as i32)));
-        painter.circle_filled(centre, DOT_RADIUS, AMBER);
-        painter.text(centre, Align2::CENTER_CENTER, fret.to_string(), FontId::proportional(10.0), Color32::BLACK);
+        painter.circle(centre, DOT_RADIUS, AMBER, Stroke::new(1.5, ink));
+        painter.text(centre, Align2::CENTER_CENTER, fret.to_string(), FontId::proportional(10.0), INK);
     }
 }
 

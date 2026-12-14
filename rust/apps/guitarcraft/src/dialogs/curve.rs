@@ -2,14 +2,13 @@
 //! nothing needs the pointer.
 
 use super::{Action, Body, Btn, int_field};
+use crate::panels::AMBER;
 use craft_ui::buttons::Button;
 use craft_ui::contract::Show as _;
-use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
+use egui::{Align2, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use guitarcraft_model::BendPoint;
 use serde_json::json;
 
-/// Brand amber, for the curve.
-const AMBER: Color32 = Color32::from_rgb(0xE8, 0xA2, 0x3A);
 const PLOT_HEIGHT: f32 = 220.0;
 const PAD_LEFT: f32 = 36.0;
 const PAD_RIGHT: f32 = 14.0;
@@ -162,11 +161,13 @@ impl Curve {
         }
         let line: Vec<Pos2> = self.points.iter().map(|p| self.to_screen(plot, p)).collect();
         if line.len() > 1 {
+            // An ink underlay keeps the amber line at 3:1 on a light plot.
+            painter.add(Shape::line(line.clone(), Stroke::new(4.5, text)));
             painter.add(Shape::line(line.clone(), Stroke::new(2.5, AMBER)));
         }
         for (i, at) in line.iter().enumerate() {
             let selected = self.selected == Some(i);
-            painter.circle(*at, if selected { 7.0 } else { 5.0 }, if selected { text } else { AMBER }, Stroke::new(2.0, AMBER));
+            painter.circle(*at, if selected { 7.0 } else { 5.0 }, if selected { text } else { AMBER }, Stroke::new(2.0, text));
         }
     }
 }
