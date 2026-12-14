@@ -2112,6 +2112,7 @@ dependencies = [
  "craft-ui",
  "egui",
  "guitarcraft-audio-out",
+ "guitarcraft-edit",
  "guitarcraft-engine",
  "guitarcraft-model",
  "guitarcraft-playback",
@@ -2241,6 +2242,7 @@ version = "0.0.0"
 dependencies = [
  "guitarcraft-model",
  "guitarcraft-notation",
+ "guitarcraft-testkit",
 ]
 
 [[package]]

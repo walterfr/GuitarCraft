@@ -74,7 +74,7 @@ impl State {
         self.stop();
         if let Some(open) = &mut self.open {
             open.track = track;
-            open.view = score_view::ScoreView::new(open.doc.score(), track);
+            open.view.set_track(track);
         }
     }
 
@@ -106,6 +106,12 @@ impl State {
         self.audio = None;
     }
 
+    /// The (bar, beat), both from 0, while playing or paused.
+    fn playback_position(&self) -> Option<(i32, i32)> {
+        let (_, player) = self.audio.as_ref()?;
+        player.lock().ok().map(|p| p.current_position())
+    }
+
     /// "Bar 3, beat 2" while playing or paused.
     fn position(&self) -> Option<String> {
         let (_, player) = self.audio.as_ref()?;
@@ -134,6 +140,9 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
                 state.set_track(track + 1);
             }
         }
+        if let Some(open) = &mut state.open {
+            view_controls(ui, &mut open.view);
+        }
         let status = match (&state.problem, &state.open) {
             (Some(problem), _) => problem.clone(),
             (None, Some(open)) => {
@@ -147,9 +156,26 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     });
 }
 
+/// Zoom and standard notation on or off.
+fn view_controls(ui: &mut Ui, view: &mut score_view::ScoreView) {
+    let zoom = view.zoom();
+    if Button::new("Zoom out").enabled(zoom > score_view::ZOOM_MIN).show(ui).clicked() {
+        view.zoom_out();
+    }
+    ui.label(format!("{:.0}%", zoom * 100.0));
+    if Button::new("Zoom in").enabled(zoom < score_view::ZOOM_MAX).show(ui).clicked() {
+        view.zoom_in();
+    }
+    let notation = if view.standard() { "Standard notation: on" } else { "Standard notation: off" };
+    if Button::new(notation).show(ui).clicked() {
+        view.toggle_standard();
+    }
+}
+
 fn body(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
-    if let Some(open) = &state.open {
-        open.view.show(ui);
+    let playback = state.playback_position();
+    if let Some(open) = &mut state.open {
+        open.view.show(ui, open.doc.editor_mut(), playback);
     }
 }
 
