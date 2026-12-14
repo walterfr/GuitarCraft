@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
+mod dialogs;
 mod score_view;
 
 use craft_behavior::placement::Defaults;
@@ -32,6 +33,7 @@ struct State {
     /// The last problem, shown in the options bar until the next action.
     problem: Option<String>,
     audio: Option<(AudioOut, Arc<Mutex<Player>>)>,
+    dialogs: dialogs::Dialogs,
 }
 
 struct Open {
@@ -145,9 +147,26 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
         };
         ui.label(status);
     });
+    // Temporary entry points until the keymap and menus open the dialogs (F4, Ctrl+G, Ctrl+L, ...).
+    ui.horizontal_wrapped(|ui| {
+        for kind in dialogs::Open::ALL {
+            if Button::new(kind.label()).enabled(state.open.is_some()).show(ui).clicked() {
+                dialogs::open(&mut state.dialogs, kind);
+            }
+        }
+    });
 }
 
-fn body(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
+    let outcome = dialogs::show(cx, &mut state.dialogs, state.open.as_mut().map(|o| &mut o.doc));
+    if outcome.problem.is_some() {
+        state.problem = outcome.problem;
+    }
+    if outcome.changed
+        && let Some(open) = &mut state.open
+    {
+        open.view = score_view::ScoreView::new(open.doc.score(), open.track);
+    }
     if let Some(open) = &state.open {
         open.view.show(ui);
     }

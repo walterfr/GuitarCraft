@@ -1,0 +1,63 @@
+//! The lyrics of the current track: lines of syllables, each starting at a bar.
+
+use super::{Action, Body, Btn, int_field, text_field};
+use craft_ui::buttons::Button;
+use craft_ui::contract::Show as _;
+use egui::Ui;
+use guitarcraft_engine::Document;
+use serde_json::json;
+
+const MIN_LINES: usize = 4;
+
+struct Lyrics {
+    track: String,
+    /// Start bar (1-based) and text of each line.
+    lines: Vec<(i32, String)>,
+    bars: i32,
+}
+
+pub fn open(doc: &Document) -> Result<Box<dyn Body>, String> {
+    let track = doc.score().tracks.get(doc.editor().cursor().track_index).ok_or("There is no track")?;
+    let mut lines: Vec<(i32, String)> = track.lyrics.iter().map(|l| (l.start_bar + 1, l.text.clone())).collect();
+    while lines.len() < MIN_LINES {
+        lines.push((1, String::new()));
+    }
+    Ok(Box::new(Lyrics { track: track.name.clone(), lines, bars: i32::try_from(doc.score().master_bars.len()).unwrap_or(i32::MAX).max(1) }))
+}
+
+impl Body for Lyrics {
+    fn title(&self) -> &'static str {
+        "Lyrics"
+    }
+
+    fn buttons(&self) -> Vec<Btn> {
+        vec![Btn::accept("Save"), Btn::cancel("Cancel")]
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _: &mut Vec<Action>) {
+        ui.set_min_width(460.0);
+        ui.label(format!("Track: {}. Syllables separated by spaces or hyphens, one per note (rests are skipped), from the bar given.", self.track));
+        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            for (i, (bar, text)) in self.lines.iter_mut().enumerate() {
+                ui.push_id(i, |ui| {
+                    ui.horizontal(|ui| {
+                        int_field(ui, &format!("Bar of line {}", i + 1), bar, 1, self.bars);
+                        text_field(ui, &format!("Line {}", i + 1), text);
+                    });
+                });
+            }
+        });
+        if Button::new("Add line").show(ui).clicked() {
+            self.lines.push((1, String::new()));
+        }
+    }
+
+    fn answer(&self, picked: usize) -> Vec<Action> {
+        if picked != 0 {
+            return Vec::new();
+        }
+        // One `bar:text` per line: a line break cannot be typed in a single-line field, so none can leak in.
+        let lines: Vec<String> = self.lines.iter().filter(|(_, t)| !t.trim().is_empty()).map(|(b, t)| format!("{b}:{}", t.trim())).collect();
+        vec![Action::Run("track.set_lyrics", json!({ "lines": lines.join("\n") }))]
+    }
+}
