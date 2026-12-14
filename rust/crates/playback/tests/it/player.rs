@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use guitarcraft_playback::{
-    BarTickRange, MetronomeTickCursor, MidiEvent, PPQ, Player, SequencedScore, SpeedTrainerConfig, Synth, TrackMixState, sequence, ticks_to_ms,
+    BackingTrack, BarTickRange, MetronomeTickCursor, MidiEvent, PPQ, Player, SequencedScore, SpeedTrainerConfig, Synth, TrackMixState, sequence,
+    ticks_to_ms,
 };
 
 use crate::common::{bar, beat, guitar, master_bars, note, whole_note_score};
@@ -440,4 +441,55 @@ fn hostile_use_does_not_panic() {
     rig.player.load(sequence(&Score::default()));
     rig.player.play();
     assert!(rig.player.is_finished());
+}
+
+/// A ramp at the player's own rate: frame `i` holds `i / 10000`, so the output says which file frame it came from.
+fn ramp() -> Arc<BackingTrack> {
+    let left: Vec<f32> = (0..20_000).map(|i| i as f32 / 10_000.0).collect();
+    Arc::new(BackingTrack { rate: RATE, right: left.clone(), left })
+}
+
+#[test]
+fn the_backing_track_starts_at_the_playhead_time_plus_its_offset() {
+    let mut rig = Rig::new(two_bars());
+    rig.player.set_backing(Some(ramp()));
+    rig.player.set_backing_volume(1.0);
+    rig.player.set_backing_offset_ms(300);
+    rig.player.play();
+    let out = rig.run(100, 64);
+    assert!((out[0] - 0.03).abs() < 1e-4 && (out[50] - 0.035).abs() < 1e-4, "{} {}", out[0], out[50]);
+    // Half the volume, and seeking to bar 1 (4000 ms at half tempo, plus the 300 ms offset) moves the file position with the tempo scale.
+    rig.player.set_backing_volume(0.5);
+    rig.player.set_tempo_scale(0.5);
+    rig.player.seek_to(1, 0);
+    let out = rig.run(10, 10);
+    assert!((out[0] - 0.5 * 0.43).abs() < 1e-3, "{}", out[0]);
+}
+
+#[test]
+fn the_backing_track_waits_out_the_count_in_and_a_pause() {
+    let mut rig = Rig::new(two_bars());
+    rig.player.set_backing(Some(ramp()));
+    rig.player.set_backing_volume(1.0);
+    rig.player.set_count_in_enabled(true);
+    rig.player.play();
+    let out = rig.run(2100, 100);
+    // The 4 count-in beats are 2000 frames; the backing began at file frame 0 only then.
+    assert!((out[2050] - 0.005).abs() < 1e-3, "{}", out[2050]);
+    rig.player.pause();
+    assert_eq!(peak(&rig.run(100, 100)), 0.0);
+}
+
+#[test]
+fn the_speed_trainer_can_wait_several_loops_per_step() {
+    let mut rig = Rig::new(two_bars());
+    rig.player.set_loop_range(Some(0), Some(0));
+    rig.player.set_speed_trainer(SpeedTrainerConfig { enabled: true, start_scale: 0.5, end_scale: 1.0, step_scale: 0.25 });
+    rig.player.set_speed_trainer_every(2);
+    rig.player.set_tempo_scale(0.5);
+    rig.player.play();
+    rig.run(2 * BAR as usize + 100, 100);
+    assert_eq!(rig.player.tempo_scale(), 0.5, "one loop done");
+    rig.run(2 * BAR as usize, 100);
+    assert_eq!(rig.player.tempo_scale(), 0.75, "two loops done");
 }
