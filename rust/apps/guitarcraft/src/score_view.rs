@@ -20,6 +20,12 @@ const ZOOM_STEP: f32 = 0.1;
 /// Brand amber (#E8A23A): the editor cursor and the selection.
 const AMBER: Color32 = Color32::from_rgb(0xE8, 0xA2, 0x3A);
 
+/// Brand ink (#0B0B0C) and paper (#EFE9DC): the dark paper's page and its notation.
+const INK: u32 = 0x0B_0B0C;
+const PAPER: u32 = 0xEF_E9DC;
+/// The page of the light paper.
+const LIGHT_PAGE: u32 = 0xFF_FFFF;
+
 /// A beat and string the pointer is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Hit {
@@ -81,6 +87,8 @@ pub struct ScoreView {
     track: usize,
     standard: bool,
     zoom: f32,
+    /// Whether the pages are painted on ink instead of white.
+    dark: bool,
     /// The score the pages were drawn from: they are drawn again only when it, the track or the options change.
     // ponytail: compared whole each frame; a revision counter on the editor would make this O(1).
     snapshot: Score,
@@ -98,6 +106,7 @@ impl ScoreView {
             track,
             standard: true,
             zoom: 1.0,
+            dark: false,
             snapshot: score.clone(),
             seen_cursor: None,
             seen_playback: None,
@@ -124,6 +133,10 @@ impl ScoreView {
 
     pub fn standard(&self) -> bool {
         self.standard
+    }
+
+    pub fn set_dark(&mut self, dark: bool) {
+        self.dark = dark;
     }
 
     pub fn toggle_standard(&mut self) {
@@ -218,8 +231,10 @@ impl ScoreView {
         }
         if ui.is_rect_visible(rect) {
             let painter = ui.painter_at(rect);
-            painter.rect_filled(rect, 0.0, Color32::WHITE);
+            painter.rect_filled(rect, 0.0, color(if self.dark { INK } else { LIGHT_PAGE }));
+            let paint = |op: &Op| if self.dark { dark_op(op) } else { op.clone() };
             for op in &page.ops {
+                let op = &paint(op);
                 match op {
                     Op::Text { x, baseline_y, text, font_size, color: c, anchor, .. } => {
                         let align = match anchor {
@@ -336,6 +351,33 @@ fn beat_rect(bar: &BarBox, x: f32, width: f32, origin: Pos2, zoom: f32) -> Rect 
     Rect::from_min_max(origin + Vec2::new(x, bar.top) * zoom, origin + Vec2::new(x + width, bar.bottom) * zoom)
 }
 
+/// The display list's light-paper colours on ink: the lighter the colour, the nearer ink, the darker, the nearer paper.
+fn dark_color(rgb: u32) -> u32 {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    let lin = |c: u8| {
+        let c = f32::from(c) / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    let t = (0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)).sqrt().clamp(0.0, 1.0);
+    let mix = |p: u32, i: u32| ((p as f32) * (1.0 - t) + (i as f32) * t).round() as u32;
+    let ch = |shift: u32| mix((PAPER >> shift) & 0xFF, (INK >> shift) & 0xFF) << shift;
+    ch(16) | ch(8) | ch(0)
+}
+
+fn dark_op(op: &Op) -> Op {
+    let stroke = |s: &Option<guitarcraft_render::Stroke>| s.map(|s| guitarcraft_render::Stroke { color: dark_color(s.color), ..s });
+    let fill = |f: &Option<u32>| f.map(dark_color);
+    let mut op = op.clone();
+    match &mut op {
+        Op::Rect { fill: f, stroke: s, .. } | Op::Circle { fill: f, stroke: s, .. } | Op::Oval { fill: f, stroke: s, .. } => {
+            *f = fill(f);
+            *s = stroke(s);
+        }
+        Op::Line { color, .. } | Op::Quad { color, .. } | Op::Cubic { color, .. } | Op::Text { color, .. } => *color = dark_color(*color),
+    }
+    op
+}
+
 fn color(rgb: u32) -> Color32 {
     let [_, r, g, b] = rgb.to_be_bytes();
     Color32::from_rgb(r, g, b)
@@ -402,6 +444,27 @@ fn shape(op: &Op, origin: Pos2, zoom: f32) -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn contrast(a: u32, b: u32) -> f32 {
+        let lum = |rgb: u32| {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            let lin = |c: u8| {
+                let c = f32::from(c) / 255.0;
+                if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+        };
+        let (a, b) = (lum(a), lum(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn notation_is_readable_on_both_papers() {
+        let text = guitarcraft_render::COLOR_TEXT;
+        assert!(contrast(text, LIGHT_PAGE) >= 4.5);
+        assert!(contrast(dark_color(text), INK) >= 4.5);
+        assert!(contrast(dark_color(LIGHT_PAGE), INK) < 1.1, "white fills vanish into the page");
+    }
 
     fn band() -> Score {
         guitarcraft_testkit::fixtures().into_iter().find(|f| f.name == "gp5_v510_band.gp5").unwrap().score
