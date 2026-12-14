@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 mod commands;
+mod dialogs;
 mod edit_palette;
 mod keymap;
 mod score_view;
@@ -37,6 +38,7 @@ struct State {
     problem: Option<String>,
     audio: Option<(AudioOut, Arc<Mutex<Player>>)>,
     commands: commands::Commands,
+    dialogs: dialogs::Dialogs,
 }
 
 struct Open {
@@ -166,6 +168,14 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
         };
         ui.label(status);
     });
+    // Temporary entry points until the keymap and menus open the dialogs (F4, Ctrl+G, Ctrl+L, ...).
+    ui.horizontal_wrapped(|ui| {
+        for kind in dialogs::Open::ALL {
+            if Button::new(kind.label()).enabled(state.open.is_some()).show(ui).clicked() {
+                dialogs::open(&mut state.dialogs, kind);
+            }
+        }
+    });
 }
 
 /// Zoom and standard notation on or off.
@@ -201,7 +211,11 @@ fn palette_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     }
 }
 
-fn body(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
+    let outcome = dialogs::show(cx, &mut state.dialogs, state.open.as_mut().map(|o| &mut o.doc));
+    if outcome.problem.is_some() {
+        state.problem = outcome.problem;
+    }
     let playback = state.playback_position();
     if let Some(open) = &mut state.open {
         open.view.show(ui, open.doc.editor_mut(), playback);
