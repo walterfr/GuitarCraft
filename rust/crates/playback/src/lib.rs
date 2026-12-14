@@ -14,6 +14,7 @@ mod waveform;
 
 pub use fx::TrackFxProcessor;
 pub use midi::{write_midi, write_midi_sequence};
+pub use player::{MetronomeTickCursor, Player};
 pub use pluck::PluckSynth;
 pub use sampler::Sampler;
 pub use sequencer::{
