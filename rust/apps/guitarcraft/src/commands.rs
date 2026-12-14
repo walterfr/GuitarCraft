@@ -1,0 +1,308 @@
+//! Editing from the keyboard, the menus and the command palette, all through the engine's command registry.
+
+use crate::keymap::{self, KeyAction};
+use craft_ui::contract::{Bind, Props as _, Show as _};
+use craft_ui::menu::{HelpEntry, MenuBar, MenuItem, MenuTitle, SearchIndex, SearchWords, Synonyms};
+use craft_ui::patterns::panels::{CommandPalette, PaletteOutput};
+use craft_ui::runtime::commands::CommandRef;
+use craft_ui::runtime::env::{Env, WordTemplate};
+use egui::Ui;
+use guitarcraft_edit::FretInputBuffer;
+use guitarcraft_engine::{Command, Document, Param, ParamKind, command, commands, is_enabled, run};
+use serde_json::{Value, json};
+use std::cell::Cell;
+
+/// The menus, in bar order, and the registry's `menu` names they hold.
+const MENUS: &[&str] = &["Edit", "Track", "Bar", "Beat", "Note", "Effects", "Tools", "Navigate"];
+
+/// A command that needs values before it can run, asked for in a small window.
+struct Form {
+    command: &'static Command,
+    fields: Vec<Field>,
+    error: Option<String>,
+}
+
+struct Field {
+    param: Param,
+    text: String,
+    on: bool,
+}
+
+impl Form {
+    /// The required parameters only: the optional ones keep the engine's defaults.
+    fn new(command: &'static Command) -> Self {
+        let fields = command
+            .params
+            .iter()
+            .filter(|p| p.required)
+            .map(|p| Field {
+                param: *p,
+                text: if let ParamKind::Choice(options) = p.kind { options[0].to_owned() } else { String::new() },
+                on: false,
+            })
+            .collect();
+        Self { command, fields, error: None }
+    }
+
+    /// The JSON arguments the fields hold, or what is wrong with one.
+    fn args(&self) -> Result<Value, String> {
+        let mut map = serde_json::Map::new();
+        for f in &self.fields {
+            let value = match f.param.kind {
+                ParamKind::Integer { .. } => json!(f.text.trim().parse::<i64>().map_err(|_| format!("{}: enter a whole number", f.param.name))?),
+                ParamKind::Number { .. } => json!(f.text.trim().parse::<f64>().map_err(|_| format!("{}: enter a number", f.param.name))?),
+                ParamKind::Boolean => json!(f.on),
+                ParamKind::Text | ParamKind::Choice(_) => json!(f.text),
+            };
+            map.insert(f.param.name.to_owned(), value);
+        }
+        Ok(Value::Object(map))
+    }
+
+    /// Draws the window; true when the user pressed OK.
+    fn show(&mut self, ctx: &egui::Context) -> Option<bool> {
+        let mut result = None;
+        egui::Window::new(self.command.label).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            for f in &mut self.fields {
+                ui.label(f.param.description);
+                match f.param.kind {
+                    ParamKind::Boolean => {
+                        ui.checkbox(&mut f.on, f.param.name);
+                    }
+                    ParamKind::Choice(options) => {
+                        egui::ComboBox::from_id_salt(f.param.name).selected_text(f.text.clone()).show_ui(ui, |ui| {
+                            for option in options {
+                                ui.selectable_value(&mut f.text, (*option).to_owned(), *option);
+                            }
+                        });
+                    }
+                    _ => {
+                        ui.add(egui::TextEdit::singleline(&mut f.text).hint_text(f.param.name));
+                    }
+                }
+            }
+            if let Some(error) = &self.error {
+                ui.label(error);
+            }
+            ui.horizontal(|ui| {
+                if ui.button("OK").clicked() {
+                    result = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    result = Some(false);
+                }
+            });
+        });
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            result = Some(false);
+        }
+        result
+    }
+}
+
+/// The editing state of the window: palette, parameter form, two-digit fret buffer and the last problem.
+#[derive(Default)]
+pub struct Commands {
+    palette_open: bool,
+    recents: Vec<CommandRef>,
+    form: Option<Form>,
+    fret: FretInputBuffer,
+    /// Whether the editing palette panel is shown (F2).
+    pub panel_open: bool,
+    /// The last command's problem, for the status line; cleared by the next command that works.
+    pub error: Option<String>,
+    dirty: bool,
+}
+
+impl Commands {
+    /// Runs the command `id`: now, or after its form when it has required parameters. Does nothing when it is not enabled.
+    pub fn dispatch(&mut self, doc: &mut Document, id: &str) {
+        let Some(cmd) = command(id) else { return };
+        if !is_enabled(doc, id) {
+            self.error = Some(format!("{} is not available here", cmd.label));
+            self.dirty = true;
+        } else if cmd.params.iter().any(|p| p.required) {
+            self.form = Some(Form::new(cmd));
+        } else {
+            self.exec(doc, id, &json!({}));
+        }
+    }
+
+    /// Runs `id` with `args`, keeping the error for the status line.
+    pub fn exec(&mut self, doc: &mut Document, id: &str, args: &Value) {
+        self.error = run(doc, id, args).err();
+        self.dirty = true;
+    }
+
+    /// Whether a command ran since the last call: the score view must be redrawn.
+    pub fn take_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.dirty)
+    }
+
+    /// Applies this frame's key presses. Returns nothing: the keys act on `doc`, the palette and the panel flag.
+    pub fn handle_keys(&mut self, ctx: &egui::Context, doc: &mut Document) {
+        let (events, mods, now) = ctx.input(|i| (i.events.clone(), i.modifiers, i.time));
+        let typing = ctx.egui_wants_keyboard_input() || self.form.is_some() || self.palette_open;
+        for action in keymap::actions(&events, mods, typing, doc.editor().selection().is_some()) {
+            match action {
+                KeyAction::Command(id) => self.dispatch(doc, id),
+                KeyAction::Digit(d) => self.digit(doc, d, (now * 1000.0) as i64),
+                KeyAction::Palette => self.palette_open = !self.palette_open,
+                KeyAction::TogglePanel => self.panel_open = !self.panel_open,
+            }
+        }
+    }
+
+    /// A digit key: the fret, or two digits typed within the buffer's window as one two-digit fret.
+    pub fn digit(&mut self, doc: &mut Document, digit: u8, now_ms: i64) {
+        let cursor = doc.editor().cursor();
+        let max = doc.score().tracks.get(cursor.track_index).map_or(24, |t| t.fret_count);
+        let fret = self.fret.on_digit(digit, now_ms, max, cursor);
+        self.exec(doc, "note.set_fret", &json!({ "fret": fret }));
+    }
+
+    /// The menu bar with the registry's menus. Returns the command a row ran, to hand to [`dispatch`](Self::dispatch).
+    pub fn menu_bar(ui: &mut Ui, doc: Option<&Document>) -> Option<&'static str> {
+        let picked = Cell::new(None);
+        let titles = MENUS
+            .iter()
+            .map(|menu| {
+                let picked = &picked;
+                MenuTitle::new(*menu, move |ui| {
+                    for cmd in commands().iter().filter(|c| c.menu == *menu) {
+                        let enabled = doc.is_some_and(|d| is_enabled(d, cmd.id));
+                        let label = if cmd.params.iter().any(|p| p.required) { format!("{}…", cmd.label) } else { cmd.label.to_owned() };
+                        let mut item = MenuItem::new(label).enabled(enabled);
+                        if let Some(shortcut) = cmd.shortcut {
+                            item = item.shortcut(shortcut);
+                        }
+                        if item.show(ui).ran {
+                            picked.set(Some(cmd.id));
+                        }
+                    }
+                })
+            })
+            .collect();
+        MenuBar::new("Main menu", titles).show(ui);
+        picked.get()
+    }
+
+    /// The command palette (when open) and the parameter form (when a command asked for one). Call once per frame, over the window.
+    pub fn overlays(&mut self, ui: &mut Ui, doc: &mut Document) {
+        if self.palette_open {
+            let entries = palette_entries();
+            let env = Env::of(ui);
+            let view = env.view();
+            let index = SearchIndex::new(&view, &entries, &Synonyms::of(&view.words::<SearchWords>()));
+            let mut open = true;
+            let out: PaletteOutput = CommandPalette::new("Command palette", &entries, &index, Bind::bound(&mut open))
+                .recents(Bind::bound(&mut self.recents))
+                .fallback(WordTemplate::new("Run “{text}” (>bar N, or a chord name)"))
+                .show(ui);
+            self.palette_open = open && out.closed.is_none();
+            if let Some(picked) = out.picked {
+                self.dispatch(doc, &picked.id);
+            }
+            if let Some((id, args)) = out.fallback.as_deref().and_then(quick) {
+                self.exec(doc, id, &args);
+            }
+        }
+        if let Some(mut form) = self.form.take() {
+            match form.show(ui.ctx()) {
+                Some(true) => match form.args() {
+                    Ok(args) => match run(doc, form.command.id, &args) {
+                        Ok(()) => {
+                            self.error = None;
+                            self.dirty = true;
+                        }
+                        Err(e) => {
+                            form.error = Some(e);
+                            self.form = Some(form);
+                        }
+                    },
+                    Err(e) => {
+                        form.error = Some(e);
+                        self.form = Some(form);
+                    }
+                },
+                Some(false) => {}
+                None => self.form = Some(form),
+            }
+        }
+    }
+}
+
+/// One palette entry per registry command, under its menu.
+pub fn palette_entries() -> Vec<HelpEntry> {
+    commands().iter().map(|c| HelpEntry::new(CommandRef::new(c.id), c.label).with_path([c.menu])).collect()
+}
+
+/// The palette's free-text rows: `>bar 12` jumps to a bar, any other text names a chord for the current beat.
+fn quick(query: &str) -> Option<(&'static str, Value)> {
+    let text = query.trim().trim_start_matches('>').trim();
+    let mut words = text.split_whitespace();
+    if words.next().is_some_and(|w| w.eq_ignore_ascii_case("bar"))
+        && let Some(bar) = words.next().and_then(|n| n.parse::<i64>().ok())
+    {
+        return Some(("navigate.go_to", json!({ "bar": bar })));
+    }
+    (!text.is_empty()).then(|| ("beat.set_chord", json!({ "name": text })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guitarcraft_edit::ScoreEditor;
+
+    fn doc() -> Document {
+        Document::new(ScoreEditor::blank_score("t", 120, 3))
+    }
+
+    #[test]
+    fn every_registry_command_is_in_the_palette_and_a_menu() {
+        let entries = palette_entries();
+        for c in commands() {
+            assert!(entries.iter().any(|e| e.command().id == c.id), "{} missing from the palette", c.id);
+            assert!(MENUS.contains(&c.menu), "{} is in menu {}, which the bar does not show", c.id, c.menu);
+        }
+    }
+
+    #[test]
+    fn two_digits_in_the_window_make_one_fret_and_a_late_second_starts_over() {
+        let (mut ui, mut d) = (Commands::default(), doc());
+        ui.digit(&mut d, 1, 1000);
+        ui.digit(&mut d, 2, 1300);
+        assert_eq!(fret(&d), 12);
+        ui.digit(&mut d, 3, 5000);
+        assert_eq!(fret(&d), 3);
+    }
+
+    fn fret(d: &Document) -> i32 {
+        let c = d.editor().cursor();
+        d.score().tracks[c.track_index].bars[c.bar_index].voices[c.voice_index].beats[c.beat_index]
+            .notes
+            .iter()
+            .find(|n| n.string == c.string)
+            .map_or(-1, |n| n.fret)
+    }
+
+    #[test]
+    fn quick_rows_parse_bar_jumps_and_chords() {
+        assert_eq!(quick(">bar 2"), Some(("navigate.go_to", json!({ "bar": 2 }))));
+        assert_eq!(quick("> Am7"), Some(("beat.set_chord", json!({ "name": "Am7" }))));
+        assert_eq!(quick(" > "), None);
+    }
+
+    #[test]
+    fn a_command_with_required_parameters_opens_a_form_and_one_without_runs() {
+        let (mut ui, mut d) = (Commands::default(), doc());
+        ui.dispatch(&mut d, "note.set_fret");
+        assert!(ui.form.is_some());
+        let mut form = ui.form.take().unwrap();
+        form.fields[0].text = "5".into();
+        run(&mut d, "note.set_fret", &form.args().unwrap()).unwrap();
+        assert_eq!(fret(&d), 5);
+        ui.dispatch(&mut d, "navigate.right");
+        assert!(ui.form.is_none() && ui.error.is_none());
+    }
+}

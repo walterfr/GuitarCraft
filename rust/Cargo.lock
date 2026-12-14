@@ -2118,6 +2118,7 @@ dependencies = [
  "guitarcraft-playback",
  "guitarcraft-render",
  "guitarcraft-testkit",
+ "serde_json",
 ]
 
 [[package]]
