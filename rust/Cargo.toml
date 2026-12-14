@@ -11,6 +11,7 @@ repository = "https://github.com/walterfr/GuitarCraft"
 publish = false
 
 [workspace.dependencies]
+guitarcraft-audio-out = { path = "crates/audio-out" }
 guitarcraft-edit = { path = "crates/edit" }
 guitarcraft-engine = { path = "crates/engine" }
 guitarcraft-formats = { path = "crates/formats" }

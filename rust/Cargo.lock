@@ -305,12 +305,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "guitarcraft-cli"
+name = "guitarcraft-audio-out"
 version = "0.0.0"
 dependencies = [
  "cpal",
+ "guitarcraft-playback",
+ "guitarcraft-testkit",
+]
+
+[[package]]
+name = "guitarcraft-cli"
+version = "0.0.0"
+dependencies = [
  "craft-mcp-server",
  "craft-sf2",
+ "guitarcraft-audio-out",
  "guitarcraft-edit",
  "guitarcraft-engine",
  "guitarcraft-export",

@@ -11,6 +11,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("formats", 2),
     ("testkit", 2),
     ("playback", 2),
+    ("audio-out", 3),
     ("notation", 3),
     ("render", 3),
     ("export", 4),

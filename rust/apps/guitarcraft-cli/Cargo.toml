@@ -8,9 +8,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-cpal.workspace = true
 craft-mcp-server.workspace = true
 craft-sf2.workspace = true
+guitarcraft-audio-out.workspace = true
 guitarcraft-edit.workspace = true
 guitarcraft-engine.workspace = true
 guitarcraft-export.workspace = true
