@@ -16,6 +16,7 @@ guitarcraft-audio-out.workspace = true
 guitarcraft-edit.workspace = true
 guitarcraft-engine.workspace = true
 guitarcraft-model.workspace = true
+guitarcraft-notation.workspace = true
 guitarcraft-playback.workspace = true
 guitarcraft-render.workspace = true
 serde_json.workspace = true

@@ -2115,6 +2115,7 @@ dependencies = [
  "guitarcraft-edit",
  "guitarcraft-engine",
  "guitarcraft-model",
+ "guitarcraft-notation",
  "guitarcraft-playback",
  "guitarcraft-render",
  "guitarcraft-testkit",

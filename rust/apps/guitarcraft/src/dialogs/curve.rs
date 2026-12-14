@@ -38,6 +38,7 @@ impl Curve {
         Curve { selected: if points.is_empty() { None } else { Some(0) }, points, dragging: None, min, max }
     }
 
+    #[cfg(test)]
     pub fn points(&self) -> &[BendPoint] {
         &self.points
     }
