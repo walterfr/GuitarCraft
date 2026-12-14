@@ -12,6 +12,8 @@ mod score_view;
 mod settings;
 mod tools;
 mod transport;
+#[cfg(test)]
+mod ui_tests;
 
 use craft_behavior::placement::Defaults;
 use craft_ui::contract::{BodyCx, Props as _, Show as _};
