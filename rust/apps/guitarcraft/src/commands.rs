@@ -162,9 +162,10 @@ impl Commands {
     }
 
     /// The menu bar with the registry's menus. Returns the command a row ran, to hand to [`dispatch`](Self::dispatch).
-    pub fn menu_bar(ui: &mut Ui, doc: Option<&Document>) -> Option<&'static str> {
+    /// The command menus, then the app's own `extra` menus.
+    pub fn menu_bar<'a>(ui: &mut Ui, doc: Option<&'a Document>, extra: Vec<MenuTitle<'a>>) -> Option<&'static str> {
         let picked = Cell::new(None);
-        let titles = MENUS
+        let mut titles: Vec<MenuTitle<'_>> = MENUS
             .iter()
             .map(|menu| {
                 let picked = &picked;
@@ -183,6 +184,7 @@ impl Commands {
                 })
             })
             .collect();
+        titles.extend(extra);
         MenuBar::new("Main menu", titles).show(ui);
         picked.get()
     }

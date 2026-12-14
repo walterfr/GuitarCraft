@@ -14,8 +14,8 @@ mod tools;
 mod transport;
 
 use craft_behavior::placement::Defaults;
-use craft_ui::buttons::{Button, ToggleButton};
-use craft_ui::contract::{Bind, BodyCx, Props as _, Show as _};
+use craft_ui::contract::{BodyCx, Props as _, Show as _};
+use craft_ui::menu::{MenuItem, MenuTitle};
 use craft_ui::popover::DropVeil;
 use craft_ui::runtime::drag::OsFile;
 use craft_ui::runtime::env::{RootEnv, WindowKey};
@@ -25,6 +25,7 @@ use craft_ui::shell::embed::CloseDecision;
 use craft_ui::shell::{AppShell, Slot, SlotSize};
 use egui::Ui;
 use guitarcraft_engine::Document;
+use std::cell::Cell;
 use std::time::Duration;
 
 const TITLE: &str = "GuitarCraft";
@@ -126,16 +127,6 @@ impl State {
         }
     }
 
-    /// Seeks to the start of `bar` (0-based); the score view calls this when a bar is clicked.
-    #[allow(dead_code)]
-    fn seek_bar(&mut self, bar: i32) {
-        if let Some(open) = &self.open
-            && let Err(e) = self.transport.seek_bar(open.doc.score(), bar)
-        {
-            self.problem = Some(e);
-        }
-    }
-
     /// After a command ran: shows its problem, or clears the last one. The score view redraws itself when the score changed.
     fn sync(&mut self) {
         if self.commands.take_dirty() {
@@ -156,6 +147,33 @@ impl State {
 
     fn stop(&mut self) {
         self.transport.stop();
+    }
+
+    fn run_view(&mut self, cmd: ViewCmd) {
+        match cmd {
+            ViewCmd::Track(track) => self.set_track(track),
+            ViewCmd::Inspector => self.docks.inspector = !self.docks.inspector,
+            ViewCmd::Panels => self.docks.toggle(panels::DockTab::Fretboard),
+            ViewCmd::Tools => self.tools_open = !self.tools_open,
+            ViewCmd::ClearLoop => self.transport.set_loop(None),
+            ViewCmd::Dialog(kind) => dialogs::open(&mut self.dialogs, kind),
+            ViewCmd::LoopSelection => {
+                let bars = self.open.as_ref().and_then(|o| o.doc.editor().selection()).map(|s| (s.start().bar_index, s.end().bar_index));
+                if let Some((from, to)) = bars {
+                    let bar = |b: usize| i32::try_from(b).unwrap_or(i32::MAX);
+                    self.transport.set_loop(Some((bar(from), bar(to))));
+                }
+            }
+            ViewCmd::ZoomIn | ViewCmd::ZoomOut | ViewCmd::Standard => {
+                if let Some(open) = &mut self.open {
+                    match cmd {
+                        ViewCmd::ZoomIn => open.view.zoom_in(),
+                        ViewCmd::ZoomOut => open.view.zoom_out(),
+                        _ => open.view.toggle_standard(),
+                    }
+                }
+            }
+        }
     }
 
     /// The (bar, beat), both from 0, while playing or paused.
@@ -182,22 +200,6 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
         if let Some(problem) = state.transport.show_bar(ui, state.open.as_ref().map(|o| o.doc.score())) {
             state.problem = Some(problem);
         }
-        let mut tools_open = state.tools_open;
-        ToggleButton::new("Tools", Bind::bound(&mut tools_open)).id_salt("tools").show(ui);
-        state.tools_open = tools_open;
-        if let Some(open) = &state.open {
-            let tracks = open.doc.score().tracks.len();
-            let track = open.track;
-            if Button::new("Previous track").enabled(track > 0).show(ui).clicked() {
-                state.set_track(track - 1);
-            }
-            if Button::new("Next track").enabled(track + 1 < tracks).show(ui).clicked() {
-                state.set_track(track + 1);
-            }
-        }
-        if let Some(open) = &mut state.open {
-            view_controls(ui, &mut open.view);
-        }
         let status = match (&state.problem, &state.open) {
             (Some(problem), _) => problem.clone(),
             (None, Some(open)) => {
@@ -207,48 +209,80 @@ fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
             }
             (None, None) => "Drop a score (.gp, .gp5, .gpx, .musicxml, …) on the window.".to_owned(),
         };
-        ui.label(status);
-        if state.open.is_some() {
-            if Button::new("Inspector (F5)").show(ui).clicked() {
-                state.docks.inspector = !state.docks.inspector;
-            }
-            if Button::new("Panels (F9)").show(ui).clicked() {
-                state.docks.toggle(panels::DockTab::Fretboard);
-            }
-        }
-    });
-    // Temporary entry points until the keymap and menus open the dialogs (F4, Ctrl+G, Ctrl+L, ...).
-    ui.horizontal_wrapped(|ui| {
-        for kind in dialogs::Open::ALL {
-            if Button::new(kind.label()).enabled(state.open.is_some()).show(ui).clicked() {
-                dialogs::open(&mut state.dialogs, kind);
-            }
-        }
+        ui.add(egui::Label::new(status).truncate());
     });
 }
 
-/// Zoom and standard notation on or off.
-fn view_controls(ui: &mut Ui, view: &mut score_view::ScoreView) {
-    let zoom = view.zoom();
-    if Button::new("Zoom out").enabled(zoom > score_view::ZOOM_MIN).show(ui).clicked() {
-        view.zoom_out();
+/// What the View and Window menus picked.
+#[derive(Clone, Copy)]
+enum ViewCmd {
+    ZoomIn,
+    ZoomOut,
+    Standard,
+    Track(usize),
+    Inspector,
+    Panels,
+    Tools,
+    LoopSelection,
+    ClearLoop,
+    Dialog(dialogs::Open),
+}
+
+fn menu_item(ui: &mut Ui, picked: &Cell<Option<ViewCmd>>, label: &'static str, shortcut: Option<&'static str>, enabled: bool, cmd: ViewCmd) {
+    let mut item = MenuItem::new(label).enabled(enabled);
+    if let Some(shortcut) = shortcut {
+        item = item.shortcut(shortcut);
     }
-    ui.label(format!("{:.0}%", zoom * 100.0));
-    if Button::new("Zoom in").enabled(zoom < score_view::ZOOM_MAX).show(ui).clicked() {
-        view.zoom_in();
+    if item.show(ui).ran {
+        picked.set(Some(cmd));
     }
-    let notation = if view.standard() { "Standard notation: on" } else { "Standard notation: off" };
-    if Button::new(notation).show(ui).clicked() {
-        view.toggle_standard();
+}
+
+/// The shortcut each dialog opens with, if it has one.
+fn dialog_shortcut(kind: dialogs::Open) -> Option<&'static str> {
+    match kind {
+        dialogs::Open::BarCheck => Some("F4"),
+        dialogs::Open::GraceNote => Some("Ctrl+G"),
+        dialogs::Open::Lyrics => Some("Ctrl+L"),
+        _ => None,
     }
 }
 
 fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
-    if let Some(id) = commands::Commands::menu_bar(ui, state.open.as_ref().map(|o| &o.doc))
+    let picked = Cell::new(None);
+    let open = state.open.as_ref();
+    let has = open.is_some();
+    let (zoom, standard) = open.map_or((1.0, true), |o| (o.view.zoom(), o.view.standard()));
+    let (track, tracks) = open.map_or((0, 0), |o| (o.track, o.doc.score().tracks.len()));
+    let selection = open.is_some_and(|o| o.doc.editor().selection().is_some());
+    let (inspector, dock, tools) = (state.docks.inspector, state.docks.dock.is_some(), state.tools_open);
+    let view = MenuTitle::new("View", |ui| {
+        let p = &picked;
+        menu_item(ui, p, "Zoom in", None, has && zoom < score_view::ZOOM_MAX, ViewCmd::ZoomIn);
+        menu_item(ui, p, "Zoom out", None, has && zoom > score_view::ZOOM_MIN, ViewCmd::ZoomOut);
+        let notation = if standard { "Hide standard notation" } else { "Show standard notation" };
+        menu_item(ui, p, notation, None, has, ViewCmd::Standard);
+        menu_item(ui, p, "Previous track", None, track > 0, ViewCmd::Track(track.saturating_sub(1)));
+        menu_item(ui, p, "Next track", None, track + 1 < tracks, ViewCmd::Track(track + 1));
+        menu_item(ui, p, if inspector { "Hide inspector" } else { "Show inspector" }, Some("F5"), has, ViewCmd::Inspector);
+        menu_item(ui, p, if dock { "Hide panels" } else { "Show panels" }, Some("F9"), has, ViewCmd::Panels);
+        menu_item(ui, p, if tools { "Hide tools" } else { "Show tools" }, None, true, ViewCmd::Tools);
+        menu_item(ui, p, "Loop the selected bars", None, selection, ViewCmd::LoopSelection);
+        menu_item(ui, p, "Stop looping", None, has, ViewCmd::ClearLoop);
+    });
+    let window = MenuTitle::new("Window", |ui| {
+        for kind in dialogs::Open::ALL {
+            menu_item(ui, &picked, kind.label(), dialog_shortcut(kind), has, ViewCmd::Dialog(kind));
+        }
+    });
+    if let Some(id) = commands::Commands::menu_bar(ui, state.open.as_ref().map(|o| &o.doc), vec![view, window])
         && let Some(open) = &mut state.open
     {
         state.commands.dispatch(&mut open.doc, id);
         state.sync();
+    }
+    if let Some(cmd) = picked.get() {
+        state.run_view(cmd);
     }
 }
 
@@ -293,8 +327,16 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
         state.stop();
     }
     let playback = state.playback_position();
-    if let Some(open) = &mut state.open {
-        open.view.show(ui, open.doc.editor_mut(), playback);
+    let Some(open) = &mut state.open else { return };
+    let before = open.doc.editor().cursor().bar_index;
+    open.view.show(ui, open.doc.editor_mut(), playback);
+    let after = open.doc.editor().cursor().bar_index;
+    // A click on another bar while playing moves the playhead there.
+    if after != before
+        && state.transport.active()
+        && let Err(e) = state.transport.seek_bar(open.doc.score(), i32::try_from(after).unwrap_or(i32::MAX))
+    {
+        state.problem = Some(e);
     }
 }
 
@@ -324,6 +366,22 @@ impl ShellApp for App {
         let space_free = !ui.ctx().egui_wants_keyboard_input() && ui.memory(|m| m.focused().is_none());
         if space_free && ui.input(|i| i.key_pressed(egui::Key::Space)) && self.state.open.is_some() {
             self.state.toggle_play();
+        }
+        if self.state.open.is_some() && !ui.ctx().egui_wants_keyboard_input() {
+            let dialog = ui.input_mut(|i| {
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::F4) {
+                    Some(dialogs::Open::BarCheck)
+                } else if i.consume_key(egui::Modifiers::COMMAND, egui::Key::G) {
+                    Some(dialogs::Open::GraceNote)
+                } else if i.consume_key(egui::Modifiers::COMMAND, egui::Key::L) {
+                    Some(dialogs::Open::Lyrics)
+                } else {
+                    None
+                }
+            });
+            if let Some(kind) = dialog {
+                dialogs::open(&mut self.state.dialogs, kind);
+            }
         }
         if let Some(open) = &mut self.state.open {
             self.state.commands.handle_keys(ui.ctx(), &mut open.doc);
@@ -373,5 +431,26 @@ fn main() {
     }) {
         eprintln!("{error}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn view_menu_loops_the_selected_bars_and_stops_looping() {
+        let mut state = State::default();
+        let bytes = include_bytes!("../../../../composeApp/src/desktopMain/resources/sample.gp");
+        state.open_bytes("sample.gp", bytes);
+        let Some(open) = &mut state.open else { panic!("sample did not open") };
+        open.doc.editor_mut().extend_selection_to(2, 0);
+        let picked = open.doc.editor().selection().map(|s| (s.start().bar_index, s.end().bar_index));
+        state.run_view(ViewCmd::LoopSelection);
+        let looped = state.transport.settings.loop_bars.map(|(a, b)| (a as usize, b as usize));
+        assert_eq!(looped, picked);
+        assert!(looped.is_some_and(|(a, b)| a < b), "the selection spans bars");
+        state.run_view(ViewCmd::ClearLoop);
+        assert_eq!(state.transport.settings.loop_bars, None);
     }
 }
