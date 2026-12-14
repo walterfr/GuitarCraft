@@ -29,10 +29,11 @@ fn shapes(root: &str) -> Vec<&'static ChordDiagramShape> {
 
 fn card(ui: &mut Ui, shape: &ChordDiagramShape, selected: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(CARD, Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Chord {}", shape.name)));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, format!("Chord {}", shape.name)));
     let visuals = ui.visuals();
     let ink = visuals.text_color();
-    let stroke = if selected { visuals.selection.stroke } else { Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color) };
+    // The chosen card has a heavier edge, so it is not colour alone.
+    let stroke = if selected { Stroke::new(3.0, visuals.selection.stroke.color) } else { Stroke::new(1.0, ink) };
     let painter = ui.painter_at(rect);
     painter.rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
     if ui.memory(|m| m.has_focus(response.id)) {

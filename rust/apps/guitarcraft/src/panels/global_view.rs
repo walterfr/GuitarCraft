@@ -21,7 +21,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
             ui.add_space(NAME_WIDTH + ui.spacing().item_spacing.x);
             for bar in 1..=score.master_bars.len() {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(CELL.x, 14.0), Sense::hover());
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, bar.to_string(), FontId::proportional(9.0), ui.visuals().weak_text_color());
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, bar.to_string(), FontId::proportional(9.0), ui.visuals().text_color());
             }
         });
         for (t, track) in score.tracks.iter().enumerate() {
@@ -33,13 +33,16 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
                     let filled = has_notes(bar);
                     response.widget_info(|| {
                         let what = if filled { "has notes" } else { "empty" };
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}, bar {}, {what}", track.name, b + 1))
+                        egui::WidgetInfo::selected(egui::Role::Button, true, here, format!("{}, bar {}, {what}", track.name, b + 1))
                     });
                     let v = ui.visuals();
                     let fill = if filled { v.selection.bg_fill } else { v.extreme_bg_color };
                     // The cursor cell has a heavier edge and the notes a dot, so neither is colour alone.
-                    let edge = if here { Stroke::new(2.0, v.text_color()) } else { Stroke::new(1.0, v.weak_text_color()) };
+                    let edge = if here { Stroke::new(2.0, v.text_color()) } else { Stroke::new(1.0, v.text_color()) };
                     ui.painter().rect(rect.shrink(1.0), 2.0, fill, edge, StrokeKind::Inside);
+                    if response.has_focus() {
+                        ui.painter().rect_stroke(rect, 2.0, v.selection.stroke, StrokeKind::Outside);
+                    }
                     if filled {
                         ui.painter().circle_filled(rect.center(), 2.5, v.text_color());
                     }

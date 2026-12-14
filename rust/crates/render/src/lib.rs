@@ -5,7 +5,7 @@
 mod page;
 mod text;
 
-pub use page::{render, render_with_map};
+pub use page::{COLOR_TEXT, render, render_with_map};
 pub use text::{estimate_text_width, take_utf16};
 
 /// Print page sizes in points (72 to the inch).

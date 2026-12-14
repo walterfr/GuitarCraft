@@ -1,8 +1,8 @@
 //! A four-octave piano (C2-B5): the pitches under the cursor are lit, and a click enters that pitch.
 
-use super::{Outcome, cursor_notes, fretboard};
+use super::{AMBER, INK, Outcome, cursor_notes, fretboard};
 use craft_ui::contract::Show as _;
-use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use egui::{Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use guitarcraft_engine::Document;
 use guitarcraft_model::theory::NOTE_NAMES;
 
@@ -12,8 +12,6 @@ const WHITE_WIDTH: f32 = 28.0;
 const WHITE_HEIGHT: f32 = 96.0;
 const BLACK_WIDTH: f32 = 18.0;
 const BLACK_HEIGHT: f32 = 58.0;
-/// Brand amber: the pitches under the cursor.
-const AMBER: Color32 = Color32::from_rgb(0xE8, 0xA2, 0x3A);
 
 fn is_black(midi: i32) -> bool {
     matches!(midi.rem_euclid(12), 1 | 3 | 6 | 8 | 10)
@@ -95,6 +93,10 @@ fn paint(ui: &Ui, rect: Rect, lit: &[i32]) {
                 (false, false) => visuals.extreme_bg_color,
             };
             painter.rect(r, 0.0, fill, edge, egui::StrokeKind::Inside);
+            // A lit key also carries a dot, so it is not colour alone.
+            if lit.contains(&midi) {
+                painter.circle_filled(r.center_top() + Vec2::new(0.0, 8.0), 3.0, INK);
+            }
             // C keys carry their name so the octave is readable without colour.
             if !black && midi.rem_euclid(12) == 0 {
                 painter.text(
@@ -102,7 +104,7 @@ fn paint(ui: &Ui, rect: Rect, lit: &[i32]) {
                     Align2::CENTER_BOTTOM,
                     name(midi),
                     FontId::proportional(10.0),
-                    visuals.text_color(),
+                    if lit.contains(&midi) { INK } else { visuals.text_color() },
                 );
             }
         }

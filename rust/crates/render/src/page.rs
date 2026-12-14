@@ -6,7 +6,8 @@ use guitarcraft_notation::{BarLayout, BeamGroup, BeatLayout, ScoreLayout, System
 use crate::{Anchor, BarBox, BeatBox, Document, Op, PageSize, Stroke, estimate_text_width, take_utf16};
 
 const COLOR_BG: u32 = 0xFF_FFFF;
-const COLOR_TEXT: u32 = 0x11_1827;
+/// The colour of the notation, for painters that recolour the page.
+pub const COLOR_TEXT: u32 = 0x11_1827;
 const COLOR_MUTED: u32 = 0x4B_5563;
 const COLOR_LINE: u32 = 0x6B_7280;
 const COLOR_BARLINE: u32 = 0x37_4151;

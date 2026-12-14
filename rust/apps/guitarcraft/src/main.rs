@@ -158,6 +158,7 @@ impl State {
             ViewCmd::Panels => self.docks.toggle(panels::DockTab::Fretboard),
             ViewCmd::Tools => self.tools_open = !self.tools_open,
             ViewCmd::ClearLoop => self.transport.set_loop(None),
+            ViewCmd::Paper => self.change_prefs(|p| p.dark_paper = !p.dark_paper),
             ViewCmd::Dialog(kind) => dialogs::open(&mut self.dialogs, kind),
             ViewCmd::LoopSelection => {
                 let bars = self.open.as_ref().and_then(|o| o.doc.editor().selection()).map(|s| (s.start().bar_index, s.end().bar_index));
@@ -227,6 +228,7 @@ enum ViewCmd {
     Tools,
     LoopSelection,
     ClearLoop,
+    Paper,
     Dialog(dialogs::Open),
 }
 
@@ -257,10 +259,12 @@ fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let (zoom, standard) = open.map_or((1.0, true), |o| (o.view.zoom(), o.view.standard()));
     let (track, tracks) = open.map_or((0, 0), |o| (o.track, o.doc.score().tracks.len()));
     let selection = open.is_some_and(|o| o.doc.editor().selection().is_some());
+    let dark = state.files.prefs().dark_paper;
     let (inspector, dock, tools) = (state.docks.inspector, state.docks.dock.is_some(), state.tools_open);
     let view = MenuTitle::new("View", |ui| {
         let p = &picked;
         menu_item(ui, p, "Zoom in", None, has && zoom < score_view::ZOOM_MAX, ViewCmd::ZoomIn);
+        menu_item(ui, p, if dark { "Light paper" } else { "Dark paper" }, None, true, ViewCmd::Paper);
         menu_item(ui, p, "Zoom out", None, has && zoom > score_view::ZOOM_MIN, ViewCmd::ZoomOut);
         let notation = if standard { "Hide standard notation" } else { "Show standard notation" };
         menu_item(ui, p, notation, None, has, ViewCmd::Standard);
@@ -331,6 +335,7 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
     let playback = state.playback_position();
     let Some(open) = &mut state.open else { return };
     let before = open.doc.editor().cursor().bar_index;
+    open.view.set_dark(state.files.prefs().dark_paper);
     open.view.show(ui, open.doc.editor_mut(), playback);
     let after = open.doc.editor().cursor().bar_index;
     // A click on another bar while playing moves the playhead there.
