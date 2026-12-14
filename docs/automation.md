@@ -2,7 +2,7 @@
 
 `guitarcraft-cli mcp` exposes a small [MCP](https://modelcontextprotocol.io) server on stdio (JSON-RPC 2.0, one JSON message per line) so an agent can inspect and convert scores. It only touches files inside two directories you choose.
 
-There are two implementations of the same CLI: the Kotlin one (`:cli`, below) and the Rust one (`rust/apps/guitarcraft-cli`). The Rust binary has the same `mcp` tools and path rules, plus editing (the `list_commands` and `edit` tools) and the `info`, `convert`, `commands` and `edit` subcommands.
+There are two implementations of the same CLI: the Kotlin one (`:cli`, below) and the Rust one (`rust/apps/guitarcraft-cli`). The Rust binary has the same `mcp` tools and path rules, plus editing (the `list_commands` and `edit` tools) and the `info`, `convert`, `commands`, `edit` and `play` subcommands.
 
 ## Rust binary
 
@@ -15,6 +15,7 @@ guitarcraft-cli info song.gp5                # title, artist, tempo, tracks as J
 guitarcraft-cli convert song.gp5 song.musicxml   # format from the output extension
 guitarcraft-cli commands                     # every editing command and its parameters, as JSON
 guitarcraft-cli edit song.gp5 out.gp navigate.go_to bar=2 string=1 -- note.set_fret fret=9 -- bar.append
+guitarcraft-cli play song.gp5 [font.sf2]      # default audio output; then audio-thread load and latency
 guitarcraft-cli mcp --automation-read-root C:\scores --automation-write-root C:\scores-out
 ```
 

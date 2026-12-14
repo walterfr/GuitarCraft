@@ -30,6 +30,8 @@ craft-sf2 = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f570
 craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-zip = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 
+# storytold's cpal, at the rev the other Craft apps use.
+cpal = { git = "https://github.com/storytold/cpal", rev = "46a1628163deed5c3304e042897cf061df6e6ab1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

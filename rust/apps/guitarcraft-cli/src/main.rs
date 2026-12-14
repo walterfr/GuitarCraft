@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 mod path_policy;
+mod play;
 mod steps;
 mod tools;
 
@@ -22,13 +23,16 @@ const USAGE: &str = "Usage: guitarcraft-cli mcp --automation-read-root <dir> --a
        guitarcraft-cli convert <input> <output>
        guitarcraft-cli commands
        guitarcraft-cli edit <input> <output> <command> [name=value]... [-- <command> [name=value]...]...
+       guitarcraft-cli play <file> [<soundfont.sf2>]
 
 mcp: starts an MCP server on stdio. Both roots are required; no file outside them is ever read or written.
 dump-score: prints the parsed score as canonical JSON.
 info: prints title, artist, tempo and the tracks as JSON.
 convert: writes the score in the format of the output extension (.gp .musicxml .mid .wav .txt .svg .pdf).
 commands: prints every editing command with its parameters as JSON.
-edit: runs editing commands in order, at the cursor (start of the first bar; navigate.go_to moves it), then writes like convert.";
+edit: runs editing commands in order, at the cursor (start of the first bar; navigate.go_to moves it), then writes like convert.
+play: plays the score on the default audio output (a SoundFont if given, else the plucked-string synth), then prints
+the audio thread's load and the output latency.";
 
 const READ_ROOT: &str = "--automation-read-root";
 const WRITE_ROOT: &str = "--automation-write-root";
@@ -48,6 +52,8 @@ fn run(args: &[String], stdin: impl BufRead, mut stdout: impl Write, mut stderr:
         ["convert", input, output] => open(input).and_then(|doc| convert(&doc, output)),
         ["commands"] => serde_json::to_string_pretty(&command_list()).map(|json| json + "\n").map_err(|e| e.to_string()),
         ["edit", input, output, words @ ..] if !words.is_empty() => edit(input, output, words),
+        ["play", file] => open(file).and_then(|doc| play::play(&doc, None)),
+        ["play", file, soundfont] => open(file).and_then(|doc| play::play(&doc, Some(soundfont))),
         ["mcp", options @ ..] => return mcp(options, stdin, stdout, &mut stderr),
         _ => return usage(&mut stderr, ""),
     };
