@@ -32,3 +32,4 @@ workspace = true
 
 [dev-dependencies]
 guitarcraft-testkit.workspace = true
+craft-ui = { workspace = true, features = ["app", "testing"] }
