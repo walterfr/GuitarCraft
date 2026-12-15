@@ -1,6 +1,10 @@
 //! What the live player drives: a synthesizer that takes MIDI-like channel messages and renders
 //! stereo blocks. Two implement it: the SoundFont sampler and the plucked-string synth.
 
+use guitarcraft_model::TrackFx;
+
+use crate::fx::TrackFxProcessor;
+
 /// Pitch-bend units per semitone: the sequencer writes 8192 ± 2048 per semitone (±4 semitones).
 pub const BEND_UNITS_PER_SEMITONE: f64 = 2048.0;
 
@@ -23,8 +27,23 @@ pub trait Synth: Send {
     fn pitch_bend(&mut self, channel: u8, value: u16);
     /// Linear gain (0..=[`MAX_CHANNEL_GAIN`]) and pan (-1 left ..= 1 right) of `channel`, applied to sounding notes.
     fn set_channel_mix(&mut self, channel: u8, gain: f32, pan: f32);
+    /// Per-channel effect chain (`TrackFx::default()` = neutral bypass, resets any effect state).
+    fn set_channel_fx(&mut self, _channel: u8, _fx: &TrackFx) {}
     /// Releases every note now (stop, seek, loop jump).
     fn all_notes_off(&mut self);
     /// Adds the next `left.len()` frames to `left` and `right` (same length).
     fn render(&mut self, left: &mut [f32], right: &mut [f32]);
+}
+
+/// Builds a processor for non-neutral `fx`, or `None` when `fx` is neutral/bypass.
+pub(crate) fn build_channel_fx(fx: &TrackFx, sample_rate: u32) -> Option<TrackFxProcessor> {
+    let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
+    let clean = TrackFx {
+        low_db: finite(fx.low_db),
+        mid_db: finite(fx.mid_db),
+        high_db: finite(fx.high_db),
+        drive: finite(fx.drive).clamp(0.0, 1.0),
+        reverb: finite(fx.reverb).clamp(0.0, 1.0),
+    };
+    (clean != TrackFx::default()).then(|| TrackFxProcessor::new(clean, sample_rate.max(1)))
 }

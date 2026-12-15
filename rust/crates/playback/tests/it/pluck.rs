@@ -1,4 +1,5 @@
 //! Behaviour of the live plucked-string synthesizer (port of the Android voices).
+use guitarcraft_model::TrackFx;
 use guitarcraft_playback::{PERCUSSION_CHANNEL, PluckSynth, Synth};
 
 const RATE: u32 = 44100;
@@ -133,4 +134,54 @@ fn hostile_values_do_not_panic() {
     let mut empty: [f32; 0] = [];
     let mut also: [f32; 0] = [];
     s.render(&mut empty, &mut also);
+}
+
+#[test]
+fn neutral_fx_is_bit_identical_and_non_neutral_fx_alters_output() {
+    let fx_render = |fx: Option<TrackFx>| {
+        let mut s = PluckSynth::new(RATE);
+        if let Some(fx) = fx {
+            s.set_channel_fx(0, &fx);
+        }
+        s.note_on(0, 60, 100);
+        render(&mut s, 2000)
+    };
+    let dry = fx_render(None);
+    assert_eq!(dry, fx_render(Some(TrackFx::default())));
+    assert_eq!(dry, fx_render(Some(TrackFx { low_db: -0.0, drive: -0.5, reverb: f32::NAN, ..TrackFx::default() })));
+
+    let wet = fx_render(Some(TrackFx { high_db: 12.0, drive: 0.8, reverb: 0.5, ..TrackFx::default() }));
+    assert_ne!(dry, wet);
+    assert!(wet.0.iter().chain(&wet.1).all(|v| v.is_finite()));
+}
+
+#[test]
+fn channel_fx_is_isolated_to_target_channel_and_resets_when_cleared() {
+    let mut dry_ch1 = PluckSynth::new(RATE);
+    dry_ch1.note_on(1, 60, 100);
+    let expected_ch1 = render(&mut dry_ch1, 1000);
+
+    let mut s = PluckSynth::new(RATE);
+    s.set_channel_fx(0, &TrackFx { reverb: 0.8, ..TrackFx::default() });
+    s.note_on(1, 60, 100);
+    assert_eq!(render(&mut s, 1000), expected_ch1, "channel 1 must stay dry when only channel 0 has FX");
+
+    s.all_notes_off();
+    s.note_on(0, 60, 100);
+    render(&mut s, 2000);
+    s.all_notes_off();
+    assert!(peak(&render(&mut s, 2000).0) > 1e-4, "reverb tail rings after note ends");
+
+    s.set_channel_fx(0, &TrackFx::default());
+    assert_eq!(peak(&render(&mut s, 256).0), 0.0, "neutral FX clears reverb state");
+}
+
+#[test]
+fn hostile_fx_values_do_not_panic() {
+    let mut s = PluckSynth::new(RATE);
+    s.set_channel_fx(255, &TrackFx { drive: 0.9, ..TrackFx::default() });
+    s.set_channel_fx(0, &TrackFx { low_db: f32::NAN, mid_db: f32::INFINITY, high_db: f32::NEG_INFINITY, drive: f32::NAN, reverb: f32::INFINITY });
+    s.note_on(0, 60, 100);
+    let (l, r) = render(&mut s, 512);
+    assert!(l.iter().chain(&r).all(|v| v.is_finite()));
 }

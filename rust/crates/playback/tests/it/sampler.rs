@@ -1,5 +1,6 @@
 //! The SoundFont sampler, on tiny fonts built in code.
 use craft_sf2::fixture::{Sample, build, range};
+use guitarcraft_model::TrackFx;
 use guitarcraft_playback::{Sampler, Synth};
 use std::sync::Arc;
 
@@ -214,4 +215,45 @@ fn a_track_volume_above_one_is_louder_than_one() {
     };
     let unity = level(&mut s, 1.0);
     assert!(level(&mut s, 1.5) > unity * 1.2);
+}
+
+#[test]
+fn channel_fx_processes_target_channel_and_neutral_bypasses() {
+    let render_fx = |fx: Option<TrackFx>| {
+        let mut s = sampler_with(vec![LOOP]);
+        if let Some(fx) = fx {
+            s.set_channel_fx(0, &fx);
+        }
+        s.note_on(0, 60, 100);
+        render(&mut s, 600)
+    };
+    let dry = render_fx(None);
+    assert_eq!(dry, render_fx(Some(TrackFx::default())));
+    let wet = render_fx(Some(TrackFx { drive: 0.7, high_db: 9.0, reverb: 0.4, ..TrackFx::default() }));
+    assert_ne!(dry, wet);
+    assert!(wet.0.iter().chain(&wet.1).all(|v| v.is_finite()));
+
+    let mut dry_ch1 = sampler_with(vec![LOOP]);
+    dry_ch1.note_on(1, 60, 100);
+    let expected_ch1 = render(&mut dry_ch1, 600);
+
+    let mut s = sampler_with(vec![LOOP]);
+    s.set_channel_fx(0, &TrackFx { drive: 0.9, reverb: 0.8, ..TrackFx::default() });
+    s.note_on(1, 60, 100);
+    assert_eq!(render(&mut s, 600), expected_ch1);
+
+    s.all_notes_off();
+    s.note_on(0, 60, 100);
+    render(&mut s, 600);
+    s.all_notes_off();
+    render(&mut s, 2000);
+    assert!(peak(&render(&mut s, 600).0) > 1e-4, "reverb tail rings after notes end");
+    s.set_channel_fx(0, &TrackFx::default());
+    assert_eq!(peak(&render(&mut s, 300).0), 0.0, "neutral FX clears reverb state");
+
+    s.set_channel_fx(255, &TrackFx { drive: 0.5, ..TrackFx::default() });
+    s.set_channel_fx(0, &TrackFx { low_db: f32::NAN, drive: f32::INFINITY, reverb: f32::NAN, ..TrackFx::default() });
+    s.note_on(0, 60, 100);
+    let (l, r) = render(&mut s, 300);
+    assert!(l.iter().chain(&r).all(|v| v.is_finite()));
 }

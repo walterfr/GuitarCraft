@@ -86,10 +86,27 @@ impl State {
     }
 
     fn open_dropped(&mut self, file: &OsFile) {
-        match (&file.bytes, &file.path) {
-            (Some(bytes), _) => self.open_bytes(&file.name, bytes),
-            (None, Some(path)) => self.request(files::Action::Path(path.clone())),
-            (None, None) => self.problem = Some(format!("{}: the file has no content", file.name)),
+        if let Some(path) = &file.path {
+            self.handle_dropped_file(path);
+            return;
+        }
+        let Some(bytes) = &file.bytes else {
+            self.problem = Some(format!("{}: the file has no content", file.name));
+            return;
+        };
+        match files::classify_dropped_path(std::path::Path::new(&file.name)) {
+            Some(files::DropTarget::BackingTrack) => match crate::tools::decode_backing(&file.name, bytes) {
+                Ok(backing) => {
+                    self.transport.settings.backing = Some(backing);
+                    self.transport.apply_live();
+                    self.problem = None;
+                }
+                Err(e) => self.problem = Some(e),
+            },
+            Some(files::DropTarget::SoundFont) => {
+                self.problem = Some(format!("{}: SoundFont must be dropped from a local file path", file.name));
+            }
+            _ => self.open_bytes(&file.name, bytes),
         }
     }
 
@@ -395,7 +412,7 @@ impl ShellApp for App {
             self.state.sync();
         }
         let title = self.state.window_title(TITLE);
-        let dropped = DropVeil::new("Drop a score to open it")
+        let dropped = DropVeil::new("Drop a score, SoundFont (.sf2), or backing track")
             .show_with_files(ui, |ui, _| {
                 AppShell::new(WindowKey::main())
                     .window_title(title.clone())

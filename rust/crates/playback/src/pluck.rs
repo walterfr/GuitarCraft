@@ -3,7 +3,10 @@
 
 use std::f64::consts::PI;
 
-use crate::synth::{BEND_UNITS_PER_SEMITONE, MAX_CHANNEL_GAIN, PERCUSSION_CHANNEL, Synth};
+use guitarcraft_model::TrackFx;
+
+use crate::fx::TrackFxProcessor;
+use crate::synth::{BEND_UNITS_PER_SEMITONE, MAX_CHANNEL_GAIN, PERCUSSION_CHANNEL, Synth, build_channel_fx};
 
 const MAX_VOICES: usize = 24;
 const CHANNELS: usize = 16;
@@ -264,6 +267,7 @@ pub struct PluckSynth {
     bend_ratio: [f64; CHANNELS],
     gain: [f64; CHANNELS],
     pan: [(f64, f64); CHANNELS],
+    channel_fx: [Option<TrackFxProcessor>; CHANNELS],
 }
 
 fn channel_index(channel: u8) -> usize {
@@ -291,6 +295,54 @@ impl PluckSynth {
             bend_ratio: [1.0; CHANNELS],
             gain: [1.0; CHANNELS],
             pan: [pan_gains(0.0); CHANNELS],
+            channel_fx: [const { None }; CHANNELS],
+        }
+    }
+
+    fn render_dry(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let Self { params, rng, voices, bend_ratio, gain, pan, .. } = self;
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let (mut sum_l, mut sum_r) = (0.0, 0.0);
+            for v in voices.iter_mut().filter(|v| v.active) {
+                let ratio = bend_ratio.get(v.channel).copied().unwrap_or(1.0);
+                let sample = v.next_sample(params, rng, ratio) * gain.get(v.channel).copied().unwrap_or(1.0);
+                let (pl, pr) = pan.get(v.channel).copied().unwrap_or((1.0, 1.0));
+                sum_l += sample * pl;
+                sum_r += sample * pr;
+            }
+            *l += (sum_l * LIMITER_DRIVE).tanh() as f32;
+            *r += (sum_r * LIMITER_DRIVE).tanh() as f32;
+        }
+    }
+
+    fn render_with_fx(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let Self { params, rng, voices, bend_ratio, gain, pan, channel_fx, .. } = self;
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let mut fx_sum = [(0.0_f64, 0.0_f64); CHANNELS];
+            let (mut sum_l, mut sum_r) = (0.0, 0.0);
+            for v in voices.iter_mut().filter(|v| v.active) {
+                let ratio = bend_ratio.get(v.channel).copied().unwrap_or(1.0);
+                let sample = v.next_sample(params, rng, ratio) * gain.get(v.channel).copied().unwrap_or(1.0);
+                let (pl, pr) = pan.get(v.channel).copied().unwrap_or((1.0, 1.0));
+                if channel_fx.get(v.channel).is_some_and(Option::is_some)
+                    && let Some(slot) = fx_sum.get_mut(v.channel)
+                {
+                    slot.0 += sample * pl;
+                    slot.1 += sample * pr;
+                } else {
+                    sum_l += sample * pl;
+                    sum_r += sample * pr;
+                }
+            }
+            for (proc, &(fl, fr)) in channel_fx.iter_mut().zip(&fx_sum) {
+                if let Some(proc) = proc {
+                    let (out_l, out_r) = proc.process_frame(fl as f32, fr as f32);
+                    sum_l += f64::from(out_l);
+                    sum_r += f64::from(out_r);
+                }
+            }
+            *l += (sum_l * LIMITER_DRIVE).tanh() as f32;
+            *r += (sum_r * LIMITER_DRIVE).tanh() as f32;
         }
     }
 
@@ -361,6 +413,12 @@ impl Synth for PluckSynth {
         }
     }
 
+    fn set_channel_fx(&mut self, channel: u8, fx: &TrackFx) {
+        if let Some(slot) = self.channel_fx.get_mut(usize::from(channel)) {
+            *slot = build_channel_fx(fx, self.params.rate as u32);
+        }
+    }
+
     fn all_notes_off(&mut self) {
         for v in &mut self.voices {
             v.active = false;
@@ -369,18 +427,10 @@ impl Synth for PluckSynth {
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let Self { params, rng, voices, bend_ratio, gain, pan, .. } = self;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let (mut sum_l, mut sum_r) = (0.0, 0.0);
-            for v in voices.iter_mut().filter(|v| v.active) {
-                let ratio = bend_ratio.get(v.channel).copied().unwrap_or(1.0);
-                let sample = v.next_sample(params, rng, ratio) * gain.get(v.channel).copied().unwrap_or(1.0);
-                let (pl, pr) = pan.get(v.channel).copied().unwrap_or((1.0, 1.0));
-                sum_l += sample * pl;
-                sum_r += sample * pr;
-            }
-            *l += (sum_l * LIMITER_DRIVE).tanh() as f32;
-            *r += (sum_r * LIMITER_DRIVE).tanh() as f32;
+        if self.channel_fx.iter().all(Option::is_none) {
+            self.render_dry(left, right);
+        } else {
+            self.render_with_fx(left, right);
         }
     }
 }

@@ -1,11 +1,10 @@
 //! The headless live transport (`ScoreAudioPlayer.android.kt`): a pull-based player that advances a sequenced score by
 //! the frames the audio device asks for, driving a [`Synth`] sample-accurately. No threads, no device.
-//!
-//! Left out of the port: the per-track effect chain (EQ, drive, reverb). The synth only knows channels, so the player
-//! cannot sum one track's voices to run them through its chain; offline WAV export still applies the effects.
 
 use std::f64::consts::PI;
 use std::sync::Arc;
+
+use guitarcraft_model::TrackFx;
 
 use crate::sequencer::{BarTickRange, MidiEvent, SequencedScore, SpeedTrainerConfig, TrackMixState, ticks_to_ms};
 use crate::synth::Synth;
@@ -219,6 +218,7 @@ impl Player {
         self.synth.all_notes_off();
         self.synth = synth;
         self.apply_mix();
+        self.apply_fx();
         let tick = self.tick_f64();
         self.replay_programs(tick as i64);
     }
@@ -247,6 +247,7 @@ impl Player {
         self.loop_ticks = self.compute_loop();
         self.metronome.reset(self.seq.as_deref(), 0);
         self.apply_mix();
+        self.apply_fx();
     }
 
     pub fn play(&mut self) {
@@ -442,6 +443,17 @@ impl Player {
             let tracks = self.channel_tracks.get(usize::from(ch));
             let gain = tracks.filter(|t| !t.is_empty()).map_or(1.0, |t| t.iter().map(|&i| self.mix.effective_gain(i)).fold(0.0, f32::max));
             self.synth.set_channel_mix(ch, gain, 0.0);
+        }
+    }
+
+    fn apply_fx(&mut self) {
+        let neutral = TrackFx::default();
+        let seq = self.seq.as_deref();
+        for ch in 0..CHANNELS {
+            let fx = seq
+                .and_then(|s| self.channel_tracks.get(usize::from(ch))?.iter().find_map(|track_idx| s.track_fx.get(track_idx)))
+                .unwrap_or(&neutral);
+            self.synth.set_channel_fx(ch, fx);
         }
     }
 

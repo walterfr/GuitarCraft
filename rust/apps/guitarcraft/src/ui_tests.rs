@@ -1,17 +1,22 @@
 //! Whole-window UI tests: the app's frame runs headless in craft-ui's test fixture (the same egui accessibility tree
 //! `egui_kittest` reads, without a GPU), and the tests query controls by accessible label and role.
 
-use crate::{App, State, dialogs};
+use crate::{App, State, dialogs, panels};
 use craft_ui::runtime::access::Role;
 use craft_ui::shell::app::ShellApp as _;
 use craft_ui::testing::Fixture;
 use egui::{Key, Modifiers, Vec2};
+use guitarcraft_model::Duration;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 const SAMPLE: &[u8] = include_bytes!("../../../../composeApp/src/desktopMain/resources/sample.gp");
 
 fn window(open_sample: bool) -> (Rc<RefCell<App>>, Fixture) {
+    window_sized(open_sample, Vec2::new(1400.0, 900.0))
+}
+
+fn window_sized(open_sample: bool, size: Vec2) -> (Rc<RefCell<App>>, Fixture) {
     let mut state = State::default();
     if open_sample {
         state.open_bytes("sample.gp", SAMPLE);
@@ -20,7 +25,7 @@ fn window(open_sample: bool) -> (Rc<RefCell<App>>, Fixture) {
     let app = Rc::new(RefCell::new(App { state }));
     let shown = Rc::clone(&app);
     let mut fixture = Fixture::new(move |ui| shown.borrow_mut().ui(ui));
-    fixture.room(Vec2::new(1400.0, 900.0)).settle();
+    fixture.room(size).settle();
     (app, fixture)
 }
 
@@ -28,8 +33,35 @@ fn press(fixture: &mut Fixture, key: Key, modifiers: Modifiers) {
     fixture.key(key, modifiers).settle();
 }
 
+fn click_label(fixture: &mut Fixture, label: &str) {
+    let target = fixture.by_label(label).unwrap_or_else(|| panic!("missing control {label:?}"));
+    fixture.click(&target).settle();
+}
+
 fn dialog_open(fixture: &Fixture) -> bool {
     !fixture.by_role(Role::DIALOG).is_empty()
+}
+
+fn cursor_info(app: &Rc<RefCell<App>>) -> (usize, usize, Option<i32>, Option<Duration>) {
+    let borrowed = app.borrow();
+    let open = borrowed.state.open.as_ref().expect("open score");
+    let c = open.doc.editor().cursor();
+    let beat = open
+        .doc
+        .score()
+        .tracks
+        .get(c.track_index)
+        .and_then(|t| t.bars.get(c.bar_index))
+        .and_then(|b| b.voices.get(c.voice_index))
+        .and_then(|v| v.beats.get(c.beat_index));
+    let fret = beat.and_then(|b| b.notes.iter().find(|n| n.string == c.string)).map(|n| n.fret);
+    (c.bar_index, c.voice_index, fret, beat.map(|b| b.duration))
+}
+
+fn current_track_grand_staff(app: &Rc<RefCell<App>>) -> bool {
+    let borrowed = app.borrow();
+    let open = borrowed.state.open.as_ref().expect("open score");
+    open.doc.score().tracks[open.doc.editor().cursor().track_index].grand_staff
 }
 
 #[test]
@@ -125,4 +157,129 @@ fn chord_library_closes_with_one_escape() {
     assert!(dialog_open(&fixture));
     press(&mut fixture, Key::Escape, Modifiers::NONE);
     assert!(!dialog_open(&fixture), "one Escape closes the chord library");
+}
+
+#[test]
+fn editing_palette_switches_voices_v1_to_v4() {
+    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1600.0));
+    press(&mut fixture, Key::F2, Modifiers::NONE);
+    assert!(app.borrow().state.commands.panel_open, "F2 opens the editing palette");
+    for (label, expected_voice) in [("V2", 1), ("V3", 2), ("V4", 3), ("V1", 0)] {
+        click_label(&mut fixture, label);
+        assert_eq!(cursor_info(&app).1, expected_voice, "clicking {label} selects voice {expected_voice}");
+    }
+}
+
+#[test]
+fn entering_a_fret_and_palette_duration_undo_and_redo() {
+    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1200.0));
+    let (_, _, fret_before, dur_before) = cursor_info(&app);
+    let (key, entered_fret) = if fret_before == Some(5) { (Key::Num7, 7) } else { (Key::Num5, 5) };
+    press(&mut fixture, key, Modifiers::NONE);
+    assert_eq!(cursor_info(&app).2, Some(entered_fret));
+    press(&mut fixture, Key::Z, Modifiers::COMMAND);
+    assert_eq!(cursor_info(&app).2, fret_before);
+    press(&mut fixture, Key::Y, Modifiers::COMMAND);
+    assert_eq!(cursor_info(&app).2, Some(entered_fret));
+
+    press(&mut fixture, Key::F2, Modifiers::NONE);
+    let (dur_label, target_dur) =
+        if dur_before == Some(Duration::SixtyFourth) { ("1/32", Duration::ThirtySecond) } else { ("1/64", Duration::SixtyFourth) };
+    click_label(&mut fixture, dur_label);
+    assert_eq!(cursor_info(&app).3, Some(target_dur));
+    click_label(&mut fixture, "Edit");
+    click_label(&mut fixture, "Undo");
+    assert_eq!(cursor_info(&app).3, dur_before);
+    click_label(&mut fixture, "Edit");
+    click_label(&mut fixture, "Redo");
+    assert_eq!(cursor_info(&app).3, Some(target_dur));
+}
+
+#[test]
+fn inspector_toggles_grand_staff_and_supports_undo() {
+    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1600.0));
+    press(&mut fixture, Key::F5, Modifiers::NONE);
+    assert!(app.borrow().state.docks.inspector);
+    let before = current_track_grand_staff(&app);
+    click_label(&mut fixture, "Grand staff (treble + bass)");
+    assert_eq!(current_track_grand_staff(&app), !before);
+    press(&mut fixture, Key::Z, Modifiers::COMMAND);
+    assert_eq!(current_track_grand_staff(&app), before);
+}
+
+#[test]
+fn every_bottom_dock_tab_opens_and_renders_without_error() {
+    let (app, mut fixture) = window(true);
+    press(&mut fixture, Key::F9, Modifiers::NONE);
+    assert_eq!(app.borrow().state.docks.dock, Some(panels::DockTab::Fretboard));
+    assert!(fixture.by_label("Enter note").is_some());
+    assert!(fixture.by_label("Fretboard: click a fret to enter that note").is_some());
+
+    click_label(&mut fixture, "Enter note");
+    assert_eq!(cursor_info(&app).2, Some(0));
+
+    let tabs = [
+        ("Piano", panels::DockTab::Piano, "Enter pitch"),
+        ("Drum pads", panels::DockTab::Drums, "Closed Hi-Hat (42)"),
+        ("Global view", panels::DockTab::Global, "Close dock"),
+        ("Mixer", panels::DockTab::Mixer, "Solo"),
+    ];
+    for (tab_label, expected_tab, expected_control) in tabs {
+        click_label(&mut fixture, tab_label);
+        assert_eq!(app.borrow().state.docks.dock, Some(expected_tab));
+        assert!(fixture.by_label(expected_control).is_some(), "{tab_label} shows {expected_control}");
+    }
+
+    click_label(&mut fixture, "Close dock");
+    assert_eq!(app.borrow().state.docks.dock, None);
+}
+
+#[test]
+fn view_menu_toggles_dark_paper_and_restores_preference() {
+    let (app, mut fixture) = window(true);
+    let initial = app.borrow().state.files.prefs().dark_paper;
+    let first = if initial { "Light paper" } else { "Dark paper" };
+    let second = if initial { "Dark paper" } else { "Light paper" };
+
+    click_label(&mut fixture, "View");
+    click_label(&mut fixture, first);
+    assert_eq!(app.borrow().state.files.prefs().dark_paper, !initial);
+
+    click_label(&mut fixture, "View");
+    click_label(&mut fixture, second);
+    assert_eq!(app.borrow().state.files.prefs().dark_paper, initial);
+}
+
+#[test]
+fn command_palette_opens_with_ctrl_e_and_jumps_to_bar() {
+    let (app, mut fixture) = window(true);
+    press(&mut fixture, Key::E, Modifiers::COMMAND);
+    assert!(fixture.by_label("Command palette").is_some());
+    fixture.type_text(">bar 2").settle();
+    press(&mut fixture, Key::Enter, Modifiers::NONE);
+    assert_eq!(cursor_info(&app).0, 1, "palette >bar 2 jumps to bar index 1");
+    assert!(fixture.by_label("Command palette").is_none());
+
+    press(&mut fixture, Key::E, Modifiers::COMMAND);
+    assert!(fixture.by_label("Command palette").is_some());
+    press(&mut fixture, Key::Escape, Modifiers::NONE);
+    assert!(fixture.by_label("Command palette").is_none());
+}
+
+#[test]
+fn key_modal_dialogs_open_cleanly_with_expected_controls() {
+    let cases = [
+        (dialogs::Open::BarCheck, "Bar check", "Close"),
+        (dialogs::Open::ScaleFinder, "Scale finder", "Close"),
+        (dialogs::Open::ChordLibrary, "Chord library", "Use chord"),
+        (dialogs::Open::Lyrics, "Lyrics", "Add line"),
+    ];
+    for (kind, title, expected_control) in cases {
+        let (app, mut fixture) = window(true);
+        dialogs::open(&mut app.borrow_mut().state.dialogs, kind);
+        fixture.idle(3).settle();
+        assert!(dialog_open(&fixture), "{title} opens");
+        assert!(fixture.by_label(title).is_some(), "dialog title {title} present");
+        assert!(fixture.by_label(expected_control).is_some(), "{title} shows {expected_control}");
+    }
 }

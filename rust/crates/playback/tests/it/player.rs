@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use guitarcraft_playback::{
-    BackingTrack, BarTickRange, MetronomeTickCursor, MidiEvent, PPQ, Player, SequencedScore, SpeedTrainerConfig, Synth, TrackMixState, sequence,
-    ticks_to_ms,
+    BackingTrack, BarTickRange, MetronomeTickCursor, MidiEvent, PERCUSSION_CHANNEL, PPQ, Player, PluckSynth, SequencedScore, SpeedTrainerConfig,
+    Synth, TrackMixState, sequence, ticks_to_ms,
 };
 
 use crate::common::{bar, beat, guitar, master_bars, note, whole_note_score};
-use guitarcraft_model::{Duration, Score, Track};
+use guitarcraft_model::{Duration, Score, Track, TrackFx};
 
 const RATE: u32 = 1000;
 
@@ -20,6 +20,7 @@ enum Call {
     Program(u8, u8),
     Bend(u8, u16),
     Mix(u8, f32),
+    Fx(u8, TrackFx),
     AllOff,
 }
 
@@ -55,6 +56,9 @@ impl Synth for Fake {
     }
     fn set_channel_mix(&mut self, channel: u8, gain: f32, _pan: f32) {
         self.push(Call::Mix(channel, gain));
+    }
+    fn set_channel_fx(&mut self, channel: u8, fx: &TrackFx) {
+        self.push(Call::Fx(channel, *fx));
     }
     fn all_notes_off(&mut self) {
         self.push(Call::AllOff);
@@ -492,4 +496,110 @@ fn the_speed_trainer_can_wait_several_loops_per_step() {
     assert_eq!(rig.player.tempo_scale(), 0.5, "one loop done");
     rig.run(2 * BAR as usize, 100);
     assert_eq!(rig.player.tempo_scale(), 0.75, "two loops done");
+}
+
+fn last_fx(rig: &Rig, channel: u8) -> Option<TrackFx> {
+    rig.calls().iter().rev().find_map(|(_, c)| if let Call::Fx(ch, fx) = *c { (ch == channel).then_some(fx) } else { None })
+}
+
+#[test]
+fn load_pushes_track_fx_to_resolved_channels_and_clears_unused_on_reload() {
+    let lead_fx = TrackFx { drive: 0.6, high_db: 6.0, ..TrackFx::default() };
+    let drum_fx = TrackFx { reverb: 0.4, ..TrackFx::default() };
+    let bars = vec![bar(0, vec![beat(Duration::Whole, vec![note(1, 0)])])];
+    let score = Score {
+        tempo: 120,
+        master_bars: master_bars(1),
+        tracks: vec![
+            Track { channel: 1, fx: lead_fx, ..guitar(0, bars.clone()) },
+            Track { index: 1, is_percussion: true, channel: 10, fx: drum_fx, bars, ..Track::default() },
+        ],
+        ..Score::default()
+    };
+    let mut rig = Rig::new(sequence(&score));
+    assert_eq!(last_fx(&rig, 0), Some(lead_fx));
+    assert_eq!(last_fx(&rig, PERCUSSION_CHANNEL), Some(drum_fx));
+    for ch in 1..16 {
+        if ch != PERCUSSION_CHANNEL {
+            assert_eq!(last_fx(&rig, ch), Some(TrackFx::default()));
+        }
+    }
+
+    rig.clear();
+    rig.player.load(two_bars());
+    for ch in 0..16 {
+        assert_eq!(last_fx(&rig, ch), Some(TrackFx::default()));
+    }
+}
+
+#[test]
+fn player_with_pluck_synth_applies_fx_and_resets_state_on_neutral_reload() {
+    let render_score = |fx: TrackFx| {
+        let mut score = whole_note_score(master_bars(1));
+        score.tracks[0].fx = fx;
+        let mut player = Player::new(Box::new(PluckSynth::new(44100)), 44100);
+        player.load(sequence(&score));
+        player.play();
+        let (mut l, mut r) = (vec![0.0; 4096], vec![0.0; 4096]);
+        player.render(&mut l, &mut r);
+        (l, r)
+    };
+
+    let dry = render_score(TrackFx::default());
+    let wet_fx = TrackFx { drive: 0.75, high_db: 10.0, reverb: 0.5, ..TrackFx::default() };
+    let wet = render_score(wet_fx);
+    assert_ne!(dry, wet);
+    assert!(wet.0.iter().chain(&wet.1).all(|v| v.is_finite()));
+
+    // Control player plays one dry note, then reloads a dry score (matching PluckSynth RNG progression).
+    let mut control = Player::new(Box::new(PluckSynth::new(44100)), 44100);
+    control.load(sequence(&whole_note_score(master_bars(1))));
+    control.play();
+    control.render(&mut vec![0.0; 2048], &mut vec![0.0; 2048]);
+    control.load(sequence(&whole_note_score(master_bars(1))));
+    control.play();
+    let (mut ctrl_l, mut ctrl_r) = (vec![0.0; 4096], vec![0.0; 4096]);
+    control.render(&mut ctrl_l, &mut ctrl_r);
+
+    // Wet player plays one wet note (exciting drive/EQ/reverb), then reloads neutral scores.
+    let mut wet_score = whole_note_score(master_bars(1));
+    wet_score.tracks[0].fx = wet_fx;
+    let mut player = Player::new(Box::new(PluckSynth::new(44100)), 44100);
+    player.load(sequence(&wet_score));
+    player.play();
+    player.render(&mut vec![0.0; 2048], &mut vec![0.0; 2048]);
+
+    // Reloading a silent score with neutral FX must not leak the previous reverb tail.
+    let rest_score = Score {
+        tempo: 120,
+        master_bars: master_bars(1),
+        tracks: vec![guitar(0, vec![bar(0, vec![beat(Duration::Whole, vec![])])])],
+        ..Score::default()
+    };
+    player.load(sequence(&rest_score));
+    player.play();
+    let (mut tail_l, mut tail_r) = (vec![0.0; 512], vec![0.0; 512]);
+    player.render(&mut tail_l, &mut tail_r);
+    assert_eq!(peak(&tail_l), 0.0);
+    assert_eq!(peak(&tail_r), 0.0);
+
+    // Reloading a neutral note score must match the dry control bit-for-bit.
+    player.load(sequence(&whole_note_score(master_bars(1))));
+    player.play();
+    let (mut l_after, mut r_after) = (vec![0.0; 4096], vec![0.0; 4096]);
+    player.render(&mut l_after, &mut r_after);
+    assert_eq!((l_after, r_after), (ctrl_l, ctrl_r));
+}
+
+#[test]
+fn set_synth_reapplies_loaded_track_fx() {
+    let fx = TrackFx { low_db: -6.0, drive: 0.5, ..TrackFx::default() };
+    let mut score = whole_note_score(master_bars(1));
+    score.tracks[0].fx = fx;
+    let mut rig = Rig::new(sequence(&score));
+    let log2 = Arc::new(Mutex::new(Log::default()));
+    rig.player.set_synth(Box::new(Fake(Arc::clone(&log2))));
+    let calls = log2.lock().map(|l| l.calls.clone()).unwrap_or_default();
+    assert!(calls.contains(&(0, Call::Fx(0, fx))));
+    assert!(calls.contains(&(0, Call::Fx(1, TrackFx::default()))));
 }

@@ -21,8 +21,33 @@ use std::sync::Arc;
 
 /// Extensions `Document::from_bytes` reads.
 const IMPORT_EXTENSIONS: &[&str] = &["gp3", "gp4", "gp5", "gpx", "gp", "musicxml", "xml", "mxl", "json"];
+/// Extensions loaded as SoundFonts.
+const SOUNDFONT_EXTENSIONS: &[&str] = &["sf2"];
+/// Extensions loaded as backing tracks via `craft-audio`.
+const BACKING_EXTENSIONS: &[&str] = &["wav", "flac", "ogg", "mp3", "aiff", "aif"];
 /// The format Save writes.
 const SAVE_EXTENSION: &str = "gp";
+
+/// What a dropped file is routed to based on its extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropTarget {
+    Score,
+    SoundFont,
+    BackingTrack,
+}
+
+/// Classifies a dropped file path by extension (case-insensitive).
+pub fn classify_dropped_path(path: &Path) -> Option<DropTarget> {
+    if extension_in(path, IMPORT_EXTENSIONS).is_some() {
+        Some(DropTarget::Score)
+    } else if extension_in(path, SOUNDFONT_EXTENSIONS).is_some() {
+        Some(DropTarget::SoundFont)
+    } else if extension_in(path, BACKING_EXTENSIONS).is_some() {
+        Some(DropTarget::BackingTrack)
+    } else {
+        None
+    }
+}
 
 /// What waits for the user's answer to a dialog.
 pub enum Then {
@@ -184,6 +209,42 @@ impl State {
         }
     }
 
+    fn load_soundfont(&mut self, path: PathBuf) {
+        self.problem = None;
+        self.change_prefs(|p| p.soundfont = Some(path));
+        self.stop();
+        if let Err(e) = self.files.soundfont() {
+            self.problem = Some(e);
+        }
+    }
+
+    fn load_backing_track(&mut self, path: &Path) {
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+        match std::fs::read(path).map_err(|e| format!("Cannot read {name}: {e}")).and_then(|bytes| crate::tools::decode_backing(&name, &bytes)) {
+            Ok(backing) => {
+                self.transport.settings.backing = Some(backing);
+                self.transport.apply_live();
+                self.problem = None;
+            }
+            Err(e) => self.problem = Some(e),
+        }
+    }
+
+    /// Routes a dropped file by extension: scores (with unsaved-changes guard), SoundFonts, or backing tracks.
+    pub fn handle_dropped_file(&mut self, path: &Path) {
+        match classify_dropped_path(path) {
+            Some(DropTarget::Score) => self.request(Action::Path(path.to_path_buf())),
+            Some(DropTarget::SoundFont) => self.load_soundfont(path.to_path_buf()),
+            Some(DropTarget::BackingTrack) => self.load_backing_track(path),
+            None => {
+                let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+                self.problem = Some(format!(
+                    "Unsupported file {name}. Supported formats: scores (.gp3, .gp4, .gp5, .gpx, .gp, .musicxml, .xml, .mxl, .json), SoundFonts (.sf2), or backing tracks (.wav, .flac, .ogg, .mp3, .aiff, .aif)."
+                ));
+            }
+        }
+    }
+
     /// Does `action`, after the guard when the score has unsaved changes.
     pub fn request(&mut self, action: Action) {
         if self.dirty() {
@@ -310,7 +371,9 @@ impl State {
             Cmd::Save => self.save(None),
             Cmd::SaveAs => self.save_as(None),
             Cmd::Export => self.export_as(),
-            Cmd::SoundFont => self.files.dialogs.ask(FileDialog::open().title("Choose SoundFont").filter("SoundFont", &["sf2"]), Then::SoundFont),
+            Cmd::SoundFont => {
+                self.files.dialogs.ask(FileDialog::open().title("Choose SoundFont").filter("SoundFont", SOUNDFONT_EXTENSIONS), Then::SoundFont)
+            }
             Cmd::DefaultSound => {
                 self.change_prefs(|p| p.soundfont = None);
                 self.stop();
@@ -339,13 +402,7 @@ impl State {
             Then::Open => self.request(Action::Path(path)),
             Then::SaveAs(next) => self.write_score(&with_save_extension(path), next),
             Then::Export => self.write_export(&path, filter),
-            Then::SoundFont => {
-                self.change_prefs(|p| p.soundfont = Some(path));
-                self.stop();
-                if let Err(e) = self.files.soundfont() {
-                    self.problem = Some(e);
-                }
-            }
+            Then::SoundFont => self.load_soundfont(path),
             Then::Guard(_) => {}
         }
     }
@@ -454,5 +511,47 @@ mod tests {
         assert_eq!(with_save_extension(PathBuf::from("x.gp5")), PathBuf::from("x.gp"));
         assert_eq!(with_save_extension(PathBuf::from("x.GP")), PathBuf::from("x.GP"));
         assert_eq!(with_save_extension(PathBuf::from("x")), PathBuf::from("x.gp"));
+    }
+
+    #[test]
+    fn classify_dropped_path_recognizes_all_supported_extensions_case_insensitively() {
+        for ext in IMPORT_EXTENSIONS {
+            assert_eq!(classify_dropped_path(Path::new(&format!("song.{ext}"))), Some(DropTarget::Score), "{ext}");
+            assert_eq!(classify_dropped_path(Path::new(&format!("SONG.{}", ext.to_uppercase()))), Some(DropTarget::Score), "UPPER {ext}");
+        }
+        for ext in SOUNDFONT_EXTENSIONS {
+            assert_eq!(classify_dropped_path(Path::new(&format!("bank.{ext}"))), Some(DropTarget::SoundFont), "{ext}");
+            assert_eq!(classify_dropped_path(Path::new(&format!("BANK.{}", ext.to_uppercase()))), Some(DropTarget::SoundFont), "UPPER {ext}");
+        }
+        assert_eq!(classify_dropped_path(Path::new("Mixed.Sf2")), Some(DropTarget::SoundFont));
+        for ext in BACKING_EXTENSIONS {
+            assert_eq!(classify_dropped_path(Path::new(&format!("track.{ext}"))), Some(DropTarget::BackingTrack), "{ext}");
+            assert_eq!(classify_dropped_path(Path::new(&format!("TRACK.{}", ext.to_uppercase()))), Some(DropTarget::BackingTrack), "UPPER {ext}");
+        }
+    }
+
+    #[test]
+    fn classify_dropped_path_rejects_unsupported_and_extensionless_paths() {
+        for path in ["notes.txt", "archive.zip", "score.pdf", "song.mid", "README", "folder/no_ext", ".hidden", ""] {
+            assert_eq!(classify_dropped_path(Path::new(path)), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn handle_dropped_file_reports_unsupported_and_guards_dirty_scores() {
+        let mut state = State::default();
+        state.handle_dropped_file(Path::new("notes.txt"));
+        let err = state.problem.as_deref().unwrap_or("");
+        assert!(err.contains("notes.txt") && err.contains(".gp5") && err.contains(".sf2") && err.contains(".wav"), "{err}");
+
+        let bytes = include_bytes!("../../../../composeApp/src/desktopMain/resources/sample.gp");
+        state.open_bytes("sample.gp", bytes);
+        let open = state.open.as_mut().expect("sample opens");
+        open.doc.editor_mut().set_fret(5);
+        assert!(open.doc.is_dirty());
+
+        state.handle_dropped_file(Path::new("other.gp5"));
+        assert_eq!(state.files.dialogs.queued(), 1, "dirty score triggers unsaved-changes guard");
+        assert_eq!(state.open.as_ref().map(|o| o.name.as_str()), Some("sample.gp"));
     }
 }

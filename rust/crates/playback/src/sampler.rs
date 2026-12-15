@@ -8,12 +8,15 @@
 //! - pan: constant power (`cos`/`sin` of a quarter turn) of region pan plus channel pan, clamped to -1..=1;
 //! - gain: `region.gain * (velocity / 127)^2 * channel gain`;
 //! - stealing: the oldest released voice, else the oldest voice.
-use crate::synth::{BEND_UNITS_PER_SEMITONE, MAX_CHANNEL_GAIN, PERCUSSION_CHANNEL, Synth};
+use crate::fx::TrackFxProcessor;
+use crate::synth::{BEND_UNITS_PER_SEMITONE, MAX_CHANNEL_GAIN, PERCUSSION_CHANNEL, Synth, build_channel_fx};
 use craft_sf2::{Preset, Region, SoundFont};
+use guitarcraft_model::TrackFx;
 use std::sync::Arc;
 
 const VOICES: usize = 64;
 const CHANNELS: usize = 16;
+const FX_CHUNK: usize = 256;
 const NEUTRAL_BEND: u16 = 8192;
 /// Shortest release, in seconds: a hard cut would click.
 const MIN_RELEASE: f32 = 0.002;
@@ -172,9 +175,11 @@ impl Voice {
 /// A SoundFont player.
 pub struct Sampler {
     font: Arc<SoundFont>,
+    sample_rate: u32,
     rate: f32,
     voices: [Voice; VOICES],
     channels: [Channel; CHANNELS],
+    channel_fx: [Option<TrackFxProcessor>; CHANNELS],
     clock: u64,
 }
 
@@ -184,8 +189,17 @@ fn find(presets: &[Preset], bank: u16, program: u16) -> Option<usize> {
 
 impl Sampler {
     pub fn new(font: Arc<SoundFont>, sample_rate: u32) -> Sampler {
+        let sample_rate = sample_rate.max(1);
         let channel = Channel { program: 0, bend: 0.0, gain: 1.0, pan: 0.0 };
-        Sampler { font, rate: sample_rate.max(1) as f32, voices: [IDLE; VOICES], channels: [channel; CHANNELS], clock: 0 }
+        Sampler {
+            font,
+            sample_rate,
+            rate: sample_rate as f32,
+            voices: [IDLE; VOICES],
+            channels: [channel; CHANNELS],
+            channel_fx: [const { None }; CHANNELS],
+            clock: 0,
+        }
     }
 
     fn preset_for(&self, channel: usize, program: u8) -> Option<usize> {
@@ -213,6 +227,63 @@ impl Sampler {
         let voice = Voice { channel, key, preset, region, age: self.clock, ..Voice::start(velocity, r, self.rate) };
         if let Some(v) = self.voices.get_mut(slot) {
             *v = voice;
+        }
+    }
+
+    fn render_voices_for(&mut self, left: &mut [f32], right: &mut [f32], only_dry: bool, only_ch: Option<usize>) {
+        let font = Arc::clone(&self.font);
+        let Self { rate, voices, channels, channel_fx, .. } = self;
+        for voice in voices.iter_mut().filter(|v| v.active) {
+            if let Some(ch) = only_ch
+                && voice.channel != ch
+            {
+                continue;
+            }
+            if only_dry && channel_fx.get(voice.channel).is_some_and(Option::is_some) {
+                continue;
+            }
+            let region = font.presets.get(voice.preset).and_then(|p| p.regions.get(voice.region));
+            let channel = channels.get(voice.channel);
+            let (Some(region), Some(channel)) = (region, channel) else {
+                voice.active = false;
+                continue;
+            };
+            let bend = f64::from(voice.key) - f64::from(region.root) + channel.bend;
+            let step = 2f64.powf(bend / 12.0) * f64::from(region.sample_rate) / f64::from(*rate);
+            if !step.is_finite() || step <= 0.0 {
+                voice.active = false;
+                continue;
+            }
+            let angle = (sane(region.pan, -1.0, 1.0, 0.0) + channel.pan).clamp(-1.0, 1.0) + 1.0;
+            let angle = angle * std::f32::consts::FRAC_PI_4;
+            let gain = sane(region.gain, 0.0, 1.0, 1.0) * voice.velocity_gain * channel.gain;
+            voice.active = render_voice(voice, region, &font.pool, step.min(MAX_STEP), (angle.cos() * gain, angle.sin() * gain), left, right);
+        }
+    }
+
+    fn render_with_fx(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let total = left.len().min(right.len());
+        let mut buf_l = [0.0_f32; FX_CHUNK];
+        let mut buf_r = [0.0_f32; FX_CHUNK];
+        for (l_chunk, r_chunk) in left[..total].chunks_mut(FX_CHUNK).zip(right[..total].chunks_mut(FX_CHUNK)) {
+            let len = l_chunk.len();
+            self.render_voices_for(l_chunk, r_chunk, true, None);
+            for ch in 0..CHANNELS {
+                if self.channel_fx.get(ch).is_none_or(Option::is_none) {
+                    continue;
+                }
+                let (bl, br) = (&mut buf_l[..len], &mut buf_r[..len]);
+                bl.fill(0.0);
+                br.fill(0.0);
+                self.render_voices_for(bl, br, false, Some(ch));
+                if let Some(Some(proc)) = self.channel_fx.get_mut(ch) {
+                    proc.process(bl, Some(br));
+                }
+                for ((dst_l, dst_r), (&src_l, &src_r)) in l_chunk.iter_mut().zip(r_chunk.iter_mut()).zip(bl.iter().zip(br.iter())) {
+                    *dst_l += src_l;
+                    *dst_r += src_r;
+                }
+            }
         }
     }
 }
@@ -260,6 +331,12 @@ impl Synth for Sampler {
         }
     }
 
+    fn set_channel_fx(&mut self, channel: u8, fx: &TrackFx) {
+        if let Some(slot) = self.channel_fx.get_mut(usize::from(channel)) {
+            *slot = build_channel_fx(fx, self.sample_rate);
+        }
+    }
+
     fn all_notes_off(&mut self) {
         for v in self.voices.iter_mut() {
             v.release();
@@ -267,24 +344,10 @@ impl Synth for Sampler {
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let font = Arc::clone(&self.font);
-        for voice in self.voices.iter_mut().filter(|v| v.active) {
-            let region = font.presets.get(voice.preset).and_then(|p| p.regions.get(voice.region));
-            let channel = self.channels.get(voice.channel);
-            let (Some(region), Some(channel)) = (region, channel) else {
-                voice.active = false;
-                continue;
-            };
-            let bend = f64::from(voice.key) - f64::from(region.root) + channel.bend;
-            let step = 2f64.powf(bend / 12.0) * f64::from(region.sample_rate) / f64::from(self.rate);
-            if !step.is_finite() || step <= 0.0 {
-                voice.active = false;
-                continue;
-            }
-            let angle = (sane(region.pan, -1.0, 1.0, 0.0) + channel.pan).clamp(-1.0, 1.0) + 1.0;
-            let angle = angle * std::f32::consts::FRAC_PI_4;
-            let gain = sane(region.gain, 0.0, 1.0, 1.0) * voice.velocity_gain * channel.gain;
-            voice.active = render_voice(voice, region, &font.pool, step.min(MAX_STEP), (angle.cos() * gain, angle.sin() * gain), left, right);
+        if self.channel_fx.iter().all(Option::is_none) {
+            self.render_voices_for(left, right, false, None);
+        } else {
+            self.render_with_fx(left, right);
         }
     }
 }
