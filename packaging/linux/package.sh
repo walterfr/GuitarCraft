@@ -84,7 +84,7 @@ case "$ARCH" in
 esac
 
 if [ "$SKIP_BUILD" -eq 0 ]; then
-  cargo build --manifest-path "$REPO_ROOT/rust/Cargo.toml" --release -p guitarcraft -p guitarcraft-cli
+  cargo build --manifest-path "$REPO_ROOT/rust/Cargo.toml" --release --locked -p guitarcraft -p guitarcraft-cli
 fi
 
 TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/rust/target}/release"
@@ -148,11 +148,13 @@ tar -C "$STAGE" -czf "$TARBALL" usr
 echo "Created $TARBALL"
 
 if command -v nfpm >/dev/null 2>&1; then
-  export STAGE VERSION NFPM_ARCH
+  export VERSION NFPM_ARCH
+  NFPM_CFG="$WORK_DIR/nfpm.yaml"
+  sed "s|\${STAGE}|${STAGE}|g" "$SCRIPT_DIR/nfpm.yaml" > "$NFPM_CFG"
   DEB_PKG="$OUT_DIR/guitarcraft-${VERSION}-linux-${NFPM_ARCH}.deb"
   RPM_PKG="$OUT_DIR/guitarcraft-${VERSION}-linux-${NFPM_ARCH}.rpm"
-  (cd "$REPO_ROOT" && nfpm package -f packaging/linux/nfpm.yaml -p deb -t "$DEB_PKG")
-  (cd "$REPO_ROOT" && nfpm package -f packaging/linux/nfpm.yaml -p rpm -t "$RPM_PKG")
+  (cd "$REPO_ROOT" && nfpm package -f "$NFPM_CFG" -p deb -t "$DEB_PKG")
+  (cd "$REPO_ROOT" && nfpm package -f "$NFPM_CFG" -p rpm -t "$RPM_PKG")
   echo "Created $DEB_PKG and $RPM_PKG"
 else
   echo "nfpm not found in PATH; skipping .deb and .rpm packaging"

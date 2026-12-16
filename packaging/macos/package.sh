@@ -73,7 +73,7 @@ SHORT_VERSION="${VERSION%%[-+]*}"
 BUILD_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
 if [ "$SKIP_BUILD" -eq 0 ]; then
-  cargo build --manifest-path "$REPO_ROOT/rust/Cargo.toml" --release -p guitarcraft -p guitarcraft-cli
+  cargo build --manifest-path "$REPO_ROOT/rust/Cargo.toml" --release --locked -p guitarcraft -p guitarcraft-cli
 fi
 
 TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/rust/target}/release"
