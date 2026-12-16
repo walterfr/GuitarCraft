@@ -6,8 +6,11 @@ mod commands;
 mod dialogs;
 mod edit_palette;
 mod files;
+mod fonts;
+mod i18n;
 mod keymap;
 mod panels;
+mod print;
 mod score_view;
 mod settings;
 mod tools;
@@ -48,6 +51,10 @@ struct State {
     /// The inspector, the bottom dock and the mixer.
     docks: panels::Docks,
     files: files::Files,
+    /// Score print dialog and background spooler state.
+    print: print::PrintState,
+    /// Test/session language override so UI tests stay deterministic without overwriting user settings.
+    lang_override: Option<i18n::LanguageChoice>,
     /// Play/pause/seek/loop/tempo, the output and the backing track.
     transport: transport::Transport,
     tools: tools::Tools,
@@ -164,6 +171,14 @@ impl State {
         }
     }
 
+    fn language_choice(&self) -> i18n::LanguageChoice {
+        self.lang_override.unwrap_or_else(|| i18n::LanguageChoice::from_pref(&self.files.prefs().language))
+    }
+
+    fn tr(&self, source: &str) -> String {
+        i18n::tr_for(self.language_choice(), source)
+    }
+
     fn stop(&mut self) {
         self.transport.stop();
     }
@@ -176,6 +191,11 @@ impl State {
             ViewCmd::Tools => self.tools_open = !self.tools_open,
             ViewCmd::ClearLoop => self.transport.set_loop(None),
             ViewCmd::Paper => self.change_prefs(|p| p.dark_paper = !p.dark_paper),
+            ViewCmd::Language(choice) => {
+                self.lang_override = Some(choice);
+                i18n::set_language(choice);
+                self.change_prefs(|p| p.language = choice.as_pref().to_owned());
+            }
             ViewCmd::Dialog(kind) => dialogs::open(&mut self.dialogs, kind),
             ViewCmd::LoopSelection => {
                 let bars = self.open.as_ref().and_then(|o| o.doc.editor().selection()).map(|s| (s.start().bar_index, s.end().bar_index));
@@ -246,11 +266,12 @@ enum ViewCmd {
     LoopSelection,
     ClearLoop,
     Paper,
+    Language(i18n::LanguageChoice),
     Dialog(dialogs::Open),
 }
 
-fn menu_item(ui: &mut Ui, picked: &Cell<Option<ViewCmd>>, label: &'static str, shortcut: Option<&'static str>, enabled: bool, cmd: ViewCmd) {
-    let mut item = MenuItem::new(label).enabled(enabled);
+fn menu_item(ui: &mut Ui, picked: &Cell<Option<ViewCmd>>, label: impl Into<String>, shortcut: Option<&'static str>, enabled: bool, cmd: ViewCmd) {
+    let mut item = MenuItem::new(label.into()).enabled(enabled);
     if let Some(shortcut) = shortcut {
         item = item.shortcut(shortcut);
     }
@@ -277,28 +298,36 @@ fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let (track, tracks) = open.map_or((0, 0), |o| (o.track, o.doc.score().tracks.len()));
     let selection = open.is_some_and(|o| o.doc.editor().selection().is_some());
     let dark = state.files.prefs().dark_paper;
+    let active_lang = state.language_choice();
     let (inspector, dock, tools) = (state.docks.inspector, state.docks.dock.is_some(), state.tools_open);
-    let view = MenuTitle::new("View", |ui| {
+    let view = MenuTitle::new(state.tr("View"), |ui| {
         let p = &picked;
-        menu_item(ui, p, "Zoom in", None, has && zoom < score_view::ZOOM_MAX, ViewCmd::ZoomIn);
-        menu_item(ui, p, if dark { "Light paper" } else { "Dark paper" }, None, true, ViewCmd::Paper);
-        menu_item(ui, p, "Zoom out", None, has && zoom > score_view::ZOOM_MIN, ViewCmd::ZoomOut);
+        menu_item(ui, p, state.tr("Zoom in"), None, has && zoom < score_view::ZOOM_MAX, ViewCmd::ZoomIn);
+        menu_item(ui, p, state.tr(if dark { "Light paper" } else { "Dark paper" }), None, true, ViewCmd::Paper);
+        menu_item(ui, p, state.tr("Zoom out"), None, has && zoom > score_view::ZOOM_MIN, ViewCmd::ZoomOut);
         let notation = if standard { "Hide standard notation" } else { "Show standard notation" };
-        menu_item(ui, p, notation, None, has, ViewCmd::Standard);
-        menu_item(ui, p, "Previous track", None, track > 0, ViewCmd::Track(track.saturating_sub(1)));
-        menu_item(ui, p, "Next track", None, track + 1 < tracks, ViewCmd::Track(track + 1));
-        menu_item(ui, p, if inspector { "Hide inspector" } else { "Show inspector" }, Some("F5"), has, ViewCmd::Inspector);
-        menu_item(ui, p, if dock { "Hide panels" } else { "Show panels" }, Some("F9"), has, ViewCmd::Panels);
-        menu_item(ui, p, if tools { "Hide tools" } else { "Show tools" }, None, true, ViewCmd::Tools);
-        menu_item(ui, p, "Loop the selected bars", None, selection, ViewCmd::LoopSelection);
-        menu_item(ui, p, "Stop looping", None, has, ViewCmd::ClearLoop);
+        menu_item(ui, p, state.tr(notation), None, has, ViewCmd::Standard);
+        menu_item(ui, p, state.tr("Previous track"), None, track > 0, ViewCmd::Track(track.saturating_sub(1)));
+        menu_item(ui, p, state.tr("Next track"), None, track + 1 < tracks, ViewCmd::Track(track + 1));
+        menu_item(ui, p, state.tr(if inspector { "Hide inspector" } else { "Show inspector" }), Some("F5"), has, ViewCmd::Inspector);
+        menu_item(ui, p, state.tr(if dock { "Hide panels" } else { "Show panels" }), Some("F9"), has, ViewCmd::Panels);
+        menu_item(ui, p, state.tr(if tools { "Hide tools" } else { "Show tools" }), None, true, ViewCmd::Tools);
+        menu_item(ui, p, state.tr("Loop the selected bars"), None, selection, ViewCmd::LoopSelection);
+        menu_item(ui, p, state.tr("Stop looping"), None, has, ViewCmd::ClearLoop);
     });
-    let window = MenuTitle::new("Window", |ui| {
+    let window = MenuTitle::new(state.tr("Window"), |ui| {
         for kind in dialogs::Open::ALL {
-            menu_item(ui, &picked, kind.label(), dialog_shortcut(kind), has, ViewCmd::Dialog(kind));
+            menu_item(ui, &picked, state.tr(kind.label()), dialog_shortcut(kind), has, ViewCmd::Dialog(kind));
         }
     });
-    if let Some(id) = commands::Commands::menu_bar(ui, state.open.as_ref().map(|o| &o.doc), vec![view, window])
+    let language = MenuTitle::new(state.tr("Language"), |ui| {
+        for choice in i18n::LanguageChoice::ALL {
+            let suffix = if choice == active_lang { " ✓" } else { "" };
+            let label = format!("{}{suffix}", state.tr(choice.label()));
+            menu_item(ui, &picked, label, None, true, ViewCmd::Language(choice));
+        }
+    });
+    if let Some(id) = commands::Commands::menu_bar(ui, state.open.as_ref().map(|o| &o.doc), vec![view, window, language])
         && let Some(open) = &mut state.open
     {
         state.commands.dispatch(&mut open.doc, id);
@@ -436,6 +465,14 @@ impl ShellApp for App {
             self.state.commands.overlays(ui, &mut open.doc);
             self.state.sync();
         }
+        if self.state.files_take_print_requested()
+            && let Some(open) = &self.state.open
+        {
+            self.state.print.open_for_score(open.doc.score(), open.track, open.view.standard(), &open.name);
+        }
+        if let Some(status) = self.state.print.show(ui.ctx()) {
+            self.state.problem = Some(status);
+        }
         if let Some(file) = dropped.and_then(|files| files.files.into_iter().next()) {
             self.state.open_dropped(&file);
         }
@@ -445,11 +482,13 @@ impl ShellApp for App {
 
 fn main() {
     let mut state = State::default();
+    i18n::set_language(i18n::LanguageChoice::from_pref(&state.files.prefs().language));
     if let Some(path) = std::env::args_os().nth(1) {
         state.open_file(std::path::Path::new(&path));
     }
     let spec = AppSpec::new("guitarcraft", TITLE, Defaults::new(WINDOW, WINDOW_MIN));
     if let Err(error) = craft_ui::shell::app::run(spec, move |ctx| {
+        fonts::install(ctx);
         state.files.attach(ctx);
         App { state }
     }) {

@@ -1,0 +1,102 @@
+# Brazilian Portuguese (pt-BR) catalog for GuitarCraft.
+# Format: context<TAB>source<TAB>translation
+
+	File	Arquivo
+	Edit	Editar
+	Track	Faixa
+	Bar	Compasso
+	Beat	Tempo
+	Note	Nota
+	Effects	Efeitos
+	Tools	Ferramentas
+	Navigate	Navegar
+	View	Exibir
+	Window	Janela
+
+	New	Novo
+	Open…	Abrir…
+	Open recent	Abrir recente
+	Clear recent	Limpar recentes
+	Save	Salvar
+	Save As…	Salvar como…
+	Export…	Exportar…
+	Print…	Imprimir…
+	Use GuitarCraft SoundFont…	Usar SoundFont do GuitarCraft…
+	Use built-in plucked sound	Usar som dedilhado integrado
+
+	Show standard notation	Mostrar notação padrão
+	Hide standard notation	Ocultar notação padrão
+	Dark paper	Papel escuro
+	Light paper	Papel claro
+	Zoom in	Aumentar zoom
+	Zoom out	Diminuir zoom
+	Reset zoom	Redefinir zoom
+	Language	Idioma
+	Automatic	Automático
+	English	Inglês
+	Português (Brasil)	Português (Brasil)
+	Show palette	Mostrar paleta
+	Hide palette	Ocultar paleta
+	Loop selected bars	Repetir compassos selecionados
+	Loop the selected bars	Repetir os compassos selecionados
+	Stop looping	Parar repetição
+
+	Play	Reproduzir
+	Pause	Pausar
+	Stop	Parar
+	Loop	Loop
+	Click	Click
+	Count-in	Contagem inicial
+	Metronome	Metrônomo
+	Tuner	Afinador
+
+	Fretboard	Braço
+	Piano	Piano
+	Drum pads	Pads de bateria
+	Global view	Visão geral
+	Mixer	Mixer
+	Inspector	Inspetor
+	Close dock	Fechar painel
+
+	Bar check	Verificação de compassos
+	Scale finder	Detector de escalas
+	Chord library	Biblioteca de acordes
+	Bend curve	Curva de bend
+	Whammy bar	Alavanca (Whammy bar)
+	Grace note	Grace note (apojatura)
+	Tempo and mix change	Alteração de andamento e mix
+	Sections	Seções
+	Lyrics	Letra
+	SoundFont	SoundFont
+
+	Note value	Valor da nota
+	Rhythm	Ritmo
+	Note effects	Efeitos de nota
+	Bends	Bends
+	Harmonics	Harmônicos
+	Voice	Voz
+	Undo	Desfazer
+	Redo	Refazer
+
+	Drop a score, SoundFont (.sf2), or backing track	Solte uma partitura, SoundFont (.sf2) ou backing track
+
+	Previous track	Faixa anterior
+	Next track	Próxima faixa
+	Show inspector	Mostrar inspetor
+	Hide inspector	Ocultar inspetor
+	Show panels	Mostrar painéis
+	Hide panels	Ocultar painéis
+	Show tools	Mostrar ferramentas
+	Hide tools	Ocultar ferramentas
+	Recent files	Arquivos recentes
+	No recent files	Nenhum arquivo recente
+	Clear recent files	Limpar arquivos recentes
+	Choose SoundFont…	Escolher SoundFont…
+	Use the built-in sound	Usar som integrado
+	Slower	Mais lento
+	Faster	Mais rápido
+	Metronome while playing	Metrônomo durante a reprodução
+	Backing track	Backing track
+	OK	OK
+	Cancel	Cancelar
+	Close	Fechar

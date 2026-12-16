@@ -78,6 +78,7 @@ enum Cmd {
     Save,
     SaveAs,
     Export,
+    Print,
     SoundFont,
     DefaultSound,
 }
@@ -89,12 +90,20 @@ pub struct Files {
     ctx: Option<Context>,
     /// The user answered the guard for closing the window.
     close_confirmed: bool,
+    print_requested: bool,
     font: Option<(PathBuf, Arc<SoundFont>)>,
 }
 
 impl Default for Files {
     fn default() -> Self {
-        Self { dialogs: Dialogs::new(Wake::none()), prefs: SettingsStore::open(Location::Auto).0, ctx: None, close_confirmed: false, font: None }
+        Self {
+            dialogs: Dialogs::new(Wake::none()),
+            prefs: SettingsStore::open(Location::Auto).0,
+            ctx: None,
+            close_confirmed: false,
+            print_requested: false,
+            font: None,
+        }
     }
 }
 
@@ -104,6 +113,11 @@ impl Files {
         let wake = ctx.clone();
         self.dialogs = Dialogs::new(Wake::new(move || wake.request_repaint()));
         self.ctx = Some(ctx.clone());
+    }
+
+    /// Consumes a pending File -> Print / Ctrl+P request.
+    pub fn take_print_requested(&mut self) -> bool {
+        std::mem::take(&mut self.print_requested)
     }
 
     pub fn prefs(&self) -> &Prefs {
@@ -196,6 +210,11 @@ impl State {
         if let Some(problem) = self.files.change(f) {
             self.problem = Some(problem);
         }
+    }
+
+    /// Consumes a pending print request triggered from the File menu or Ctrl+P.
+    pub fn files_take_print_requested(&mut self) -> bool {
+        self.files.take_print_requested()
     }
 
     /// Opens `path` and remembers it in the recent files.
@@ -371,6 +390,7 @@ impl State {
             Cmd::Save => self.save(None),
             Cmd::SaveAs => self.save_as(None),
             Cmd::Export => self.export_as(),
+            Cmd::Print => self.files.print_requested = true,
             Cmd::SoundFont => {
                 self.files.dialogs.ask(FileDialog::open().title("Choose SoundFont").filter("SoundFont", SOUNDFONT_EXTENSIONS), Then::SoundFont)
             }
@@ -432,6 +452,8 @@ impl State {
             Some(Cmd::New)
         } else if pressed(ui, Modifiers::COMMAND, Key::O) {
             Some(Cmd::Open)
+        } else if pressed(ui, Modifiers::COMMAND, Key::P) {
+            Some(Cmd::Print)
         } else {
             None
         };
@@ -452,6 +474,7 @@ impl State {
             Entry::new(Cmd::Save, "Save (Ctrl+S)").enabled(open),
             Entry::new(Cmd::SaveAs, "Save As… (Ctrl+Shift+S)").enabled(open),
             Entry::new(Cmd::Export, "Export…").enabled(open),
+            Entry::new(Cmd::Print, "Print… (Ctrl+P)").enabled(open),
             Entry::separator(),
         ];
         let recent = &self.files.prefs().recent;
@@ -553,5 +576,14 @@ mod tests {
         state.handle_dropped_file(Path::new("other.gp5"));
         assert_eq!(state.files.dialogs.queued(), 1, "dirty score triggers unsaved-changes guard");
         assert_eq!(state.open.as_ref().map(|o| o.name.as_str()), Some("sample.gp"));
+    }
+
+    #[test]
+    fn print_request_sets_and_takes_flag() {
+        let mut state = State::default();
+        assert!(!state.files_take_print_requested());
+        state.run(Cmd::Print);
+        assert!(state.files_take_print_requested());
+        assert!(!state.files_take_print_requested());
     }
 }

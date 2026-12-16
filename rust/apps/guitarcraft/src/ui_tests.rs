@@ -17,7 +17,7 @@ fn window(open_sample: bool) -> (Rc<RefCell<App>>, Fixture) {
 }
 
 fn window_sized(open_sample: bool, size: Vec2) -> (Rc<RefCell<App>>, Fixture) {
-    let mut state = State::default();
+    let mut state = State { lang_override: Some(crate::i18n::LanguageChoice::En), ..State::default() };
     if open_sample {
         state.open_bytes("sample.gp", SAMPLE);
         assert!(state.open.is_some(), "the sample opens: {:?}", state.problem);
@@ -277,4 +277,36 @@ fn key_modal_dialogs_open_cleanly_with_expected_controls() {
         assert!(fixture.by_label(title).is_some(), "dialog title {title} present");
         assert!(fixture.by_label(expected_control).is_some(), "{title} shows {expected_control}");
     }
+}
+
+#[test]
+fn ctrl_p_opens_print_dialog_and_escape_closes_it() {
+    let (app, mut fixture) = window(true);
+    assert!(!app.borrow().state.print.is_open());
+    press(&mut fixture, Key::P, Modifiers::COMMAND);
+    assert!(app.borrow().state.print.is_open(), "Ctrl+P opens the print dialog");
+    assert!(!app.borrow().state.print.pdf_bytes().is_empty(), "print PDF is rendered");
+    assert!(fixture.by_label("A4").is_some());
+    assert!(fixture.by_label("Letter").is_some());
+    press(&mut fixture, Key::Escape, Modifiers::NONE);
+    assert!(!app.borrow().state.print.is_open(), "Escape closes the print dialog");
+}
+
+#[test]
+fn view_language_switches_to_portuguese_and_back_to_english() {
+    let (app, mut fixture) = window(true);
+    let initial_pref = app.borrow().state.files.prefs().language.clone();
+
+    click_label(&mut fixture, "Language");
+    click_label(&mut fixture, "Português (Brasil)");
+    assert!(fixture.by_label("Exibir").is_some(), "View translates to Exibir");
+    assert!(fixture.by_label("Janela").is_some(), "Window translates to Janela");
+    assert!(fixture.by_label("Idioma").is_some(), "Language translates to Idioma");
+
+    click_label(&mut fixture, "Idioma");
+    click_label(&mut fixture, "Inglês");
+    assert!(fixture.by_label("View").is_some(), "View switches back to English");
+    assert!(fixture.by_label("Window").is_some(), "Window switches back to English");
+
+    app.borrow_mut().state.change_prefs(|p| p.language = initial_pref);
 }

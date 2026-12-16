@@ -11,6 +11,8 @@ publish.workspace = true
 craft-audio = { workspace = true, features = ["decode"] }
 craft-behavior.workspace = true
 craft-dialogs.workspace = true
+craft-i18n.workspace = true
+craft-print = { workspace = true, features = ["ui"] }
 craft-settings.workspace = true
 craft-sf2.workspace = true
 craft-ui = { workspace = true, features = ["app"] }
@@ -18,6 +20,7 @@ egui.workspace = true
 guitarcraft-audio-out.workspace = true
 guitarcraft-edit.workspace = true
 guitarcraft-engine.workspace = true
+guitarcraft-export.workspace = true
 guitarcraft-model.workspace = true
 guitarcraft-notation.workspace = true
 guitarcraft-playback.workspace = true

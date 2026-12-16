@@ -16,6 +16,8 @@ pub struct Prefs {
     pub soundfont: Option<PathBuf>,
     /// Whether the score pages show light paper (the default) or dark.
     pub dark_paper: bool,
+    /// Preferred UI language (`""` for automatic, `"en"`, `"pt-BR"`).
+    pub language: String,
 }
 
 impl Settings for Prefs {
@@ -52,7 +54,12 @@ mod tests {
     #[test]
     fn prefs_survive_a_restart() {
         let dir = std::env::temp_dir().join(format!("guitarcraft-prefs-{}", std::process::id()));
-        let wanted = Prefs { recent: vec!["a.gp".into(), "b.gp5".into()], soundfont: Some("sound.sf2".into()), dark_paper: true };
+        let wanted = Prefs {
+            recent: vec!["a.gp".into(), "b.gp5".into()],
+            soundfont: Some("sound.sf2".into()),
+            dark_paper: true,
+            language: "pt-BR".to_owned(),
+        };
         let (mut store, _) = SettingsStore::<Prefs>::open_at(&dir);
         store.set(wanted.clone());
         assert!(store.flush().is_ok());
