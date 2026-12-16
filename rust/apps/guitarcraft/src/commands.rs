@@ -115,6 +115,11 @@ pub struct Commands {
 }
 
 impl Commands {
+    /// Opens the command palette overlay (`Ctrl+E` or Studio toolbar icon).
+    pub fn open_palette(&mut self) {
+        self.palette_open = true;
+    }
+
     /// Runs the command `id`: now, or after its form when it has required parameters. Does nothing when it is not enabled.
     pub fn dispatch(&mut self, doc: &mut Document, id: &str) {
         let Some(cmd) = command(id) else { return };

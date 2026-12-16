@@ -1,0 +1,552 @@
+//! Studio toolbar, LCD readout, vector icon painter, track switcher chips, and backing-track waveform bar.
+
+use crate::panels::{AMBER, DockTab, INK};
+use crate::transport::Transport;
+use craft_ui::buttons::Button;
+use craft_ui::contract::Show as _;
+use egui::{
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Label, Layout, Margin, Painter, Pos2, Rect, RichText, Role, ScrollArea, Sense, Slider,
+    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2,
+};
+use guitarcraft_model::Score;
+use guitarcraft_model::theory::NOTE_NAMES;
+
+const ICON_BTN_SIDE: f32 = 24.0;
+const RIGHT_STRIP_RESERVED_WIDTH: f32 = 380.0;
+const WAVEFORM_HEIGHT: f32 = 26.0;
+
+/// Crisp vector icons drawn directly with [`egui::Painter`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconKind {
+    Palette,
+    Inspector,
+    Fretboard,
+    Piano,
+    Drums,
+    Global,
+    Mixer,
+    Tools,
+    Search,
+    Paper,
+    Loop,
+    Metronome,
+    CountIn,
+    ZoomIn,
+    ZoomOut,
+}
+
+/// Snapshot of the open score, cursor, zoom, and panel visibility for the studio bar.
+pub struct StudioInfo<'a> {
+    pub title: &'a str,
+    pub track_name: &'a str,
+    pub tuning_strings: &'a [i32],
+    pub is_percussion: bool,
+    /// Zero-based active bar index.
+    pub bar: usize,
+    pub total_bars: usize,
+    /// Zero-based active beat index.
+    pub beat: usize,
+    /// Zero-based active voice index.
+    pub voice: usize,
+    pub time_sig: (i32, i32),
+    pub base_bpm: i32,
+    pub dark_paper: bool,
+    pub zoom: f32,
+    pub palette_open: bool,
+    pub inspector_open: bool,
+    pub dock: Option<DockTab>,
+    pub tools_open: bool,
+    pub problem: Option<&'a str>,
+}
+
+/// UI actions requested by the studio toolbar or track/waveform strip.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StudioAction {
+    pub toggle_palette: bool,
+    pub toggle_inspector: bool,
+    pub toggle_dock: Option<DockTab>,
+    pub toggle_tools: bool,
+    pub open_command_palette: bool,
+    pub toggle_paper: bool,
+    pub zoom_delta: i8,
+    pub select_track: Option<usize>,
+    pub add_track: bool,
+    pub problem: Option<String>,
+}
+
+/// Formats open string MIDI pitches (stored high-to-low) into a low-to-high tuning badge, or `"Drums"`.
+pub fn tuning_badge(strings: &[i32], is_percussion: bool) -> String {
+    if is_percussion {
+        return "Drums".to_owned();
+    }
+    strings.iter().rev().map(|&midi| NOTE_NAMES[midi.rem_euclid(12) as usize]).collect::<Vec<_>>().join(" ")
+}
+
+/// Formats row 1 of the LCD card (`"Song · Track"`, falling back to `"GuitarCraft"`).
+pub fn format_lcd_header(title: &str, track_name: &str) -> String {
+    let song = if title.trim().is_empty() { "GuitarCraft" } else { title.trim() };
+    let track = track_name.trim();
+    if track.is_empty() { song.to_owned() } else { format!("{song} · {track}") }
+}
+
+/// Formats row 2 of the LCD card (`"Bar X/N · Beat Y · V1 · 4/4 · 120 BPM · 00:00 / 00:00"`).
+pub fn format_lcd_status(info: &StudioInfo<'_>, effective_bpm: i32, time_text: &str) -> String {
+    format!(
+        "Bar {}/{} · Beat {} · V{} · {}/{} · {} BPM · {}",
+        info.bar + 1,
+        info.total_bars.max(1),
+        info.beat + 1,
+        info.voice + 1,
+        info.time_sig.0.max(1),
+        info.time_sig.1.max(1),
+        effective_bpm.max(1),
+        time_text
+    )
+}
+
+fn pt(rect: Rect, nx: f32, ny: f32) -> Pos2 {
+    pos2(rect.left() + nx * rect.width(), rect.top() + ny * rect.height())
+}
+
+fn paint_panel_icon(painter: &Painter, r: Rect, kind: IconKind, stroke: Stroke, color: Color32) {
+    match kind {
+        IconKind::Palette => {
+            for (i, kx) in [0.35_f32, 0.7, 0.45].iter().enumerate() {
+                let y = 0.22 + i as f32 * 0.28;
+                painter.line_segment([pt(r, 0.1, y), pt(r, 0.9, y)], stroke);
+                painter.circle_filled(pt(r, *kx, y), 2.0, color);
+            }
+        }
+        IconKind::Inspector => {
+            painter.rect_stroke(r.shrink(1.0), CornerRadius::same(2), stroke, StrokeKind::Inside);
+            painter.line_segment([pt(r, 0.62, 0.1), pt(r, 0.62, 0.9)], stroke);
+            painter.line_segment([pt(r, 0.72, 0.36), pt(r, 0.84, 0.36)], stroke);
+            painter.line_segment([pt(r, 0.72, 0.62), pt(r, 0.84, 0.62)], stroke);
+        }
+        IconKind::Fretboard => {
+            for y in [0.22, 0.5, 0.78] {
+                painter.line_segment([pt(r, 0.08, y), pt(r, 0.92, y)], stroke);
+            }
+            for x in [0.24, 0.56, 0.84] {
+                painter.line_segment([pt(r, x, 0.14), pt(r, x, 0.86)], stroke);
+            }
+            painter.circle_filled(pt(r, 0.4, 0.5), 2.0, color);
+        }
+        IconKind::Piano => {
+            let box_r = Rect::from_min_max(pt(r, 0.08, 0.15), pt(r, 0.92, 0.85));
+            painter.rect_stroke(box_r, CornerRadius::same(1), stroke, StrokeKind::Inside);
+            for x in [0.36, 0.64] {
+                painter.line_segment([pt(r, x, 0.15), pt(r, x, 0.85)], stroke);
+            }
+            for bx in [0.27, 0.55] {
+                let black = Rect::from_min_max(pt(r, bx, 0.15), pt(r, bx + 0.17, 0.55));
+                painter.rect_filled(black, CornerRadius::ZERO, color);
+            }
+        }
+        IconKind::Drums => {
+            let body = Rect::from_min_max(pt(r, 0.16, 0.42), pt(r, 0.84, 0.86));
+            painter.rect_stroke(body, CornerRadius::same(2), stroke, StrokeKind::Inside);
+            painter.line_segment([pt(r, 0.18, 0.16), pt(r, 0.56, 0.42)], stroke);
+            painter.line_segment([pt(r, 0.82, 0.16), pt(r, 0.44, 0.42)], stroke);
+        }
+        _ => {}
+    }
+}
+
+fn paint_dock_and_view_icon(painter: &Painter, r: Rect, kind: IconKind, stroke: Stroke, color: Color32) {
+    match kind {
+        IconKind::Global => {
+            for (x0, y0) in [(0.12, 0.14), (0.56, 0.14), (0.12, 0.56), (0.56, 0.56)] {
+                let cell = Rect::from_min_max(pt(r, x0, y0), pt(r, x0 + 0.32, y0 + 0.30));
+                painter.rect_stroke(cell, CornerRadius::same(1), stroke, StrokeKind::Inside);
+            }
+        }
+        IconKind::Mixer => {
+            for (x, ky) in [(0.22, 0.35), (0.5, 0.65), (0.78, 0.28)] {
+                painter.line_segment([pt(r, x, 0.12), pt(r, x, 0.88)], stroke);
+                painter.line_segment([pt(r, x - 0.1, ky), pt(r, x + 0.1, ky)], Stroke::new(2.2, color));
+            }
+        }
+        IconKind::Tools => {
+            painter.line_segment([pt(r, 0.34, 0.14), pt(r, 0.34, 0.50)], stroke);
+            painter.line_segment([pt(r, 0.66, 0.14), pt(r, 0.66, 0.50)], stroke);
+            painter.line_segment([pt(r, 0.34, 0.50), pt(r, 0.66, 0.50)], stroke);
+            painter.line_segment([pt(r, 0.50, 0.50), pt(r, 0.50, 0.88)], stroke);
+        }
+        IconKind::Paper => {
+            let page = Rect::from_min_max(pt(r, 0.2, 0.12), pt(r, 0.8, 0.88));
+            painter.rect_stroke(page, CornerRadius::same(1), stroke, StrokeKind::Inside);
+            painter.line_segment([pt(r, 0.32, 0.38), pt(r, 0.68, 0.38)], stroke);
+            painter.line_segment([pt(r, 0.32, 0.58), pt(r, 0.68, 0.58)], stroke);
+        }
+        IconKind::Search => {
+            let c = pt(r, 0.42, 0.42);
+            painter.circle_stroke(c, r.width() * 0.26, stroke);
+            painter.line_segment([pt(r, 0.61, 0.61), pt(r, 0.86, 0.86)], Stroke::new(1.8, color));
+        }
+        _ => {}
+    }
+}
+
+fn paint_transport_and_zoom_icon(painter: &Painter, r: Rect, kind: IconKind, stroke: Stroke) {
+    match kind {
+        IconKind::Loop => {
+            painter.line_segment([pt(r, 0.16, 0.34), pt(r, 0.84, 0.34)], stroke);
+            painter.line_segment([pt(r, 0.7, 0.20), pt(r, 0.84, 0.34)], stroke);
+            painter.line_segment([pt(r, 0.7, 0.48), pt(r, 0.84, 0.34)], stroke);
+            painter.line_segment([pt(r, 0.16, 0.68), pt(r, 0.84, 0.68)], stroke);
+            painter.line_segment([pt(r, 0.3, 0.54), pt(r, 0.16, 0.68)], stroke);
+            painter.line_segment([pt(r, 0.3, 0.82), pt(r, 0.16, 0.68)], stroke);
+        }
+        IconKind::Metronome => {
+            painter.line_segment([pt(r, 0.22, 0.86), pt(r, 0.50, 0.14)], stroke);
+            painter.line_segment([pt(r, 0.50, 0.14), pt(r, 0.78, 0.86)], stroke);
+            painter.line_segment([pt(r, 0.22, 0.86), pt(r, 0.78, 0.86)], stroke);
+            painter.line_segment([pt(r, 0.50, 0.76), pt(r, 0.76, 0.32)], stroke);
+        }
+        IconKind::CountIn => {
+            painter.line_segment([pt(r, 0.38, 0.12), pt(r, 0.62, 0.12)], stroke);
+            painter.circle_stroke(pt(r, 0.50, 0.56), r.width() * 0.32, stroke);
+            painter.line_segment([pt(r, 0.50, 0.56), pt(r, 0.66, 0.40)], stroke);
+        }
+        IconKind::ZoomIn | IconKind::ZoomOut => {
+            let c = pt(r, 0.43, 0.43);
+            painter.circle_stroke(c, r.width() * 0.27, stroke);
+            painter.line_segment([pt(r, 0.63, 0.63), pt(r, 0.86, 0.86)], Stroke::new(1.8, stroke.color));
+            painter.line_segment([pt(r, 0.30, 0.43), pt(r, 0.56, 0.43)], stroke);
+            if kind == IconKind::ZoomIn {
+                painter.line_segment([pt(r, 0.43, 0.30), pt(r, 0.43, 0.56)], stroke);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Paints a crisp vector icon inside `rect`.
+fn paint_icon(painter: &Painter, rect: Rect, kind: IconKind, color: Color32) {
+    let r = rect.shrink(4.0);
+    let stroke = Stroke::new(1.4, color);
+    match kind {
+        IconKind::Palette | IconKind::Inspector | IconKind::Fretboard | IconKind::Piano | IconKind::Drums => {
+            paint_panel_icon(painter, r, kind, stroke, color);
+        }
+        IconKind::Global | IconKind::Mixer | IconKind::Tools | IconKind::Paper | IconKind::Search => {
+            paint_dock_and_view_icon(painter, r, kind, stroke, color);
+        }
+        IconKind::Loop | IconKind::Metronome | IconKind::CountIn | IconKind::ZoomIn | IconKind::ZoomOut => {
+            paint_transport_and_zoom_icon(painter, r, kind, stroke);
+        }
+    }
+}
+
+fn icon_button(ui: &mut Ui, kind: IconKind, label: &str, tooltip: &str, active: bool, is_toggle: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON_BTN_SIDE), Sense::click());
+    response.widget_info(|| {
+        if is_toggle { WidgetInfo::selected(Role::Button, true, active, label) } else { WidgetInfo::labeled(Role::Button, true, label) }
+    });
+    let visuals = ui.visuals();
+    let (fill, stroke, icon_color) = if active {
+        (AMBER, Stroke::new(1.0, AMBER), INK)
+    } else if response.hovered() || response.has_focus() {
+        (visuals.widgets.hovered.bg_fill, visuals.widgets.hovered.bg_stroke, visuals.text_color())
+    } else {
+        (visuals.widgets.inactive.weak_bg_fill, visuals.widgets.inactive.bg_stroke, visuals.text_color())
+    };
+    ui.painter().rect(rect, CornerRadius::same(4), fill, stroke, StrokeKind::Inside);
+    if response.has_focus() {
+        ui.painter().rect_stroke(rect, CornerRadius::same(4), visuals.selection.stroke, StrokeKind::Outside);
+    }
+    paint_icon(ui.painter(), rect, kind, icon_color);
+    response.on_hover_text(tooltip).clicked()
+}
+
+fn show_left_controls(ui: &mut Ui, transport: &mut Transport, score: Option<&Score>, current_bar: i32, action: &mut StudioAction) {
+    if let Some(problem) = transport.show_bar(ui, score) {
+        action.problem = Some(problem);
+    }
+    if icon_button(ui, IconKind::Loop, "Toggle Loop", "Loop current bar", transport.settings.loop_bars.is_some(), true) {
+        transport.toggle_loop_at(current_bar);
+    }
+    if icon_button(ui, IconKind::Metronome, "Toggle Metronome", "Metronome while playing", transport.settings.metronome, true) {
+        transport.toggle_metronome();
+    }
+    if icon_button(ui, IconKind::CountIn, "Toggle Count-in", "Count-in before playback", transport.settings.count_in, true) {
+        transport.toggle_count_in();
+    }
+}
+
+fn show_lcd_card(ui: &mut Ui, transport: &Transport, info: Option<&StudioInfo<'_>>) {
+    let (card_fill, card_stroke) = (ui.visuals().extreme_bg_color, ui.visuals().widgets.noninteractive.bg_stroke);
+    Frame::group(ui.style()).fill(card_fill).stroke(card_stroke).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(8, 4)).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width().max(120.0));
+            ui.horizontal(|ui| {
+                let header = info.map_or_else(|| "GuitarCraft".to_owned(), |i| format_lcd_header(i.title, i.track_name));
+                ui.add(Label::new(RichText::new(header).strong().color(ui.visuals().strong_text_color())).truncate());
+                if let Some(info) = info {
+                    let badge = tuning_badge(info.tuning_strings, info.is_percussion);
+                    if !badge.is_empty() {
+                        let (badge_fill, badge_stroke) = (ui.visuals().widgets.inactive.weak_bg_fill, ui.visuals().widgets.noninteractive.bg_stroke);
+                        Frame::new()
+                            .fill(badge_fill)
+                            .stroke(badge_stroke)
+                            .corner_radius(CornerRadius::same(4))
+                            .inner_margin(Margin::symmetric(5, 1))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(badge).monospace().small().color(ui.visuals().text_color()));
+                            });
+                    }
+                }
+            });
+            if let Some(problem) = info.and_then(|i| i.problem) {
+                ui.add(Label::new(RichText::new(problem).small().color(ui.visuals().error_fg_color)).truncate());
+            } else if let Some(info) = info {
+                let status = format_lcd_status(info, transport.effective_bpm(info.base_bpm), &transport.time_text());
+                ui.add(Label::new(RichText::new(status).monospace().small().color(ui.visuals().text_color())).truncate());
+            } else {
+                ui.add(Label::new(RichText::new("Drop a score (.gp, .gp5, .gpx, .musicxml, …) on the window.").small()).truncate());
+            }
+        },
+    );
+}
+
+fn show_right_toggles(ui: &mut Ui, info: Option<&StudioInfo<'_>>, action: &mut StudioAction) {
+    let dock = info.and_then(|i| i.dock);
+    if icon_button(ui, IconKind::Palette, "Toggle Palette", "Editing palette (F2)", info.is_some_and(|i| i.palette_open), true) {
+        action.toggle_palette = true;
+    }
+    if icon_button(ui, IconKind::Inspector, "Toggle Inspector", "Inspector (F5)", info.is_some_and(|i| i.inspector_open), true) {
+        action.toggle_inspector = true;
+    }
+    let docks = [
+        (IconKind::Fretboard, "Toggle Fretboard", "Fretboard (F9)", DockTab::Fretboard),
+        (IconKind::Piano, "Toggle Piano", "Piano keyboard", DockTab::Piano),
+        (IconKind::Drums, "Toggle Drum pads", "Drum pads", DockTab::Drums),
+        (IconKind::Global, "Toggle Global view", "Global view (F8)", DockTab::Global),
+        (IconKind::Mixer, "Toggle Mixer", "Track mixer", DockTab::Mixer),
+    ];
+    for (kind, label, tip, tab) in docks {
+        if icon_button(ui, kind, label, tip, dock == Some(tab), true) {
+            action.toggle_dock = Some(tab);
+        }
+    }
+    if icon_button(ui, IconKind::Tools, "Toggle Tools", "Audio tools & metronome", info.is_some_and(|i| i.tools_open), true) {
+        action.toggle_tools = true;
+    }
+    if icon_button(ui, IconKind::Search, "Open Command Palette", "Command palette (Ctrl+E)", false, false) {
+        action.open_command_palette = true;
+    }
+    if icon_button(ui, IconKind::Paper, "Toggle Paper Theme", "Toggle dark/light paper", info.is_some_and(|i| i.dark_paper), true) {
+        action.toggle_paper = true;
+    }
+    if icon_button(ui, IconKind::ZoomOut, "Zoom out", "Zoom out", false, false) {
+        action.zoom_delta = -1;
+    }
+    if let Some(info) = info {
+        ui.label(RichText::new(format!("{:.0}%", info.zoom * 100.0)).monospace().small());
+    }
+    if icon_button(ui, IconKind::ZoomIn, "Zoom in", "Zoom in", false, false) {
+        action.zoom_delta = 1;
+    }
+}
+
+/// Top studio toolbar: File + Transport (left), Studio LCD card (center), vector panel/view toggles (right).
+pub fn show_studio_bar(ui: &mut Ui, transport: &mut Transport, score: Option<&Score>, info: Option<&StudioInfo<'_>>) -> StudioAction {
+    let mut action = StudioAction::default();
+    let current_bar = info.map_or(0, |i| i32::try_from(i.bar).unwrap_or(0));
+    if ui.available_width() >= 900.0 {
+        ui.horizontal(|ui| {
+            show_left_controls(ui, transport, score, current_bar, &mut action);
+            let lcd_w = (ui.available_width() - RIGHT_STRIP_RESERVED_WIDTH).max(160.0);
+            ui.allocate_ui_with_layout(Vec2::new(lcd_w, 38.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(lcd_w);
+                show_lcd_card(ui, transport, info);
+            });
+            show_right_toggles(ui, info, &mut action);
+        });
+    } else {
+        ui.vertical(|ui| {
+            ui.horizontal_wrapped(|ui| show_left_controls(ui, transport, score, current_bar, &mut action));
+            ui.horizontal_wrapped(|ui| {
+                let lcd_w = (ui.available_width() - RIGHT_STRIP_RESERVED_WIDTH).clamp(160.0, 420.0);
+                ui.allocate_ui_with_layout(Vec2::new(lcd_w, 38.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(lcd_w);
+                    show_lcd_card(ui, transport, info);
+                });
+                show_right_toggles(ui, info, &mut action);
+            });
+        });
+    }
+    action
+}
+
+fn track_chip(ui: &mut Ui, label: &str, active: bool) -> bool {
+    let font = FontId::proportional(12.0);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), ui.visuals().text_color());
+    let size = Vec2::new(galley.size().x + 16.0, 22.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, active, label));
+    let visuals = ui.visuals();
+    let (fill, stroke, text_color) = if active {
+        (AMBER, Stroke::new(1.0, AMBER), INK)
+    } else if response.hovered() || response.has_focus() {
+        (visuals.widgets.hovered.bg_fill, visuals.widgets.hovered.bg_stroke, visuals.text_color())
+    } else {
+        (visuals.widgets.inactive.weak_bg_fill, visuals.widgets.inactive.bg_stroke, visuals.text_color())
+    };
+    ui.painter().rect(rect, CornerRadius::same(4), fill, stroke, StrokeKind::Inside);
+    if response.has_focus() {
+        ui.painter().rect_stroke(rect, CornerRadius::same(4), visuals.selection.stroke, StrokeKind::Outside);
+    }
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, text_color);
+    response.clicked()
+}
+
+fn paint_waveform(ui: &mut Ui, name: &str, peaks: &[f32], fraction: Option<f32>) -> Option<f32> {
+    let width = ui.available_width().max(120.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, WAVEFORM_HEIGHT), Sense::click_and_drag());
+    let at = fraction.map_or_else(String::new, |f| format!(", at {:.0}%", f * 100.0));
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("Backing track waveform for {name}{at}")));
+    let visuals = ui.visuals();
+    let painter = ui.painter_at(rect);
+    painter.rect(rect, CornerRadius::same(4), visuals.extreme_bg_color, visuals.widgets.noninteractive.bg_stroke, StrokeKind::Inside);
+    let play_x = fraction.map(|f| rect.left() + f.clamp(0.0, 1.0) * rect.width());
+    if peaks.is_empty() {
+        let mid_y = rect.center().y;
+        painter.line_segment([pos2(rect.left() + 2.0, mid_y), pos2(rect.right() - 2.0, mid_y)], Stroke::new(3.0, visuals.weak_text_color()));
+        if let Some(px) = play_x {
+            painter.line_segment([pos2(rect.left() + 2.0, mid_y), pos2(px, mid_y)], Stroke::new(3.0, AMBER));
+        }
+    } else {
+        let count = peaks.len();
+        let step = rect.width() / count as f32;
+        let bar_w = (step * 0.68).clamp(1.2, 4.0);
+        let max_half_h = (rect.height() * 0.42).max(2.0);
+        for (i, &peak) in peaks.iter().enumerate() {
+            let half_h = (1.5 + peak.clamp(0.0, 1.0) * (max_half_h - 1.5)).min(max_half_h);
+            let x = rect.left() + (i as f32 + 0.5) * step;
+            let played = play_x.is_some_and(|px| x <= px);
+            let color = if played { AMBER } else { visuals.weak_text_color() };
+            painter.line_segment([pos2(x, rect.center().y - half_h), pos2(x, rect.center().y + half_h)], Stroke::new(bar_w, color));
+        }
+    }
+    if let Some(px) = play_x {
+        painter.line_segment([pos2(px, rect.top() + 1.0), pos2(px, rect.bottom() - 1.0)], Stroke::new(2.0, AMBER));
+    }
+    if (response.clicked() || response.dragged())
+        && let Some(pos) = response.interact_pointer_pos()
+    {
+        return Some(((pos.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0));
+    }
+    None
+}
+
+fn show_waveform_bar(ui: &mut Ui, score: &Score, transport: &mut Transport, action: &mut StudioAction) {
+    let fraction = transport.backing_fraction();
+    let Some((name, mut volume, offset_ms)) = transport.backing_state().map(|b| (b.name.clone(), b.volume, b.offset_ms)) else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        let display_name = if name.trim().is_empty() { "Backing Track" } else { name.trim() };
+        ui.add_sized([130.0, 20.0], Label::new(RichText::new(display_name).small()).truncate());
+        let seek_frac = {
+            let Some(b) = transport.backing_state() else { return };
+            let wave_w = (ui.available_width() - 340.0).max(120.0);
+            ui.allocate_ui(Vec2::new(wave_w, WAVEFORM_HEIGHT), |ui| paint_waveform(ui, display_name, &b.peaks, fraction)).inner
+        };
+        if let Some(frac) = seek_frac
+            && let Err(err) = transport.seek_backing_fraction(score, frac)
+        {
+            action.problem = Some(err);
+        }
+        let prev_vol = volume;
+        ui.add_sized([76.0, 18.0], Slider::new(&mut volume, 0.0..=1.0).show_value(false));
+        ui.label(RichText::new(format!("{:.0}%", volume * 100.0)).monospace().small());
+        if (volume - prev_vol).abs() > f64::EPSILON
+            && let Some(b) = &mut transport.settings.backing
+        {
+            b.volume = volume;
+            transport.apply_live();
+        }
+        for (label, delta) in [("-50ms", -50.0), ("-10ms", -10.0)] {
+            if Button::new(label).show(ui).clicked() {
+                transport.nudge_backing_offset_ms(delta);
+            }
+        }
+        if Button::new("0ms").show(ui).clicked() {
+            transport.reset_backing_offset();
+        }
+        for (label, delta) in [("+10ms", 10.0), ("+50ms", 50.0)] {
+            if Button::new(label).show(ui).clicked() {
+                transport.nudge_backing_offset_ms(delta);
+            }
+        }
+        let offset_label = if offset_ms.round() as i64 == 0 { "0ms".to_owned() } else { format!("{:+.0}ms", offset_ms) };
+        ui.label(RichText::new(offset_label).monospace().small());
+    });
+}
+
+/// Horizontal track selector chips (`1. TrackName`, `+ Track`) and, when loaded, the backing-track waveform bar.
+pub fn show_track_and_waveform_bar(ui: &mut Ui, score: &Score, active_track: usize, transport: &mut Transport) -> StudioAction {
+    let mut action = StudioAction::default();
+    ScrollArea::horizontal().id_salt("studio-track-chips").auto_shrink([false, true]).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            for (i, track) in score.tracks.iter().enumerate() {
+                let raw = track.name.trim();
+                let label = if raw.is_empty() { format!("{}. Track {}", i + 1, i + 1) } else { format!("{}. {}", i + 1, raw) };
+                if track_chip(ui, &label, i == active_track) {
+                    action.select_track = Some(i);
+                }
+            }
+            if Button::new("+ Track").show(ui).clicked() {
+                action.add_track = true;
+            }
+        });
+    });
+    if transport.backing_state().is_some() {
+        show_waveform_bar(ui, score, transport, &mut action);
+    }
+    action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tuning_badge_formats_standard_six_string_and_percussion() {
+        assert_eq!(tuning_badge(&[64, 59, 55, 50, 45, 40], false), "E A D G B E");
+        assert_eq!(tuning_badge(&[64, 59, 55, 50, 45, 38], false), "D A D G B E");
+        assert_eq!(tuning_badge(&[], true), "Drums");
+        assert_eq!(tuning_badge(&[64, 59, 55, 50, 45, 40], true), "Drums");
+    }
+
+    #[test]
+    fn lcd_formatting_helpers_include_title_track_and_cursor_fields() {
+        assert_eq!(format_lcd_header("", ""), "GuitarCraft");
+        assert_eq!(format_lcd_header("Sample", ""), "Sample");
+        assert_eq!(format_lcd_header("Sample", "Lead Guitar"), "Sample · Lead Guitar");
+
+        let info = StudioInfo {
+            title: "Sample",
+            track_name: "Lead",
+            tuning_strings: &[64, 59, 55, 50, 45, 40],
+            is_percussion: false,
+            bar: 2,
+            total_bars: 16,
+            beat: 1,
+            voice: 0,
+            time_sig: (4, 4),
+            base_bpm: 120,
+            dark_paper: false,
+            zoom: 1.0,
+            palette_open: false,
+            inspector_open: false,
+            dock: None,
+            tools_open: false,
+            problem: None,
+        };
+        assert_eq!(format_lcd_status(&info, 90, "00:04 / 00:32"), "Bar 3/16 · Beat 2 · V1 · 4/4 · 90 BPM · 00:04 / 00:32");
+    }
+}

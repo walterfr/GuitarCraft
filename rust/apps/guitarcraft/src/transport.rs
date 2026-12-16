@@ -159,6 +159,61 @@ impl Transport {
         Ok(())
     }
 
+    /// Seeks playback to the normalized position `frac` (`0.0..=1.0`) across the score's duration.
+    pub fn seek_backing_fraction(&mut self, score: &Score, frac: f32) -> Result<(), String> {
+        self.ensure(score)?;
+        let total_ticks = self.timing.map_or(0, |(total, _, _)| total).max(0);
+        let clamped = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 0.0 };
+        let tick = (f64::from(clamped) * total_ticks as f64).round() as i64;
+        self.with_player(|p| p.seek_to_tick(tick));
+        Ok(())
+    }
+
+    /// Effective playback tempo in BPM after applying the current tempo scale.
+    pub fn effective_bpm(&self, base_bpm: i32) -> i32 {
+        let scale = self.with_player(|p| f64::from(p.tempo_scale())).unwrap_or(self.settings.tempo_pct / 100.0);
+        (f64::from(base_bpm.max(1)) * scale).round().max(1.0) as i32
+    }
+
+    /// Toggles count-in before playback and applies live.
+    pub fn toggle_count_in(&mut self) {
+        self.settings.count_in = !self.settings.count_in;
+        self.apply_live();
+    }
+
+    /// Toggles the playback metronome click and applies live.
+    pub fn toggle_metronome(&mut self) {
+        self.settings.metronome = !self.settings.metronome;
+        self.apply_live();
+    }
+
+    /// Clears the loop range if active, or sets a single-bar loop at `bar` (0-based), and applies live.
+    pub fn toggle_loop_at(&mut self, bar: i32) {
+        self.settings.loop_bars = if self.settings.loop_bars.is_some() { None } else { Some((bar, bar)) };
+        self.apply_live();
+    }
+
+    /// Returns the active backing track state, if one is loaded.
+    pub fn backing_state(&self) -> Option<&BackingState> {
+        self.settings.backing.as_ref()
+    }
+
+    /// Adjusts the backing track offset by `delta_ms` (clamped to ±30,000 ms) and applies live.
+    pub fn nudge_backing_offset_ms(&mut self, delta_ms: f64) {
+        if let Some(backing) = &mut self.settings.backing {
+            backing.offset_ms = (backing.offset_ms + delta_ms).clamp(-30_000.0, 30_000.0);
+            self.apply_live();
+        }
+    }
+
+    /// Resets the backing track offset to 0 ms and applies live.
+    pub fn reset_backing_offset(&mut self) {
+        if let Some(backing) = &mut self.settings.backing {
+            backing.offset_ms = 0.0;
+            self.apply_live();
+        }
+    }
+
     /// Sets the loop bars (for example from the selection) and tells the player.
     #[allow(dead_code)]
     pub fn set_loop(&mut self, bars: Option<(i32, i32)>) {
@@ -307,5 +362,38 @@ mod tests {
             }
         }
         assert_eq!(scales, [60, 80, 100], "two loops per step, then held at the maximum");
+    }
+
+    #[test]
+    fn transport_helpers_update_tempo_toggles_and_backing_offset() {
+        let mut t = Transport::default();
+        assert_eq!(t.effective_bpm(120), 120);
+        t.settings.tempo_pct = 75.0;
+        assert_eq!(t.effective_bpm(120), 90);
+        assert_eq!(t.effective_bpm(0), 1);
+
+        t.toggle_count_in();
+        t.toggle_metronome();
+        assert!(t.settings.count_in && t.settings.metronome);
+        t.toggle_loop_at(4);
+        assert_eq!(t.settings.loop_bars, Some((4, 4)));
+        t.toggle_loop_at(7);
+        assert_eq!(t.settings.loop_bars, None);
+
+        assert!(t.backing_state().is_none());
+        t.settings.backing = Some(BackingState {
+            name: "track.wav".to_owned(),
+            track: Arc::new(BackingTrack::default()),
+            peaks: vec![0.5],
+            volume: 0.8,
+            offset_ms: 0.0,
+        });
+        assert!(t.backing_state().is_some());
+        t.nudge_backing_offset_ms(50_000.0);
+        assert_eq!(t.backing_state().unwrap().offset_ms, 30_000.0);
+        t.nudge_backing_offset_ms(-70_000.0);
+        assert_eq!(t.backing_state().unwrap().offset_ms, -30_000.0);
+        t.reset_backing_offset();
+        assert_eq!(t.backing_state().unwrap().offset_ms, 0.0);
     }
 }

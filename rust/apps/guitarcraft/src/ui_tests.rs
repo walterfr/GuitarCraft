@@ -195,6 +195,7 @@ fn inspector_toggles_grand_staff_and_supports_undo() {
     let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1600.0));
     press(&mut fixture, Key::F5, Modifiers::NONE);
     assert!(app.borrow().state.docks.inspector);
+    click_label(&mut fixture, "Track tab");
     let before = current_track_grand_staff(&app);
     click_label(&mut fixture, "Grand staff (treble + bass)");
     assert_eq!(current_track_grand_staff(&app), !before);
@@ -330,4 +331,45 @@ fn help_check_for_updates_opens_dialog_and_reports_up_to_date() {
     let ok = craft_ui::runtime::words::CommonWords::default().ok.as_str().to_owned();
     click_label(&mut fixture, &ok);
     assert!(!app.borrow().state.update.is_open(), "OK closes the update check dialog");
+}
+
+#[test]
+fn studio_toolbar_toggles_panels_and_track_chips_switch_track() {
+    let (app, mut fixture) = window(true);
+    assert!(!app.borrow().state.docks.inspector);
+    click_label(&mut fixture, "Toggle Inspector");
+    assert!(app.borrow().state.docks.inspector);
+
+    click_label(&mut fixture, "Toggle Fretboard");
+    assert_eq!(app.borrow().state.docks.dock, Some(panels::DockTab::Fretboard));
+
+    assert_eq!(app.borrow().state.open.as_ref().map(|o| o.track), Some(0));
+    click_label(&mut fixture, "2. Bass");
+    assert_eq!(app.borrow().state.open.as_ref().map(|o| o.track), Some(1));
+}
+
+#[test]
+fn editing_palette_applies_dynamics_and_appends_bar() {
+    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1600.0));
+    let bars_before = app.borrow().state.open.as_ref().map(|o| o.doc.score().master_bars.len());
+    press(&mut fixture, Key::F2, Modifiers::NONE);
+    click_label(&mut fixture, "ff");
+    let dyn_now = app.borrow().state.open.as_ref().and_then(|o| o.doc.score().tracks[0].bars[0].voices[0].beats.first().map(|b| b.dynamic));
+    assert_eq!(dyn_now, Some(111));
+
+    click_label(&mut fixture, "+Bar");
+    let bars_after = app.borrow().state.open.as_ref().map(|o| o.doc.score().master_bars.len());
+    assert_eq!(bars_after, bars_before.map(|n| n + 1));
+}
+
+#[test]
+fn inspector_switches_tabs_and_resets_track_fx() {
+    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1600.0));
+    press(&mut fixture, Key::F5, Modifiers::NONE);
+    assert!(app.borrow().state.docks.inspector);
+    assert!(fixture.by_label("Tempo (BPM)").is_some(), "Song tab starts active");
+    click_label(&mut fixture, "Track tab");
+    assert!(fixture.by_label("Reset FX").is_some(), "Track tab exposes Track FX");
+    click_label(&mut fixture, "Song tab");
+    assert!(fixture.by_label("Tempo (BPM)").is_some(), "Song tab restores song/bar properties");
 }

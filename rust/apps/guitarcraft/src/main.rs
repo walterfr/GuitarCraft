@@ -13,6 +13,7 @@ mod panels;
 mod print;
 mod score_view;
 mod settings;
+mod studio_bar;
 mod tools;
 mod transport;
 #[cfg(test)]
@@ -229,37 +230,100 @@ impl State {
     fn playback_position(&self) -> Option<(i32, i32)> {
         if self.transport.active() { self.transport.position() } else { None }
     }
-
-    /// "Bar 3, beat 2" while playing or paused.
-    fn position(&self) -> Option<String> {
-        if !self.transport.active() {
-            return None;
+    fn apply_studio_action(&mut self, action: studio_bar::StudioAction) {
+        if action.problem.is_some() {
+            self.problem = action.problem;
         }
-        let (bar, beat) = self.transport.position()?;
-        Some(format!("Bar {}, beat {}", bar + 1, beat + 1))
+        if action.toggle_palette {
+            self.commands.panel_open = !self.commands.panel_open;
+        }
+        if action.toggle_inspector {
+            self.docks.inspector = !self.docks.inspector;
+        }
+        if let Some(tab) = action.toggle_dock {
+            self.docks.toggle(tab);
+        }
+        if action.toggle_tools {
+            self.tools_open = !self.tools_open;
+        }
+        if action.open_command_palette {
+            self.commands.open_palette();
+        }
+        if action.toggle_paper {
+            self.run_view(ViewCmd::Paper);
+        }
+        if action.zoom_delta < 0 {
+            self.run_view(ViewCmd::ZoomOut);
+        } else if action.zoom_delta > 0 {
+            self.run_view(ViewCmd::ZoomIn);
+        }
+        if let Some(track) = action.select_track {
+            self.set_track(track);
+        }
+        if action.add_track {
+            if let Some(open) = &mut self.open {
+                self.commands.exec(&mut open.doc, "track.add", &serde_json::json!({}));
+            }
+            self.sync();
+            if let Some(last) = self.open.as_ref().map(|o| o.doc.score().tracks.len().saturating_sub(1)) {
+                self.set_track(last);
+            }
+        }
     }
 }
 
-fn options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
-    ui.horizontal(|ui| {
-        state.file_menu(ui);
-        if state.open.is_some() {
-            state.prepare_audio();
-        }
-        if let Some(problem) = state.transport.show_bar(ui, state.open.as_ref().map(|o| o.doc.score())) {
-            state.problem = Some(problem);
-        }
-        let status = match (&state.problem, &state.open) {
-            (Some(problem), _) => problem.clone(),
-            (None, Some(open)) => {
-                let track = open.doc.score().tracks.get(open.track).map_or_else(String::new, |t| t.name.clone());
-                let position = state.position().map_or_else(String::new, |p| format!(" · {p}"));
-                format!("{} · Track {}: {track}{position}", open.name, open.track + 1)
+fn studio_options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    let action = ui
+        .horizontal(|ui| {
+            state.file_menu(ui);
+            if state.open.is_some() {
+                state.prepare_audio();
             }
-            (None, None) => "Drop a score (.gp, .gp5, .gpx, .musicxml, …) on the window.".to_owned(),
-        };
-        ui.add(egui::Label::new(status).truncate());
-    });
+            let dark_paper = state.files.prefs().dark_paper;
+            let problem = state.problem.as_deref();
+            let palette_open = state.commands.panel_open;
+            let inspector_open = state.docks.inspector;
+            let dock = state.docks.dock;
+            let tools_open = state.tools_open;
+            let (score, info) = if let Some(open) = &state.open {
+                let s = open.doc.score();
+                let cursor = open.doc.editor().cursor();
+                let track = s.tracks.get(open.track);
+                let title = if s.title.trim().is_empty() { open.name.as_str() } else { s.title.as_str() };
+                let time_sig = s.master_bars.get(cursor.bar_index).map_or((4, 4), |mb| (mb.time_signature.numerator, mb.time_signature.denominator));
+                let info = studio_bar::StudioInfo {
+                    title,
+                    track_name: track.map_or("", |t| t.name.as_str()),
+                    tuning_strings: track.map_or(&[], |t| t.strings.as_slice()),
+                    is_percussion: track.is_some_and(|t| t.is_percussion),
+                    bar: cursor.bar_index,
+                    total_bars: s.master_bars.len(),
+                    beat: cursor.beat_index,
+                    voice: cursor.voice_index,
+                    time_sig,
+                    base_bpm: s.tempo,
+                    dark_paper,
+                    zoom: open.view.zoom(),
+                    palette_open,
+                    inspector_open,
+                    dock,
+                    tools_open,
+                    problem,
+                };
+                (Some(s), Some(info))
+            } else {
+                (None, None)
+            };
+            studio_bar::show_studio_bar(ui, &mut state.transport, score, info.as_ref())
+        })
+        .inner;
+    state.apply_studio_action(action);
+}
+
+fn track_strip_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    let Some(open) = &state.open else { return };
+    let action = studio_bar::show_track_and_waveform_bar(ui, open.doc.score(), open.track, &mut state.transport);
+    state.apply_studio_action(action);
 }
 
 /// What the View and Window menus picked.
@@ -361,10 +425,14 @@ fn help_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTit
 }
 
 fn palette_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
-    let request = state.open.as_ref().and_then(|open| edit_palette::show(ui, &open.doc));
-    if let (Some(request), Some(open)) = (request, &mut state.open) {
+    let outcome = state.open.as_ref().map(|open| edit_palette::show(ui, &open.doc));
+    let Some(outcome) = outcome else { return };
+    if let (Some(request), Some(open)) = (outcome.request, &mut state.open) {
         state.commands.exec(&mut open.doc, request.id, &request.args);
         state.sync();
+    }
+    if let Some(kind) = outcome.dialog {
+        dialogs::open(&mut state.dialogs, kind);
     }
 }
 
@@ -468,8 +536,9 @@ impl ShellApp for App {
                 AppShell::new(WindowKey::main())
                     .window_title(title.clone())
                     .top(Slot::new("menu").size(SlotSize::OptionsBar), |_| None, menu_slot)
-                    .options_bar(true, |_| None, options_bar)
-                    .start(Slot::new("palette").visible(self.state.commands.panel_open).size(SlotSize::RailWidth), |_| None, palette_slot)
+                    .options_bar(true, |_| None, studio_options_bar)
+                    .top(Slot::new("tracks").visible(self.state.open.is_some()).size(SlotSize::Content), |_| None, track_strip_slot)
+                    .start(Slot::new("palette").visible(self.state.commands.panel_open).size(SlotSize::Content), |_| None, palette_slot)
                     .bottom(Slot::new("dock").size(SlotSize::Content).label("Panels").visible(self.state.docks.dock.is_some()), |_| None, dock_slot)
                     .end(
                         Slot::new("inspector").size(SlotSize::Content).label("Inspector").visible(self.state.docks.inspector),
