@@ -1,0 +1,51 @@
+name: guitarcraft
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+section: sound
+priority: optional
+maintainer: Walter Rebouças <https://github.com/walterfr/GuitarCraft>
+description: Edit, play, and export guitar tablature and musical scores
+vendor: GuitarCraft
+homepage: https://github.com/walterfr/GuitarCraft
+license: MIT OR Apache-2.0
+
+depends: []
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libgcc-s1
+      - libasound2 | libasound2t64
+      - libxkbcommon0
+      - libvulkan1 | libegl1
+    recommends:
+      - libwayland-client0
+      - libx11-6
+      - libxcursor1
+      - libxi6
+      - libxrandr2
+      - libpipewire-0.3-0 | libpulse0
+  rpm:
+    depends:
+      - alsa-lib
+      - libxkbcommon
+      - (vulkan-loader or libglvnd-egl)
+
+contents:
+  - src: ${STAGE}/usr/bin/guitarcraft
+    dst: /usr/bin/guitarcraft
+    file_info:
+      mode: 0755
+  - src: ${STAGE}/usr/bin/guitarcraft-cli
+    dst: /usr/bin/guitarcraft-cli
+    file_info:
+      mode: 0755
+  - src: ${STAGE}/usr/share
+    dst: /usr/share
+    type: tree
+
+scripts:
+  postinstall: packaging/linux/postinst.sh
+  postremove: packaging/linux/postinst.sh

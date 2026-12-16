@@ -3,7 +3,7 @@ resolver = "3"
 members = ["apps/*", "crates/*", "xtask"]
 
 [workspace.package]
-version = "0.0.0"
+version = "2.4.0-alpha.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -36,6 +36,7 @@ craft-print = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f5
 craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-sf2 = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
+craft-update = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-zip = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 

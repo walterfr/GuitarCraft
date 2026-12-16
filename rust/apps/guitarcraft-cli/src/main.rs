@@ -24,11 +24,12 @@ const USAGE: &str = "Usage: guitarcraft-cli mcp --automation-read-root <dir> --a
        guitarcraft-cli commands
        guitarcraft-cli edit <input> <output> <command> [name=value]... [-- <command> [name=value]...]...
        guitarcraft-cli play <file> [<soundfont.sf2>]
+       guitarcraft-cli --version
 
 mcp: starts an MCP server on stdio. Both roots are required; no file outside them is ever read or written.
 dump-score: prints the parsed score as canonical JSON.
 info: prints title, artist, tempo and the tracks as JSON.
-convert: writes the score in the format of the output extension (.gp .musicxml .mid .wav .txt .svg .pdf).
+convert: writes the score in the format of the output extension (.gp .musicxml .mid .wav .txt .svg .pdf .png).
 commands: prints every editing command with its parameters as JSON.
 edit: runs editing commands in order, at the cursor (start of the first bar; navigate.go_to moves it), then writes like convert.
 play: plays the score on the default audio output (a SoundFont if given, else the plucked-string synth), then prints
@@ -54,6 +55,7 @@ fn run(args: &[String], stdin: impl BufRead, mut stdout: impl Write, mut stderr:
         ["edit", input, output, words @ ..] if !words.is_empty() => edit(input, output, words),
         ["play", file] => open(file).and_then(|doc| play::play(&doc, None)),
         ["play", file, soundfont] => open(file).and_then(|doc| play::play(&doc, Some(soundfont))),
+        ["--version" | "-V"] => Ok(format!("guitarcraft-cli {}\n", env!("CARGO_PKG_VERSION"))),
         ["mcp", options @ ..] => return mcp(options, stdin, stdout, &mut stderr),
         _ => return usage(&mut stderr, ""),
     };
@@ -127,4 +129,23 @@ fn mcp(options: &[&str], stdin: impl BufRead, stdout: impl Write, stderr: &mut i
 
 fn existing_dir<'a>(name: &str, value: Option<&'a str>) -> Result<&'a str, String> {
     value.filter(|d| Path::new(d).is_dir()).ok_or_else(|| format!("{name} is required and must be an existing directory\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run;
+
+    #[test]
+    fn version_flag_prints_package_version() {
+        let expected = format!("guitarcraft-cli {}\n", env!("CARGO_PKG_VERSION"));
+        for flag in ["--version", "-V"] {
+            let args = vec![flag.to_owned()];
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            let code = run(&args, std::io::empty(), &mut stdout, &mut stderr);
+            assert_eq!(code, 0, "{flag} exit code");
+            assert!(stderr.is_empty(), "{flag} stderr: {}", String::from_utf8_lossy(&stderr));
+            assert_eq!(String::from_utf8_lossy(&stdout), expected, "{flag} stdout");
+        }
+    }
 }

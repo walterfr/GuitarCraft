@@ -17,6 +17,7 @@ mod tools;
 mod transport;
 #[cfg(test)]
 mod ui_tests;
+mod update;
 
 use craft_behavior::placement::Defaults;
 use craft_ui::contract::{BodyCx, Props as _, Show as _};
@@ -53,6 +54,8 @@ struct State {
     files: files::Files,
     /// Score print dialog and background spooler state.
     print: print::PrintState,
+    /// Self-update checker and prompt dialog host.
+    update: update::UpdateState,
     /// Test/session language override so UI tests stay deterministic without overwriting user settings.
     lang_override: Option<i18n::LanguageChoice>,
     /// Play/pause/seek/loop/tempo, the output and the backing track.
@@ -197,6 +200,12 @@ impl State {
                 self.change_prefs(|p| p.language = choice.as_pref().to_owned());
             }
             ViewCmd::Dialog(kind) => dialogs::open(&mut self.dialogs, kind),
+            ViewCmd::CheckUpdates => self.update.check_now(),
+            ViewCmd::ToggleAutoUpdates => {
+                let enabled = !self.files.prefs().check_updates;
+                self.change_prefs(|p| p.check_updates = enabled);
+                self.update.set_checks_enabled(enabled);
+            }
             ViewCmd::LoopSelection => {
                 let bars = self.open.as_ref().and_then(|o| o.doc.editor().selection()).map(|s| (s.start().bar_index, s.end().bar_index));
                 if let Some((from, to)) = bars {
@@ -267,6 +276,8 @@ enum ViewCmd {
     ClearLoop,
     Paper,
     Language(i18n::LanguageChoice),
+    CheckUpdates,
+    ToggleAutoUpdates,
     Dialog(dialogs::Open),
 }
 
@@ -327,7 +338,8 @@ fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
             menu_item(ui, &picked, label, None, true, ViewCmd::Language(choice));
         }
     });
-    if let Some(id) = commands::Commands::menu_bar(ui, state.open.as_ref().map(|o| &o.doc), vec![view, window, language])
+    let help = help_menu(state, &picked);
+    if let Some(id) = commands::Commands::menu_bar(ui, state.open.as_ref().map(|o| &o.doc), vec![view, window, language, help])
         && let Some(open) = &mut state.open
     {
         state.commands.dispatch(&mut open.doc, id);
@@ -336,6 +348,16 @@ fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     if let Some(cmd) = picked.get() {
         state.run_view(cmd);
     }
+}
+
+fn help_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTitle<'a> {
+    let auto_check = state.files.prefs().check_updates;
+    MenuTitle::new(state.tr("Help"), move |ui| {
+        menu_item(ui, picked, state.tr("Check for Updates…"), None, true, ViewCmd::CheckUpdates);
+        let auto_suffix = if auto_check { " ✓" } else { "" };
+        menu_item(ui, picked, format!("{}{auto_suffix}", state.tr("Automatic Update Checks")), None, true, ViewCmd::ToggleAutoUpdates);
+        menu_item(ui, picked, format!("{TITLE} v{}", env!("CARGO_PKG_VERSION")), None, false, ViewCmd::CheckUpdates);
+    })
 }
 
 fn palette_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
@@ -416,7 +438,7 @@ impl ShellApp for App {
             self.state.transport.set_mix(mix);
         }
         // Space belongs to a focused control (a button presses itself with it) or text field; only free Space plays.
-        let space_free = !ui.ctx().egui_wants_keyboard_input() && ui.memory(|m| m.focused().is_none());
+        let space_free = !ui.ctx().egui_wants_keyboard_input() && ui.memory(|m| m.focused().is_none()) && !self.state.update.is_open();
         if space_free && ui.input(|i| i.key_pressed(egui::Key::Space)) && self.state.open.is_some() {
             self.state.toggle_play();
         }
@@ -473,6 +495,8 @@ impl ShellApp for App {
         if let Some(status) = self.state.print.show(ui.ctx()) {
             self.state.problem = Some(status);
         }
+        let can_start = self.state.open.as_ref().is_none_or(|o| !o.doc.is_dirty());
+        self.state.update.show(ui, can_start);
         if let Some(file) = dropped.and_then(|files| files.files.into_iter().next()) {
             self.state.open_dropped(&file);
         }
@@ -483,10 +507,15 @@ impl ShellApp for App {
 fn main() {
     let mut state = State::default();
     i18n::set_language(i18n::LanguageChoice::from_pref(&state.files.prefs().language));
+    let auto_updates = state.files.prefs().check_updates;
+    state.update.set_checks_enabled(auto_updates);
+    if auto_updates {
+        state.update.check_at_start();
+    }
     if let Some(path) = std::env::args_os().nth(1) {
         state.open_file(std::path::Path::new(&path));
     }
-    let spec = AppSpec::new("guitarcraft", TITLE, Defaults::new(WINDOW, WINDOW_MIN));
+    let spec = AppSpec::new("guitarcraft", TITLE, Defaults::new(WINDOW, WINDOW_MIN)).icon(update::ICON_128_PNG);
     if let Err(error) = craft_ui::shell::app::run(spec, move |ctx| {
         fonts::install(ctx);
         state.files.attach(ctx);

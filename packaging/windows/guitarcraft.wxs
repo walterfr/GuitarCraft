@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="GuitarCraft"
+           Manufacturer="GuitarCraft"
+           Version="$(var.Version)"
+           UpgradeCode="7B2C5D8A-4E91-4B3C-9F1E-6A8D2C4E7F01"
+           Scope="perUserOrMachine"
+           Compressed="yes"
+           Language="1033">
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of GuitarCraft is already installed." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="GuitarCraftIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="GuitarCraftIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/walterfr/GuitarCraft" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/walterfr/GuitarCraft/releases" />
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="1" />
+    </UI>
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="GuitarCraft" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="ProductFeature" Title="GuitarCraft" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentGroupRef Id="RegistryComponents" />
+    </Feature>
+
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <Component Id="GuitarCraftApp" Guid="9E1F3A7C-2B4D-4E8A-9C61-3D5F7B8A1E02">
+        <File Id="GuitarCraftExe" Source="$(var.BinDir)\guitarcraft.exe" KeyPath="yes">
+          <Shortcut Id="GuitarCraftStartMenuShortcut"
+                    Directory="ProgramMenuFolder"
+                    Name="GuitarCraft"
+                    Description="GuitarCraft tablature and score editor"
+                    Icon="GuitarCraftIcon.ico"
+                    Advertise="yes"
+                    WorkingDirectory="INSTALLFOLDER" />
+        </File>
+        <RegistryKey Root="HKMU" Key="Software\Classes\GuitarCraft.Score">
+          <RegistryValue Type="string" Value="GuitarCraft Score" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[#GuitarCraftExe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#GuitarCraftExe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\guitarcraft.exe">
+          <RegistryValue Type="string" Value="[#GuitarCraftExe]" />
+          <RegistryValue Name="Path" Type="string" Value="[INSTALLFOLDER]" />
+        </RegistryKey>
+      </Component>
+
+      <Component Id="GuitarCraftCli" Guid="A1B2C3D4-5E6F-4789-ABCD-012345678903">
+        <File Id="GuitarCraftCliExe" Source="$(var.BinDir)\guitarcraft-cli.exe" KeyPath="yes" />
+        <RegistryKey Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\guitarcraft-cli.exe">
+          <RegistryValue Type="string" Value="[#GuitarCraftCliExe]" />
+          <RegistryValue Name="Path" Type="string" Value="[INSTALLFOLDER]" />
+        </RegistryKey>
+      </Component>
+
+      <Component Id="LegalNotice" Guid="B2C3D4E5-6F70-489A-BCDE-123456789004">
+        <File Id="NoticeFile" Source="$(var.BinDir)\NOTICE" KeyPath="yes" />
+      </Component>
+
+      <Component Id="LegalLicenseMit" Guid="C3D4E5F6-7081-49AB-CDEF-234567890005">
+        <File Id="LicenseMitFile" Source="$(var.BinDir)\LICENSE-MIT" KeyPath="yes" />
+      </Component>
+
+      <Component Id="LegalLicenseApache" Guid="D4E5F607-8192-4ABC-DEF0-345678900006">
+        <File Id="LicenseApacheFile" Source="$(var.BinDir)\LICENSE-APACHE" KeyPath="yes" />
+      </Component>
+
+      <Component Id="LegalAttribution" Guid="E5F60718-92A3-4BCD-EF01-456789000007">
+        <File Id="AttributionFile" Source="$(var.BinDir)\ATTRIBUTION.md" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="RegistryComponents" Directory="INSTALLFOLDER">
+      <Component Id="OpenWithGp" Guid="0718293A-B4C5-4DEF-0123-678900000009">
+        <RegistryValue Root="HKMU" Key="Software\Classes\.gp\OpenWithProgids" Name="GuitarCraft.Score" Type="string" Value="" KeyPath="yes" />
+      </Component>
+      <Component Id="OpenWithGpx" Guid="18293A4B-C5D6-4EF0-1234-789000000010">
+        <RegistryValue Root="HKMU" Key="Software\Classes\.gpx\OpenWithProgids" Name="GuitarCraft.Score" Type="string" Value="" KeyPath="yes" />
+      </Component>
+      <Component Id="OpenWithGp5" Guid="293A4B5C-D6E7-4F01-2345-890000000011">
+        <RegistryValue Root="HKMU" Key="Software\Classes\.gp5\OpenWithProgids" Name="GuitarCraft.Score" Type="string" Value="" KeyPath="yes" />
+      </Component>
+      <Component Id="OpenWithGp4" Guid="3A4B5C6D-E7F8-4012-3456-900000000012">
+        <RegistryValue Root="HKMU" Key="Software\Classes\.gp4\OpenWithProgids" Name="GuitarCraft.Score" Type="string" Value="" KeyPath="yes" />
+      </Component>
+      <Component Id="OpenWithGp3" Guid="4B5C6D7E-F809-4123-4567-000000000013">
+        <RegistryValue Root="HKMU" Key="Software\Classes\.gp3\OpenWithProgids" Name="GuitarCraft.Score" Type="string" Value="" KeyPath="yes" />
+      </Component>
+      <Component Id="OpenWithMusicXml" Guid="5C6D7E8F-091A-4234-5678-000000000014">
+        <RegistryValue Root="HKMU" Key="Software\Classes\.musicxml\OpenWithProgids" Name="GuitarCraft.Score" Type="string" Value="" KeyPath="yes" />
+      </Component>
+      <Component Id="OpenWithMxl" Guid="6D7E8F90-1A2B-4345-6789-000000000015">
+        <RegistryValue Root="HKMU" Key="Software\Classes\.mxl\OpenWithProgids" Name="GuitarCraft.Score" Type="string" Value="" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

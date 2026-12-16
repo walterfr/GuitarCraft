@@ -7,7 +7,11 @@ use std::path::{Path, PathBuf};
 /// Recent files kept.
 const MAX_RECENT: usize = 10;
 
-#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Prefs {
     /// Most recent first.
@@ -18,6 +22,15 @@ pub struct Prefs {
     pub dark_paper: bool,
     /// Preferred UI language (`""` for automatic, `"en"`, `"pt-BR"`).
     pub language: String,
+    /// Whether GuitarCraft checks GitHub releases on startup.
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self { recent: Vec::new(), soundfont: None, dark_paper: false, language: String::new(), check_updates: true }
+    }
 }
 
 impl Settings for Prefs {
@@ -59,6 +72,7 @@ mod tests {
             soundfont: Some("sound.sf2".into()),
             dark_paper: true,
             language: "pt-BR".to_owned(),
+            check_updates: false,
         };
         let (mut store, _) = SettingsStore::<Prefs>::open_at(&dir);
         store.set(wanted.clone());

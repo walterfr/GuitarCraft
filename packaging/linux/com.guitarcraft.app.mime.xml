@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-guitar-pro">
+    <comment>Guitar Pro tablature</comment>
+    <icon name="com.guitarcraft.app"/>
+    <glob pattern="*.gp"/>
+    <glob pattern="*.gpx"/>
+    <glob pattern="*.gp5"/>
+    <glob pattern="*.gp4"/>
+    <glob pattern="*.gp3"/>
+  </mime-type>
+  <mime-type type="application/vnd.recordare.musicxml+xml">
+    <comment>MusicXML score</comment>
+    <sub-class-of type="application/xml"/>
+    <icon name="com.guitarcraft.app"/>
+    <glob pattern="*.musicxml"/>
+  </mime-type>
+  <mime-type type="application/vnd.recordare.musicxml">
+    <comment>Compressed MusicXML score</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="com.guitarcraft.app"/>
+    <glob pattern="*.mxl"/>
+  </mime-type>
+</mime-info>

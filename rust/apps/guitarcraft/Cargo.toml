@@ -16,6 +16,7 @@ craft-print = { workspace = true, features = ["ui"] }
 craft-settings.workspace = true
 craft-sf2.workspace = true
 craft-ui = { workspace = true, features = ["app"] }
+craft-update = { workspace = true, features = ["ui"] }
 egui.workspace = true
 guitarcraft-audio-out.workspace = true
 guitarcraft-edit.workspace = true
@@ -32,6 +33,9 @@ guitarcraft-tuner.workspace = true
 
 [lints]
 workspace = true
+
+[build-dependencies]
+winresource = "0.1"
 
 [dev-dependencies]
 guitarcraft-testkit.workspace = true

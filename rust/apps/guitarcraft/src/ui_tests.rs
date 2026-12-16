@@ -310,3 +310,24 @@ fn view_language_switches_to_portuguese_and_back_to_english() {
 
     app.borrow_mut().state.change_prefs(|p| p.language = initial_pref);
 }
+
+#[test]
+fn help_check_for_updates_opens_dialog_and_reports_up_to_date() {
+    let (app, mut fixture) = window(true);
+    app.borrow_mut().state.update = crate::update::UpdateState::with_source(std::sync::Arc::new(|| Ok(None)));
+
+    click_label(&mut fixture, "Help");
+    click_label(&mut fixture, "Check for Updates…");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while *app.borrow().state.update.status() == craft_update::updater::Status::Checking && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        fixture.idle(1);
+    }
+    assert_eq!(app.borrow().state.update.status(), &craft_update::updater::Status::UpToDate);
+    assert!(app.borrow().state.update.is_open(), "update dialog stays open showing UpToDate");
+
+    let ok = craft_ui::runtime::words::CommonWords::default().ok.as_str().to_owned();
+    click_label(&mut fixture, &ok);
+    assert!(!app.borrow().state.update.is_open(), "OK closes the update check dialog");
+}
