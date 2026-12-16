@@ -1042,6 +1042,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-png"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
+dependencies = [
+ "png",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-quit"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=4d3914f57033140a345d0ff3d1090d32961e02fb#4d3914f57033140a345d0ff3d1090d32961e02fb"
@@ -2266,6 +2275,7 @@ dependencies = [
 name = "guitarcraft-export"
 version = "0.0.0"
 dependencies = [
+ "craft-png",
  "guitarcraft-formats",
  "guitarcraft-model",
  "guitarcraft-notation",

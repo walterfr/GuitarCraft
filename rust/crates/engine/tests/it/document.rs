@@ -11,6 +11,7 @@ fn every_export_extension_writes_and_gp_reads_back() {
     assert_eq!(back.score().tracks.len(), score.tracks.len());
     assert_eq!(&export(&score, "mid").unwrap()[..4], b"MThd");
     assert_eq!(&export(&score, "wav").unwrap()[..4], b"RIFF");
+    assert_eq!(&export(&score, "png").unwrap()[..8], b"\x89PNG\r\n\x1a\n");
     assert!(export(&score, "doc").is_err());
 }
 

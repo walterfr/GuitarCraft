@@ -1,6 +1,8 @@
 //! Chord library: pick a diagram to name the chord of the cursor beat, or remove its chord.
 
 use super::{Action, Body, Btn, beat_under_cursor};
+use craft_ui::buttons::ToggleButton;
+use craft_ui::contract::{Bind, Props as _, Show as _};
 use egui::{Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use guitarcraft_engine::Document;
 use guitarcraft_model::theory::{CHORD_LIBRARY, ChordDiagramShape};
@@ -94,7 +96,10 @@ impl Body for ChordLibrary {
         });
         ui.horizontal_wrapped(|ui| {
             for (i, root) in ROOTS.iter().enumerate() {
-                ui.selectable_value(&mut self.root, i, *root);
+                let mut on = self.root == i;
+                if ToggleButton::new((*root).to_owned(), Bind::bound(&mut on)).id_salt(("chord-root", i)).show(ui).clicks > 0 {
+                    self.root = i;
+                }
             }
         });
         egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {

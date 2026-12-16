@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use guitarcraft_export::{write_ascii, write_pdf, write_svg};
+use guitarcraft_export::{write_ascii, write_pdf, write_png, write_png_scaled, write_svg};
 use guitarcraft_formats::load;
 use guitarcraft_render::{PageSize, render};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
@@ -93,4 +93,27 @@ fn svg_pages_match_the_kotlin_app_byte_for_byte() {
 #[test]
 fn pdf_pages_match_the_kotlin_app_byte_for_byte() {
     check("pdf", write_pdf);
+}
+
+#[test]
+fn png_renders_valid_stacked_pages_with_non_blank_ink() {
+    let (_, bytes) = inputs().into_iter().find(|(n, _)| n == "gp5_v510_band.gp5").unwrap();
+    let score = load(&bytes).unwrap();
+    let doc_single = guitarcraft_render::Document { page_size: PageSize::A4, pages: vec![render(&score, 0, true, PageSize::A4).pages[0].clone()] };
+    let single_png = write_png(&doc_single).unwrap();
+    assert_eq!(&single_png[..8], b"\x89PNG\r\n\x1a\n");
+    let single_w = u32::from_be_bytes(single_png[16..20].try_into().unwrap());
+    let single_h = u32::from_be_bytes(single_png[20..24].try_into().unwrap());
+    assert_eq!(single_w, 1190);
+    assert_eq!(single_h, 1684);
+
+    let multi_doc = render(&score, 0, true, PageSize::A4);
+    let multi_png = write_png_scaled(&multi_doc, 1.0).unwrap();
+    assert_eq!(&multi_png[..8], b"\x89PNG\r\n\x1a\n");
+    let multi_w = u32::from_be_bytes(multi_png[16..20].try_into().unwrap());
+    let multi_h = u32::from_be_bytes(multi_png[20..24].try_into().unwrap());
+    assert_eq!(multi_w, 595);
+    assert!(multi_h >= 842);
+    assert!(single_png.len() > 2_000, "rendered score PNG should contain visible ink: {} bytes", single_png.len());
+    assert!(write_png_scaled(&doc_single, f32::NAN).is_err());
 }

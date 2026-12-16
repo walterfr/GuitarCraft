@@ -6,7 +6,7 @@ use guitarcraft_playback::TrackMixState;
 use guitarcraft_render::{PageSize, render};
 
 /// Output extensions [`export`] writes, lower case and without the dot.
-pub const EXPORT_EXTENSIONS: &[&str] = &["gp", "musicxml", "mid", "wav", "txt", "svg", "pdf"];
+pub const EXPORT_EXTENSIONS: &[&str] = &["gp", "musicxml", "mid", "wav", "txt", "svg", "pdf", "png"];
 
 /// One open score.
 pub struct Document {
@@ -59,8 +59,9 @@ pub fn export(score: &Score, extension: &str) -> Result<Vec<u8>, String> {
         "txt" => Ok(guitarcraft_export::write_ascii(score, 0, 4).into_bytes()),
         "svg" => Ok(guitarcraft_export::write_svg(&render(score, 0, true, PageSize::A4)).into_bytes()),
         "pdf" => Ok(guitarcraft_export::write_pdf(&render(score, 0, true, PageSize::A4))),
+        "png" => guitarcraft_export::write_png(&render(score, 0, true, PageSize::A4)),
         "mid" => Ok(guitarcraft_playback::write_midi(score)),
         "wav" => Ok(guitarcraft_playback::render_wav(score, guitarcraft_playback::DEFAULT_SAMPLE_RATE, &TrackMixState::default(), 1.0)),
-        other => Err(format!("Unsupported output extension '.{other}' (use .gp .musicxml .mid .wav .txt .svg .pdf)")),
+        other => Err(format!("Unsupported output extension '.{other}' (use .gp .musicxml .mid .wav .txt .svg .pdf .png)")),
     }
 }

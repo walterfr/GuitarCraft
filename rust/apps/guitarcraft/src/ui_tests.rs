@@ -117,10 +117,6 @@ fn muting_a_track_in_the_mixer_changes_the_mix_state() {
 #[test]
 fn every_dialog_opens_and_closes_with_escape() {
     for kind in dialogs::Open::ALL {
-        // The chord library needs a second Escape: see `chord_library_closes_with_one_escape`.
-        if kind == dialogs::Open::ChordLibrary {
-            continue;
-        }
         let (app, mut fixture) = window(true);
         dialogs::open(&mut app.borrow_mut().state.dialogs, kind);
         fixture.idle(3).settle();
@@ -149,7 +145,6 @@ fn tab_walks_the_focus_through_the_options_bar_buttons() {
 }
 
 #[test]
-#[ignore = "bug: the first Escape is swallowed in the chord library dialog; every other dialog closes on one Escape"]
 fn chord_library_closes_with_one_escape() {
     let (app, mut fixture) = window(true);
     dialogs::open(&mut app.borrow_mut().state.dialogs, dialogs::Open::ChordLibrary);
