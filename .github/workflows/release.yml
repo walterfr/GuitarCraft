@@ -260,5 +260,6 @@ jobs:
         with:
           tag_name: ${{ needs.build-android-and-tests.outputs.release_tag }}
           name: GuitarCraft ${{ needs.build-android-and-tests.outputs.release_tag }}
+          prerelease: ${{ contains(needs.build-android-and-tests.outputs.release_tag, '-') }}
           generate_release_notes: true
           files: artifacts/*
