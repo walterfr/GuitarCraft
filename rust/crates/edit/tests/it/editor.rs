@@ -1260,3 +1260,21 @@ fn extreme_transpositions_clamp_instead_of_overflowing() {
         assert!((0..=24).contains(&note(&e).fret));
     }
 }
+
+#[test]
+fn switching_a_track_to_drums_and_back_moves_off_and_on_channel_ten_in_one_undo_step() {
+    let mut e = editor(blank(1));
+    e.add_track("Lead", false, &[], 25);
+    let before = e.score().clone();
+    let drums = |on| TrackUpdate { is_percussion: Some(on), ..TrackUpdate::default() };
+    e.update_current_track(drums(true));
+    let t = &e.score().tracks[1];
+    assert!(t.is_percussion && t.channel == 10);
+    assert!(e.undo());
+    assert_eq!(e.score(), &before);
+    e.update_current_track(drums(true));
+    e.update_current_track(drums(false));
+    let t = &e.score().tracks[1];
+    assert!(!t.is_percussion && t.channel != 10);
+    assert_ne!(t.channel, e.score().tracks[0].channel);
+}

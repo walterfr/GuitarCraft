@@ -372,6 +372,10 @@ fn manage_track(ui: &mut Ui, doc: &mut Document) -> Outcome {
             doc.editor_mut().add_track(&format!("Track {}", count + 1), false, &[], 25);
             changed = true;
         }
+        if Button::new(crate::i18n::tr("+ Add drum track")).show(ui).clicked() {
+            doc.editor_mut().add_track(&crate::i18n::tr("Drums"), true, &[], 0);
+            changed = true;
+        }
         if Button::new(crate::i18n::tr("Duplicate")).show(ui).clicked() {
             doc.editor_mut().duplicate_current_track();
             changed = true;
@@ -392,9 +396,12 @@ fn manage_track(ui: &mut Ui, doc: &mut Document) -> Outcome {
 fn track_instrument(ui: &mut Ui, doc: &mut Document, index: usize, track: &Track) -> bool {
     let program = program_of(doc.score(), index);
     let mut update = TrackUpdate { name: super::text(ui, "Name", &track.name), ..TrackUpdate::default() };
-    if track.is_percussion {
-        ui.label(crate::i18n::tr("Percussion / Drums"));
-    } else {
+    let mut drums = None;
+    if let Some(on) = super::check(ui, "Percussion / Drums", track.is_percussion) {
+        update.is_percussion = Some(on);
+        drums = Some(on);
+    }
+    if !track.is_percussion {
         let mut chosen = program.unwrap_or(25);
         egui::ComboBox::from_label(crate::i18n::tr("Instrument")).selected_text(instrument_label(chosen)).show_ui(ui, |ui| {
             for (p, _) in GM_INSTRUMENTS {
@@ -407,7 +414,8 @@ fn track_instrument(ui: &mut Ui, doc: &mut Document, index: usize, track: &Track
         update.capo = super::number(ui, "Capo", track.capo, 0..=24);
         update.fret_count = super::number(ui, "Frets", track.fret_count, 12..=36);
     }
-    let mut changed = update.name.is_some() || update.midi_program.is_some() || update.capo.is_some() || update.fret_count.is_some();
+    let mut changed =
+        update.name.is_some() || drums.is_some() || update.midi_program.is_some() || update.capo.is_some() || update.fret_count.is_some();
     if changed {
         doc.editor_mut().update_current_track(update);
     }
