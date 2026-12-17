@@ -8,6 +8,8 @@ import com.guitarcraft.layout.PercussionMap
 import com.guitarcraft.layout.PercussionNoteHead
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.layout.VoiceLayout
+import com.guitarcraft.layout.dynamicMarks
 import com.guitarcraft.layout.onStaff
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
@@ -22,6 +24,7 @@ import com.guitarcraft.theory.MusicTheory
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Font
+import java.awt.FontMetrics
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.RenderingHints
@@ -117,6 +120,8 @@ object DesktopScorePrinter {
         val pages: List<List<PlacedSystem>>,
         /** Piano grand staff: a second (bass) notation staff below the treble one. */
         val grandStaff: Boolean = false,
+        /** Dynamic marks by bar index and beat index of voice 1. */
+        val dynamics: Map<Pair<Int, Int>, String> = emptyMap(),
     )
 
     private class ScorePrintable(
@@ -182,6 +187,7 @@ object DesktopScorePrinter {
         contentHeight: Float,
     ): PrintDocument {
         val track = score.tracks.getOrNull(trackIndex) ?: score.tracks.firstOrNull()
+        val dynamics = track?.let { dynamicMarks(it) }.orEmpty()
         val title = score.title.trim().ifEmpty { "Untitled Score" }
         val artist = score.artist.trim()
         val showStandard = includeStandardNotation && (track == null || !track.isPercussion)
@@ -234,7 +240,8 @@ object DesktopScorePrinter {
                     hasTopDecorations -> 28f
                     else -> 20f
                 }
-                val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE
+                val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE +
+                    (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
 
                 if (currentPage.isNotEmpty() && cursorY + sysHeight > maxContentY) {
                     pages.add(currentPage)
@@ -277,6 +284,7 @@ object DesktopScorePrinter {
             contentHeight = contentHeight,
             pages = pages,
             grandStaff = grandStaff,
+            dynamics = dynamics,
         )
     }
 
@@ -439,6 +447,7 @@ object DesktopScorePrinter {
                         barOriginX = barX,
                         xScale = sys.xScale,
                         notationMid = mid,
+                        grandStaff = bassMid != null,
                     )
                 }
             }
@@ -453,6 +462,7 @@ object DesktopScorePrinter {
                 staffTop = staffTop,
                 tabTop = tabTop,
                 tabBottom = tabBottom,
+                dynamics = doc.dynamics,
             )
         }
     }
@@ -804,27 +814,42 @@ object DesktopScorePrinter {
         barOriginX: Float,
         xScale: Float,
         notationMid: Float,
+        grandStaff: Boolean,
     ) {
-        if (bar.beats.isEmpty()) return
+        val headRx = 3.2f
+        val headShift = headRx * 1.55f
+        for (voice in bar.staffVoices(grandStaff, headShift / xScale)) {
+            drawNotationVoice(g2, voice, barOriginX, xScale, notationMid, headRx, headShift)
+        }
+    }
 
+    private fun drawNotationVoice(
+        g2: Graphics2D,
+        voice: StaffVoice,
+        barOriginX: Float,
+        xScale: Float,
+        notationMid: Float,
+        headRx: Float,
+        headShift: Float,
+    ) {
         val beamedBeatIndices = HashSet<Int>()
-        for (group in bar.beamGroups) {
+        for (group in voice.beamGroups) {
             for (i in group.startBeatIndex..group.endBeatIndex) {
                 beamedBeatIndices.add(i)
             }
         }
-
-        val headRx = 3.2f
         val headRy = 2.2f
+        val restMid = notationMid - voice.restSteps * NOTATION_STEP
 
-        for (bl in bar.beats) {
+        for (bl in voice.beats) {
             val beat = bl.beat
             val cx = barOriginX + bl.xInBar * xScale + 4.5f * xScale
+            val accidentalX = (if (bl.beatIndex in voice.movedBeats) cx - headShift else cx) - 8.5f
 
             if (beat.isRest) {
-                drawStandardRest(g2, beat.duration, cx, notationMid)
+                drawStandardRest(g2, beat.duration, cx, restMid)
                 for (dotIdx in 0 until beat.dotCount) {
-                    fillCircle(g2, cx + 5.5f + dotIdx * 3f, notationMid - NOTATION_STEP, 1.1f, COLOR_TEXT)
+                    fillCircle(g2, cx + 5.5f + dotIdx * 3f, restMid - NOTATION_STEP, 1.1f, COLOR_TEXT)
                 }
                 continue
             }
@@ -873,9 +898,9 @@ object DesktopScorePrinter {
                 val noteColor = if (nl.note.isGhost) COLOR_MUTED else COLOR_TEXT
 
                 when (nl.stavePitch.accidental) {
-                    1 -> drawText(g2, cx - 8.5f, ny + 2.5f, "#", FONT_SMALL_BOLD, noteColor)
-                    -1 -> drawText(g2, cx - 8.5f, ny + 2.5f, "b", FONT_SMALL_BOLD, noteColor)
-                    2 -> drawText(g2, cx - 8.5f, ny + 2.5f, "n", FONT_SMALL_BOLD, noteColor)
+                    1 -> drawText(g2, accidentalX, ny + 2.5f, "#", FONT_SMALL_BOLD, noteColor)
+                    -1 -> drawText(g2, accidentalX, ny + 2.5f, "b", FONT_SMALL_BOLD, noteColor)
+                    2 -> drawText(g2, accidentalX, ny + 2.5f, "n", FONT_SMALL_BOLD, noteColor)
                 }
 
                 if (piece != null) {
@@ -908,7 +933,7 @@ object DesktopScorePrinter {
                 val avgStep = sortedNotes.map {
                     if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep
                 }.average().toFloat()
-                val stemUp = avgStep < 0f
+                val stemUp = voice.stemUp ?: (avgStep < 0f)
                 val stemX = if (stemUp) cx + headRx - 0.5f else cx - headRx + 0.5f
                 val yMin = notationMid - maxStep * NOTATION_STEP
                 val yMax = notationMid - minStep * NOTATION_STEP
@@ -936,10 +961,10 @@ object DesktopScorePrinter {
             }
         }
 
-        for (group in bar.beamGroups) {
+        for (group in voice.beamGroups) {
             drawNotationBeamGroup(
                 g2 = g2,
-                bar = bar,
+                voice = voice,
                 group = group,
                 barOriginX = barOriginX,
                 xScale = xScale,
@@ -1022,7 +1047,7 @@ object DesktopScorePrinter {
 
     private fun drawNotationBeamGroup(
         g2: Graphics2D,
-        bar: BarLayout,
+        voice: StaffVoice,
         group: BeamGroup,
         barOriginX: Float,
         xScale: Float,
@@ -1030,12 +1055,12 @@ object DesktopScorePrinter {
         headRx: Float,
     ) {
         val beatsInGroup = (group.startBeatIndex..group.endBeatIndex)
-            .mapNotNull { bar.beats.getOrNull(it) }
+            .mapNotNull { voice.beats.getOrNull(it) }
             .filter { it.notes.isNotEmpty() && !it.beat.isRest }
         if (beatsInGroup.size < 2) return
 
         val avgStep = beatsInGroup.flatMap { it.notes }.map { it.stavePitch.staffStep }.average().toFloat()
-        val stemUp = avgStep < 0f
+        val stemUp = voice.stemUp ?: (avgStep < 0f)
         val stemOffset = if (stemUp) headRx - 0.5f else -headRx + 0.5f
 
         val firstBeat = beatsInGroup.first()
@@ -1181,10 +1206,12 @@ object DesktopScorePrinter {
         staffTop: Float,
         tabTop: Float,
         tabBottom: Float,
+        dynamics: Map<Pair<Int, Int>, String>,
     ) {
         val barOriginX = bar.x * xScale
+        val rhythm = bar.rhythmVoice()
         val beamedIndices = HashSet<Int>()
-        for (group in bar.beamGroups) {
+        for (group in rhythm.beamGroups) {
             for (i in group.startBeatIndex..group.endBeatIndex) {
                 beamedIndices.add(i)
             }
@@ -1193,10 +1220,10 @@ object DesktopScorePrinter {
         g2.font = FONT_FRET
         val fretFm = g2.fontMetrics
 
-        for (bl in bar.beats) {
+        for ((voiceIndex, bl) in bar.tabBeats()) {
             val beat = bl.beat
             val beatX = barOriginX + bl.xInBar * xScale
-            val noteCenterX = beatX + 4.5f * xScale
+            val beatCenterX = beatX + 4.5f * xScale
 
             val chordOrText = beat.chordName?.takeIf { it.isNotBlank() } ?: beat.text?.takeIf { it.isNotBlank() }
             if (chordOrText != null) {
@@ -1222,11 +1249,11 @@ object DesktopScorePrinter {
             if (beat.isRest) {
                 val tabMid = (tabTop + tabBottom) / 2f
                 when (beat.duration) {
-                    Duration.WHOLE -> fillRect(g2, noteCenterX - 2.8f, tabMid - 3.6f, 5.6f, 2.0f, COLOR_TEXT)
-                    Duration.HALF -> fillRect(g2, noteCenterX - 2.8f, tabMid - 2.0f, 5.6f, 2.0f, COLOR_TEXT)
+                    Duration.WHOLE -> fillRect(g2, beatCenterX - 2.8f, tabMid - 3.6f, 5.6f, 2.0f, COLOR_TEXT)
+                    Duration.HALF -> fillRect(g2, beatCenterX - 2.8f, tabMid - 2.0f, 5.6f, 2.0f, COLOR_TEXT)
                     else -> {
-                        fillRect(g2, noteCenterX - 3.2f, tabMid - 4f, 6.4f, 8f, COLOR_BG)
-                        drawTextCentered(g2, noteCenterX, tabMid + 2.8f, "r", FONT_FRET, COLOR_MUTED)
+                        fillRect(g2, beatCenterX - 3.2f, tabMid - 4f, 6.4f, 8f, COLOR_BG)
+                        drawTextCentered(g2, beatCenterX, tabMid + 2.8f, "r", FONT_FRET, COLOR_MUTED)
                     }
                 }
                 continue
@@ -1243,9 +1270,13 @@ object DesktopScorePrinter {
                 val maskW = labelW + 2.8f
                 val maskH = 7.4f
                 val noteColor = if (note.isGhost) COLOR_MUTED else COLOR_TEXT
+                val (fretShift, drawNumber) = placeTabFret(fretFm, bar, voiceIndex, bl, note)
+                val noteCenterX = beatCenterX + fretShift
 
-                fillRect(g2, noteCenterX - maskW / 2f, ny - maskH / 2f, maskW, maskH, COLOR_BG)
-                drawTextCentered(g2, noteCenterX, ny + 2.7f, label, FONT_FRET, noteColor)
+                if (drawNumber) {
+                    fillRect(g2, noteCenterX - maskW / 2f, ny - maskH / 2f, maskW, maskH, COLOR_BG)
+                    drawTextCentered(g2, noteCenterX, ny + 2.7f, label, FONT_FRET, noteColor)
+                }
 
                 val noteRightX = noteCenterX + labelW / 2f + 1.5f
                 if (note.effects.bendPoints.isNotEmpty()) {
@@ -1253,11 +1284,11 @@ object DesktopScorePrinter {
                 }
 
                 if (note.effects.slideTypes.isNotEmpty()) {
-                    drawSlide(g2, note, bl, bar, barOriginX, xScale, noteRightX, ny, fretFm)
+                    drawSlide(g2, note, findAdjacentBeatNote(fretFm, listOf(bar), 0, voiceIndex, bl.beatIndex, note.string, forward = true, xScale = xScale), noteRightX, ny, fretFm)
                 }
 
                 if (note.isTied) {
-                    val prevX = findAdjacentBeatNoteX(systemBars, idxInSys, bl.beatIndex, note.string, forward = false, xScale = xScale)
+                    val prevX = findAdjacentBeatNote(fretFm, systemBars, idxInSys, voiceIndex, bl.beatIndex, note.string, forward = false, xScale = xScale)?.second
                     val targetY = ny - 3.2f
                     g2.color = COLOR_ARTICULATION
                     g2.stroke = BasicStroke(0.85f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
@@ -1281,7 +1312,7 @@ object DesktopScorePrinter {
                 }
 
                 if (note.effects.hammerOnPullOff) {
-                    val nextNote = findAdjacentBeatNote(systemBars, idxInSys, bl.beatIndex, note.string, forward = true, xScale = xScale)
+                    val nextNote = findAdjacentBeatNote(fretFm, systemBars, idxInSys, voiceIndex, bl.beatIndex, note.string, forward = true, xScale = xScale)
                     val arcY = ny - 3.5f
                     val endX = nextNote?.second?.minus(3.2f) ?: (noteCenterX + 12f)
                     val midX = (noteCenterX + 3.2f + endX) / 2f
@@ -1298,29 +1329,35 @@ object DesktopScorePrinter {
                 }
             }
 
-            if (bl.beatIndex !in beamedIndices && beat.duration != Duration.WHOLE && bl.notes.isNotEmpty()) {
+            if (voiceIndex == rhythm.voiceIndex && bl.beatIndex !in beamedIndices && beat.duration != Duration.WHOLE && bl.notes.isNotEmpty()) {
                 val stemTopY = if (beat.duration == Duration.HALF) tabBottom + 9.5f else tabBottom + 5f
                 val stemBotY = tabBottom + 18.5f
-                drawLine(g2, noteCenterX, stemTopY, noteCenterX, stemBotY, COLOR_TEXT, 0.9f)
+                drawLine(g2, beatCenterX, stemTopY, beatCenterX, stemBotY, COLOR_TEXT, 0.9f)
 
                 val flags = ScoreLayoutEngine.beamCountForDuration(beat.duration)
                 for (i in 0 until flags) {
                     val fy = stemBotY - i * 2.8f
-                    drawLine(g2, noteCenterX, fy, noteCenterX + 4.5f, fy - 3.0f, COLOR_TEXT, 1.1f)
+                    drawLine(g2, beatCenterX, fy, beatCenterX + 4.5f, fy - 3.0f, COLOR_TEXT, 1.1f)
                 }
                 for (dotIdx in 0 until beat.dotCount) {
-                    fillCircle(g2, noteCenterX + 3.5f + dotIdx * 3f, stemBotY - 3f, 1.1f, COLOR_TEXT)
+                    fillCircle(g2, beatCenterX + 3.5f + dotIdx * 3f, stemBotY - 3f, 1.1f, COLOR_TEXT)
                 }
             }
         }
 
-        drawTabBeamGroups(g2, bar, barOriginX, xScale, tabBottom)
-        drawTupletBrackets(g2, bar, barOriginX, xScale, tabBottom + 25f)
+        drawTabBeamGroups(g2, rhythm, barOriginX, xScale, tabBottom)
+        drawTupletBrackets(g2, rhythm, barOriginX, xScale, tabBottom + 25f)
+
+        for (bl in bar.beats) {
+            val mark = dynamics[bar.barIndex to bl.beatIndex] ?: continue
+            val cx = barOriginX + bl.xInBar * xScale + 4.5f * xScale
+            drawTextCentered(g2, cx, tabBottom + 34f, mark, FONT_CHORD, COLOR_TEXT)
+        }
     }
 
     private fun drawTabBeamGroups(
         g2: Graphics2D,
-        bar: BarLayout,
+        voice: VoiceLayout,
         barOriginX: Float,
         xScale: Float,
         tabBottom: Float,
@@ -1330,9 +1367,9 @@ object DesktopScorePrinter {
         val beamThickness = 1.9f
         val beamStep = 2.8f
 
-        for (group in bar.beamGroups) {
+        for (group in voice.beamGroups) {
             val beats = (group.startBeatIndex..group.endBeatIndex)
-                .mapNotNull { bar.beats.getOrNull(it) }
+                .mapNotNull { voice.beats.getOrNull(it) }
                 .filter { !it.beat.isRest && !it.beat.isEmpty }
             if (beats.size < 2) continue
 
@@ -1385,16 +1422,16 @@ object DesktopScorePrinter {
 
     private fun drawTupletBrackets(
         g2: Graphics2D,
-        bar: BarLayout,
+        voice: VoiceLayout,
         barOriginX: Float,
         xScale: Float,
         y: Float,
     ) {
         g2.font = FONT_SMALL_BOLD
         val fm = g2.fontMetrics
-        for (span in bar.tupletSpans) {
-            val first = bar.beats.getOrNull(span.startBeatIndex) ?: continue
-            val last = bar.beats.getOrNull(span.endBeatIndex) ?: continue
+        for (span in voice.tupletSpans) {
+            val first = voice.beats.getOrNull(span.startBeatIndex) ?: continue
+            val last = voice.beats.getOrNull(span.endBeatIndex) ?: continue
             val x1 = barOriginX + first.xInBar * xScale + 1.5f
             val x2 = barOriginX + last.xInBar * xScale + 7.5f * xScale
             if (x2 <= x1) continue
@@ -1430,25 +1467,20 @@ object DesktopScorePrinter {
     private fun drawSlide(
         g2: Graphics2D,
         note: Note,
-        bl: BeatLayout,
-        bar: BarLayout,
-        barOriginX: Float,
-        xScale: Float,
+        next: Pair<Note, Float>?,
         noteRightX: Float,
         ny: Float,
-        fretFm: java.awt.FontMetrics,
+        fretFm: FontMetrics,
     ) {
         val types = note.effects.slideTypes
         val isConnecting = SlideType.SHIFT in types || SlideType.LEGATO in types
-        val nextBeat = bar.beats.getOrNull(bl.beatIndex + 1)
-        val nextNote = nextBeat?.notes?.firstOrNull { it.note.string == note.string }
 
-        if (isConnecting && nextBeat != null && nextNote != null) {
-            val nextW = fretFm.stringWidth(formatTabNoteLabel(nextNote.note)).toFloat()
-            val endX = (barOriginX + nextBeat.xInBar * xScale + 4.5f * xScale - nextW / 2f - 1.5f).coerceAtLeast(noteRightX + 3f)
+        if (isConnecting && next != null) {
+            val nextW = fretFm.stringWidth(formatTabNoteLabel(next.first)).toFloat()
+            val endX = (next.second - nextW / 2f - 1.5f).coerceAtLeast(noteRightX + 3f)
             val deltaY = when {
-                nextNote.note.fret > note.fret -> -2.8f
-                nextNote.note.fret < note.fret -> 2.8f
+                next.first.fret > note.fret -> -2.8f
+                next.first.fret < note.fret -> 2.8f
                 else -> 0f
             }
             drawLine(g2, noteRightX, ny - deltaY * 0.5f, endX, ny + deltaY * 0.5f, COLOR_ARTICULATION, 0.95f)
@@ -1477,37 +1509,23 @@ object DesktopScorePrinter {
         }
     }
 
-    private fun findAdjacentBeatNoteX(
-        systemBars: List<BarLayout>,
-        idxInSys: Int,
-        beatIndex: Int,
-        stringNumber: Int,
-        forward: Boolean,
-        xScale: Float,
-    ): Float? = findAdjacentBeatNote(systemBars, idxInSys, beatIndex, stringNumber, forward, xScale)?.second
-
     private fun findAdjacentBeatNote(
+        fretFm: FontMetrics,
         systemBars: List<BarLayout>,
         idxInSys: Int,
+        voiceIndex: Int,
         beatIndex: Int,
         stringNumber: Int,
         forward: Boolean,
         xScale: Float,
     ): Pair<Note, Float>? {
-        val currentBar = systemBars[idxInSys]
-        val targetInSameBar = if (forward) currentBar.beats.getOrNull(beatIndex + 1) else currentBar.beats.getOrNull(beatIndex - 1)
-        if (targetInSameBar != null) {
-            val matching = targetInSameBar.notes.firstOrNull { it.note.string == stringNumber }?.note ?: return null
-            return matching to ((currentBar.x + targetInSameBar.xInBar) * xScale + 4.5f * xScale)
-        }
-        val adjBar = if (forward) systemBars.getOrNull(idxInSys + 1) else systemBars.getOrNull(idxInSys - 1)
-        val adjBeat = if (forward) adjBar?.beats?.firstOrNull() else adjBar?.beats?.lastOrNull()
-        if (adjBar != null && adjBeat != null) {
-            val matching = adjBeat.notes.firstOrNull { it.note.string == stringNumber }?.note ?: return null
-            return matching to ((adjBar.x + adjBeat.xInBar) * xScale + 4.5f * xScale)
-        }
-        return null
+        val (bar, beat) = adjacentBeat(systemBars, idxInSys, voiceIndex, beatIndex, forward) ?: return null
+        val matching = beat.notes.firstOrNull { it.note.string == stringNumber }?.note ?: return null
+        return matching to ((bar.x + beat.xInBar) * xScale + 4.5f * xScale + placeTabFret(fretFm, bar, voiceIndex, beat, matching).first)
     }
+
+    private fun placeTabFret(fretFm: FontMetrics, bar: BarLayout, voiceIndex: Int, bl: BeatLayout, note: Note): Pair<Float, Boolean> =
+        bar.placeFret(voiceIndex, bl, note, FRET_SHIFT, 1.6f) { fretFm.stringWidth(formatTabNoteLabel(it)) / 2f }
 
     private fun drawLine(g2: Graphics2D, x1: Float, y1: Float, x2: Float, y2: Float, color: Color, strokeWidth: Float) {
         g2.color = color

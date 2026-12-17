@@ -1,0 +1,154 @@
+package com.guitarcraft.app
+
+import com.guitarcraft.layout.BarLayout
+import com.guitarcraft.layout.BeamGroup
+import com.guitarcraft.layout.BeatLayout
+import com.guitarcraft.layout.NoteLayout
+import com.guitarcraft.layout.PercussionMap
+import com.guitarcraft.layout.VoiceLayout
+import com.guitarcraft.model.Duration
+import com.guitarcraft.model.Note
+import kotlin.math.abs
+import kotlin.math.max
+
+// What the screen, the PNG and the printed page share to draw voices 2 to 4 and dynamics.
+
+/** Extra height of a system with a dynamic mark; the marks go there, under the rhythm marks and above the lyrics. */
+internal const val DYNAMICS_ROW = 10f
+
+/** Beats closer than this (in layout points) start at the same time. */
+private const val SAME_TIME = 0.5f
+
+private fun BeatLayout.playsNote(): Boolean = !beat.isRest && !beat.isEmpty && notes.isNotEmpty()
+
+private fun BeatLayout.startsWith(other: BeatLayout): Boolean = abs(xInBar - other.xInBar) <= SAME_TIME
+
+internal fun noteStaffStep(nl: NoteLayout): Int =
+    if (nl.isPercussion) PercussionMap.pieceForMidi(nl.midiPitch).staffStep else nl.stavePitch.staffStep
+
+/** The drawn voices of this bar, voice 1 first. */
+private fun BarLayout.voices(): List<VoiceLayout> = listOf(VoiceLayout(0, beats, beamGroups, tupletSpans)) + extraVoices
+
+internal fun BarLayout.mapBeats(move: (BeatLayout) -> BeatLayout): BarLayout =
+    copy(beats = beats.map(move), extraVoices = extraVoices.map { it.copy(beats = it.beats.map(move)) })
+
+/** Beats of voice [voiceIndex] if this bar draws that voice, else of voice 1: what a cursor in that voice points at. */
+internal fun BarLayout.beatsOfVoice(voiceIndex: Int): List<BeatLayout> =
+    extraVoices.firstOrNull { it.voiceIndex == voiceIndex }?.beats ?: beats
+
+/** The voice whose rhythm is written under the tablature: the first one that plays a note in this bar. */
+internal fun BarLayout.rhythmVoice(): VoiceLayout = voices().let { all -> all.firstOrNull { v -> v.beats.any { it.playsNote() } } ?: all.first() }
+
+/**
+ * The beats drawn on the tablature with their voice index. Rests, chord names, text and tempo are voice 1's only, and a
+ * rest is left out where the numbers of another voice would run into it.
+ */
+internal fun BarLayout.tabBeats(): List<Pair<Int, BeatLayout>> =
+    beats.map { bl ->
+        val hidden = bl.beat.isRest && extraVoices.any { v -> v.beats.any { it.playsNote() && it.startsWith(bl) } }
+        0 to if (hidden) bl.copy(beat = bl.beat.copy(isRest = false, isEmpty = true)) else bl
+    } + extraVoices.flatMap { voice ->
+        voice.beats.filter { it.playsNote() }
+            .map { voice.voiceIndex to it.copy(beat = it.beat.copy(chordName = null, text = null, automation = null)) }
+    }
+
+/** The beat of the same voice before or after one, across the barline too, with its bar. */
+internal fun adjacentBeat(
+    systemBars: List<BarLayout>,
+    idxInSys: Int,
+    voiceIndex: Int,
+    beatIndex: Int,
+    forward: Boolean,
+): Pair<BarLayout, BeatLayout>? {
+    fun BarLayout.ownBeats() = voices().firstOrNull { it.voiceIndex == voiceIndex }?.beats.orEmpty()
+    val step = if (forward) 1 else -1
+    val bar = systemBars[idxInSys]
+    bar.ownBeats().getOrNull(beatIndex + step)?.let { return bar to it }
+    val nextBar = systemBars.getOrNull(idxInSys + step) ?: return null
+    val beat = nextBar.ownBeats().let { if (forward) it.firstOrNull() else it.lastOrNull() } ?: return null
+    return nextBar to beat
+}
+
+/** One voice as drawn on one notation staff. */
+internal class StaffVoice(
+    val beats: List<BeatLayout>,
+    /** Only groups with two or more notes left on this staff; the other beats get plain stems and flags. */
+    val beamGroups: List<BeamGroup>,
+    /** Stem direction, or null to choose it by pitch. */
+    val stemUp: Boolean?,
+    /** Staff steps the rests move up. */
+    val restSteps: Int,
+    /** Beats already moved right by the head shift, because they touch a head of another voice; their accidentals stay. */
+    val movedBeats: Set<Int>,
+)
+
+/**
+ * The voices to draw on the staff this bar is a view of. Beats whose heads touch those of a lower-numbered voice move
+ * right by [headShift] (in layout points).
+ */
+internal fun BarLayout.staffVoices(grandStaff: Boolean, headShift: Float): List<StaffVoice> {
+    val drawn = voices().filter { v -> v.voiceIndex == 0 || v.beats.any { it.playsNote() } }
+    val fixedStems = drawn.size > 1 && (!grandStaff || drawn.count { v -> v.beats.any { it.playsNote() } } > 1)
+    return drawn.mapIndexed { i, voice ->
+        val up = voice.voiceIndex % 2 == 0
+        val lower = drawn.take(i).flatMap { it.beats }
+        val moved = voice.beats.filter { b -> lower.any { headsTouch(b, it) } }.map { it.beatIndex }.toSet()
+        StaffVoice(
+            beats = voice.beats.map { if (it.beatIndex in moved) it.copy(xInBar = it.xInBar + headShift) else it },
+            beamGroups = voice.beamGroups.filter { g ->
+                (g.startBeatIndex..g.endBeatIndex).count { voice.beats.getOrNull(it)?.playsNote() == true } > 1
+            },
+            stemUp = if (fixedStems) up else null,
+            restSteps = if (drawn.size == 1) 0 else if (up) 4 else -4,
+            movedBeats = moved,
+        )
+    }
+}
+
+private fun headsTouch(a: BeatLayout, b: BeatLayout): Boolean {
+    if (!a.playsNote() || !b.playsNote() || !a.startsWith(b)) return false
+    fun BeatLayout.hollow() = beat.duration == Duration.WHOLE || beat.duration == Duration.HALF
+    fun NoteLayout.shape() = if (isPercussion) PercussionMap.pieceForMidi(midiPitch).noteHead else null
+    val sameLook = a.hollow() == b.hollow() && a.beat.dotCount == b.beat.dotCount
+    return a.notes.any { x ->
+        b.notes.any { y ->
+            when (abs(noteStaffStep(x) - noteStaffStep(y))) {
+                0 -> !sameLook || x.note.isDead != y.note.isDead || x.shape() != y.shape()
+                1 -> true
+                else -> false
+            }
+        }
+    }
+}
+
+/**
+ * Where the fret number of [note] goes, as its distance right of the beat, and whether to draw it: a number a
+ * lower-numbered voice already has on that string is not drawn twice, a different one moves right by [minShift], or more
+ * if the two are too wide for that ([gap] is the room between them).
+ */
+internal fun BarLayout.placeFret(
+    voiceIndex: Int,
+    beat: BeatLayout,
+    note: Note,
+    minShift: Float,
+    gap: Float,
+    halfWidth: (Note) -> Float,
+): Pair<Float, Boolean> {
+    if (voiceIndex == 0) return 0f to true
+    val lower = voices().filter { it.voiceIndex < voiceIndex }.flatMap { it.beats }
+        .filter { it.playsNote() && it.startsWith(beat) }
+        .mapNotNull { b -> b.notes.firstOrNull { it.note.string == note.string }?.note }
+        .distinctBy { it.fret }
+    var shift = 0f
+    for ((i, other) in lower.withIndex()) {
+        if (other.fret == note.fret) return shift to false
+        shift += max(minShift, halfWidth(other) + halfWidth(lower.getOrNull(i + 1) ?: note) + gap)
+    }
+    return shift to true
+}
+
+/** How far a number of another voice moves right on the same string. */
+internal const val FRET_SHIFT = 7f
+
+internal fun List<BarLayout>.haveDynamics(marks: Map<Pair<Int, Int>, String>): Boolean =
+    any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in marks } }

@@ -70,11 +70,12 @@ import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
 import com.guitarcraft.layout.MultirestGroup
 import com.guitarcraft.layout.MultirestGrouper
-import com.guitarcraft.layout.NoteLayout
 import com.guitarcraft.layout.PercussionMap
 import com.guitarcraft.layout.PercussionNoteHead
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.layout.VoiceLayout
+import com.guitarcraft.layout.dynamicMarks
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.GraceNote
@@ -152,6 +153,7 @@ private data class TrackStripInSystem(
     val aboveSpaceDp: Float,
     val tabHeightDp: Float,
     val stripHeightDp: Float,
+    val dynamics: Map<Pair<Int, Int>, String>,
 )
 
 private data class MultiTrackSystem(
@@ -181,6 +183,8 @@ fun TabView(
     activeBeatIndex: Int? = null,
     showStandardNotation: Boolean = true,
     editorCursor: ScoreCursor? = null,
+    /** Voice the editor is in, even while [editorCursor] is hidden: range selection counts its beats. */
+    voiceIndex: Int = editorCursor?.voiceIndex ?: 0,
     loopStartBar: Int? = null,
     loopEndBar: Int? = null,
     autoScroll: Boolean = true,
@@ -250,6 +254,7 @@ fun TabView(
         }
     }
 
+    val dynamics = remember(track) { dynamicMarks(track) }
     val lyricMaps = remember(track) { track.lyrics.take(2).map { lyricSyllablesByBeat(track, it) } }
 
     val noteStyle = remember(lightPaperTheme, zoom) {
@@ -345,6 +350,10 @@ fun TabView(
         (if (showStandardNotation) notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) + notationToTabGapDp else 0f) +
         tabHeightDp +
         belowTabSpaceDp
+    // Staff top of each system below the top margin, then the end of the last one.
+    val systemTopsDp = remember(scoreLayout, dynamics, systemStepDp) {
+        scoreLayout.systems.runningFold(0f) { y, sys -> y + systemStepDp + (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f) }
+    }
 
     val multiTrackSystems = remember(
         layoutScore,
@@ -387,6 +396,13 @@ fun TabView(
     }
     val smuflCache = remember(textMeasurer, smuflStyle, lightPaperTheme, zoom) {
         smuflStyle?.let { TextCache(textMeasurer, it) }
+    }
+    val dynamicsCache = remember(textMeasurer, smuflStyle, lightPaperTheme, zoom) {
+        TextCache(
+            textMeasurer,
+            smuflStyle?.copy(fontSize = smuflFontSize * 0.65f)
+                ?: TextStyle(color = palette.text, fontSize = (8f * zoom).sp, fontWeight = FontWeight.Bold),
+        )
     }
 
     val effectiveActiveBarIndex = remember(activeBarIndex, multirestGroups) {
@@ -437,8 +453,8 @@ fun TabView(
             } ?: return@LaunchedEffect
             val topMarginPx = topMarginDp * dpPx
             val aboveSpacePx = aboveSpaceDp * dpPx
-            val systemStepPx = systemStepDp * dpPx
-            val sysTopPx = (paddingPx + topMarginPx + sys.systemIndex * systemStepPx - aboveSpacePx).coerceAtLeast(0f)
+            val systemStepPx = (systemTopsDp[sys.systemIndex + 1] - systemTopsDp[sys.systemIndex]) * dpPx
+            val sysTopPx = (paddingPx + topMarginPx + systemTopsDp[sys.systemIndex] * dpPx - aboveSpacePx).coerceAtLeast(0f)
             sysTopPx to (sysTopPx + systemStepPx)
         }
 
@@ -484,8 +500,7 @@ fun TabView(
     val totalHeightUnscaledDp = if (isMultiTrack) {
         (multiTrackSystems.lastOrNull()?.let { it.yOffsetDp + it.heightDp } ?: 120f) + 24f
     } else {
-        val systemCount = max(1, scoreLayout.systems.size)
-        topMarginDp + systemCount * systemStepDp + 24f
+        topMarginDp + max(systemStepDp, systemTopsDp.last()) + 24f
     }
     val totalHeightDp = (totalHeightUnscaledDp * zoom).dp
 
@@ -511,7 +526,19 @@ fun TabView(
                 .horizontalScroll(hScrollState)
                 .padding(12.dp),
         ) {
-        fun hitCell(offset: Offset): Triple<Int, Int, Int>? {
+        // A tap without an editor cursor seeks playback, which counts the beats of voice 1.
+        val tapVoice by rememberUpdatedState(editorCursor?.voiceIndex ?: 0)
+        val rangeVoice by rememberUpdatedState(voiceIndex)
+
+        /** Index of the beat nearest to [x], in the voice the editor will be in once its cursor is in this bar. */
+        fun nearestBeat(track: Track, bar: BarLayout, voice: Int, x: Float, dp: Float): Int {
+            val voiceInBar = min(voice, track.bars.getOrNull(bar.barIndex)?.voices?.lastIndex ?: 0)
+            return bar.beatsOfVoice(voiceInBar).minByOrNull { bl ->
+                abs(x - (leftMarginDp * dp + (bar.x + bl.xInBar) * dp + 5f * dp))
+            }?.beatIndex ?: 0
+        }
+
+        fun hitCell(offset: Offset, voice: Int): Triple<Int, Int, Int>? {
             val dp = density.density * zoom
             val leftMargin = leftMarginDp * dp
             val notationHeight = notationHeightDp * dp
@@ -537,9 +564,7 @@ fun TabView(
                     offset.x in bx..(bx + b.width * dp)
                 } ?: return null
 
-                val beatIndex = bar.beats.minByOrNull { bl ->
-                    abs(offset.x - (leftMargin + (bar.x + bl.xInBar) * dp + 5f * dp))
-                }?.beatIndex ?: 0
+                val beatIndex = nearestBeat(strip.track, bar, voice, offset.x, dp)
 
                 val staffTop = (sys.yOffsetDp + strip.yOffsetInSystemDp + strip.aboveSpaceDp) * dp
                 val tabTop = if (showStandardNotation) {
@@ -554,11 +579,10 @@ fun TabView(
             } else {
                 val topMargin = topMarginDp * dp
                 val aboveSpace = aboveSpaceDp * dp
-                val systemStep = systemStepDp * dp
 
                 val system = scoreLayout.systems.firstOrNull { sys ->
-                    val sTop = topMargin + sys.systemIndex * systemStep - aboveSpace
-                    offset.y in sTop..(sTop + systemStep)
+                    offset.y in (topMargin + systemTopsDp[sys.systemIndex] * dp - aboveSpace)..
+                        (topMargin + systemTopsDp[sys.systemIndex + 1] * dp - aboveSpace)
                 } ?: return null
 
                 val bar = system.bars.firstOrNull { b ->
@@ -566,11 +590,9 @@ fun TabView(
                     offset.x in bx..(bx + b.width * dp)
                 } ?: return null
 
-                val beatIndex = bar.beats.minByOrNull { bl ->
-                    abs(offset.x - (leftMargin + (bar.x + bl.xInBar) * dp + 5f * dp))
-                }?.beatIndex ?: 0
+                val beatIndex = nearestBeat(track, bar, voice, offset.x, dp)
 
-                val staffTop = topMargin + system.systemIndex * systemStep
+                val staffTop = topMargin + systemTopsDp[system.systemIndex] * dp
                 val tabTop = if (showStandardNotation) {
                     staffTop + notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) * dp + notationToTabGap
                 } else {
@@ -610,7 +632,7 @@ fun TabView(
                 }
             } else {
                 for (sys in scoreLayout.systems) {
-                    val staffTop = topMarginDp * dp + sys.systemIndex * systemStepDp * dp
+                    val staffTop = (topMarginDp + systemTopsDp[sys.systemIndex]) * dp
                     val tabTop = if (showStandardNotation) {
                         staffTop + (notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) + notationToTabGapDp) * dp
                     } else {
@@ -643,7 +665,7 @@ fun TabView(
                         onCellTap,
                     ) {
                         detectTapGestures { offset ->
-                            hitCell(offset)?.let { (b, i, str) -> onCellTap(b, i, str) }
+                            hitCell(offset, tapVoice)?.let { (b, i, str) -> onCellTap(b, i, str) }
                         }
                     }
                     .pointerInput(
@@ -663,15 +685,15 @@ fun TabView(
                             if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed || onRangeStart == null || onRangeExtend == null) return@awaitEachGesture
                             if (currentEvent.keyboardModifiers.isShiftPressed) {
                                 val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-                                hitCell(up.position)?.let { (b, i, _) -> up.consume(); onRangeExtend(b, i) }
+                                hitCell(up.position, rangeVoice)?.let { (b, i, _) -> up.consume(); onRangeExtend(b, i) }
                                 return@awaitEachGesture
                             }
-                            val (ab, ai, astr) = hitCell(down.position) ?: return@awaitEachGesture
+                            val (ab, ai, astr) = hitCell(down.position, rangeVoice) ?: return@awaitEachGesture
                             if (awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } == null) return@awaitEachGesture
                             onRangeStart(ab, ai, astr)
                             drag(down.id) { change ->
                                 change.consume()
-                                hitCell(change.position)?.let { (b, i, _) -> onRangeExtend(b, i) }
+                                hitCell(change.position, rangeVoice)?.let { (b, i, _) -> onRangeExtend(b, i) }
                             }
                         }
                     }
@@ -691,11 +713,11 @@ fun TabView(
                             var started = false
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { offset ->
-                                    started = hitCell(offset)?.also { (b, i, str) -> onRangeStart(b, i, str) } != null
+                                    started = hitCell(offset, rangeVoice)?.also { (b, i, str) -> onRangeStart(b, i, str) } != null
                                 },
                                 onDrag = { change, _ ->
                                     change.consume()
-                                    if (started) hitCell(change.position)?.let { (b, i, _) -> onRangeExtend(b, i) }
+                                    if (started) hitCell(change.position, rangeVoice)?.let { (b, i, _) -> onRangeExtend(b, i) }
                                 },
                             )
                         }
@@ -825,6 +847,7 @@ fun TabView(
                         val tabBottom = tabTop + tabHeight
                         val isActiveTrack = strip.track.index == track.index
                         val dimStrip = focusActiveTrack && !isActiveTrack
+                        val lyricsTopDp = LYRIC_TOP_DP + (if (strip.bars.haveDynamics(strip.dynamics)) DYNAMICS_ROW else 0f)
 
                         if (dimStrip) {
                             val layerTop = sysTopPx + strip.yOffsetInSystemDp * dp
@@ -926,7 +949,7 @@ fun TabView(
                                 )
 
                                 if (selection != null && selection.trackIndex == strip.track.index) {
-                                    for (bl in bar.beats) {
+                                    for (bl in bar.beatsOfVoice(selection.voiceIndex)) {
                                         if (selection.contains(bar.barIndex, bl.beatIndex)) {
                                             val selX = leftMargin + (bar.x + bl.xInBar) * dp
                                             val selW = max(14f * dp, bl.width * dp)
@@ -943,7 +966,7 @@ fun TabView(
                                     editorCursor.trackIndex == strip.track.index &&
                                     editorCursor.barIndex == bar.barIndex
                                 ) {
-                                    val edBeat = bar.beats.getOrNull(editorCursor.beatIndex)
+                                    val edBeat = bar.beatsOfVoice(editorCursor.voiceIndex).getOrNull(editorCursor.beatIndex)
                                     if (edBeat != null) {
                                         val strIdx = (editorCursor.string - 1).coerceIn(0, stripLayout.stringCount - 1)
                                         val cx = leftMargin + (bar.x + edBeat.xInBar) * dp + 4f * dp
@@ -994,6 +1017,7 @@ fun TabView(
                                             smallCache = smallCache,
                                             cueCache = cueCache,
                                             smuflCache = smuflCache,
+                                            grandStaff = bassMid != null,
                                         )
                                     }
                                 }
@@ -1018,8 +1042,9 @@ fun TabView(
                                     smallCache = smallCache,
                                     cueCache = cueCache,
                                 )
+                                drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom, strip.dynamics, dp, dynamicsCache, smuflCache != null)
                                 if (isActiveTrack) {
-                                    drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + LYRIC_TOP_DP * dp, lyricMaps, dp, palette, metaCache)
+                                    drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, palette, metaCache)
                                 }
                             }
                         } finally {
@@ -1033,10 +1058,10 @@ fun TabView(
             } else {
                 val topMargin = topMarginDp * dp
                 val tabHeight = tabHeightDp * dp
-                val systemStep = systemStepDp * dp
 
                 for (system in scoreLayout.systems) {
-                    val staffTop = topMargin + system.systemIndex * systemStep
+                    val staffTop = topMargin + systemTopsDp[system.systemIndex] * dp
+                    val lyricsTopDp = LYRIC_TOP_DP + (if (system.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
                     val notationTop = staffTop
                     val notationMid = notationTop + 4f * notationStep
                     val grand = showStandardNotation && scoreLayout.grandStaff
@@ -1156,7 +1181,7 @@ fun TabView(
 
                         // Beat range selection highlight (behind standard notation & TAB)
                         if (selection != null && selection.trackIndex == track.index && multirestGroup == null) {
-                            for (bl in bar.beats) {
+                            for (bl in bar.beatsOfVoice(selection.voiceIndex)) {
                                 if (selection.contains(bar.barIndex, bl.beatIndex)) {
                                     val selX = leftMargin + (bar.x + bl.xInBar) * dp
                                     val selW = max(14f * dp, bl.width * dp)
@@ -1203,7 +1228,7 @@ fun TabView(
                             editorCursor.barIndex == bar.barIndex &&
                             multirestGroup == null
                         ) {
-                            val edBeat = bar.beats.getOrNull(editorCursor.beatIndex)
+                            val edBeat = bar.beatsOfVoice(editorCursor.voiceIndex).getOrNull(editorCursor.beatIndex)
                             if (edBeat != null) {
                                 val strIdx = (editorCursor.string - 1).coerceIn(0, scoreLayout.stringCount - 1)
                                 val cx = leftMargin + (bar.x + edBeat.xInBar) * dp + 4f * dp
@@ -1275,6 +1300,7 @@ fun TabView(
                                         smallCache = smallCache,
                                         cueCache = cueCache,
                                         smuflCache = smuflCache,
+                                        grandStaff = bassMid != null,
                                     )
                                 }
                             }
@@ -1300,7 +1326,8 @@ fun TabView(
                                 smallCache = smallCache,
                                 cueCache = cueCache,
                             )
-                            drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + LYRIC_TOP_DP * dp, lyricMaps, dp, palette, metaCache)
+                            drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom, dynamics, dp, dynamicsCache, smuflCache != null)
+                            drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, palette, metaCache)
                         }
                     }
                 }
@@ -1423,6 +1450,7 @@ private fun buildMultiTrackSystems(
 ): List<MultiTrackSystem> {
     if (score.tracks.isEmpty()) return emptyList()
     val rawTrackLayouts = score.tracks.map { layoutEngine.layout(score, it) }
+    val trackDynamics = score.tracks.map { dynamicMarks(it) }
     val trackBarMaps = rawTrackLayouts.map { tl ->
         val map = HashMap<Int, OrigTrackBar>()
         for (sys in tl.systems) {
@@ -1542,29 +1570,18 @@ private fun buildMultiTrackSystems(
                 val newLeftPad = raw.baseLeftPad + headerExtra
                 val targetContent = (bw - newLeftPad - raw.rightPad).coerceAtLeast(1f)
                 val orig = trackBarMaps[tIdx][raw.barIndex]
-                val rescaledBeats = if (orig == null || orig.bar.beats.isEmpty()) {
-                    emptyList()
-                } else {
-                    val origLeftPad = raw.baseLeftPad + (if (orig.wasSysFirst) raw.systemStartExtraPad else 0f)
-                    val origContent = (orig.bar.width - origLeftPad - raw.rightPad).coerceAtLeast(1f)
-                    val scale = targetContent / origContent
-                    orig.bar.beats.map { b ->
+                val origLeftPad = raw.baseLeftPad + (if (orig?.wasSysFirst == true) raw.systemStartExtraPad else 0f)
+                val origContent = ((orig?.bar?.width ?: 0f) - origLeftPad - raw.rightPad).coerceAtLeast(1f)
+                val scale = targetContent / origContent
+                val syncedBar = (orig?.bar ?: BarLayout(raw.barIndex, raw.masterBar, bx, bw, emptyList(), emptyList(), emptyList()))
+                    .copy(masterBar = raw.masterBar, x = bx, width = bw)
+                    .mapBeats { b ->
                         val offsetFromContentStart = b.xInBar - origLeftPad
                         b.copy(
                             xInBar = newLeftPad + offsetFromContentStart * scale,
                             width = b.width * scale,
                         )
                     }
-                }
-                val syncedBar = BarLayout(
-                    barIndex = raw.barIndex,
-                    masterBar = raw.masterBar,
-                    x = bx,
-                    width = bw,
-                    beats = rescaledBeats,
-                    beamGroups = orig?.bar?.beamGroups.orEmpty(),
-                    tupletSpans = orig?.bar?.tupletSpans.orEmpty(),
-                )
                 if (showChordDiagrams && !stripHasDiagrams && barHasChordDiagram(syncedBar, chordDiagrams)) {
                     stripHasDiagrams = true
                 }
@@ -1582,7 +1599,8 @@ private fun buildMultiTrackSystems(
                 if (stripHasDiagrams) 56f else 24f
             }
             val tabHeight = (tl.stringCount - 1) * tabLineSpacingDp
-            val belowSpace = (if (tIdx == score.tracks.lastIndex) 44f else 36f) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP
+            val belowSpace = (if (tIdx == score.tracks.lastIndex) 44f else 36f) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP +
+                (if (trackBars.haveDynamics(trackDynamics[tIdx])) DYNAMICS_ROW else 0f)
             val trackNotationBlockDp = if (showStandardNotation) {
                 notationBlockHeightDp(notationHeightDp, tl.grandStaff) + notationToTabGapDp
             } else {
@@ -1599,6 +1617,7 @@ private fun buildMultiTrackSystems(
                     aboveSpaceDp = aboveSpace,
                     tabHeightDp = tabHeight,
                     stripHeightDp = stripHeight,
+                    dynamics = trackDynamics[tIdx],
                 ),
             )
             stripYOffset += stripHeight
@@ -2133,31 +2152,49 @@ private fun DrawScope.drawStandardNotationBar(
     smallCache: TextCache,
     cueCache: TextCache,
     smuflCache: TextCache?,
+    grandStaff: Boolean,
 ) {
-    if (bar.beats.isEmpty()) return
-
-    val beamedBeatIndices = HashSet<Int>()
-    for (group in bar.beamGroups) {
-        val drawn = (group.startBeatIndex..group.endBeatIndex)
-            .count { i -> bar.beats.getOrNull(i)?.let { it.notes.isNotEmpty() && !it.beat.isRest } == true }
-        // a group left with <2 notated beats (grand staff split) keeps plain stems/flags
-        if (drawn >= 2) for (i in group.startBeatIndex..group.endBeatIndex) beamedBeatIndices.add(i)
-    }
-
     val headRx = 4.2f * dp
-    val headRy = 2.9f * dp
     val smuflHeadW = smuflCache?.measure(SmuflGlyphs.NOTEHEAD_BLACK)?.size?.width?.toFloat()
     val effectiveHeadRx = if (smuflHeadW != null && smuflHeadW > 0f) smuflHeadW / 2f else headRx
+    val headShift = effectiveHeadRx * 1.55f
+
+    for (voice in bar.staffVoices(grandStaff, headShift / dp)) {
+        drawNotationVoice(voice, barOriginX, notationMid, notationStep, headRx, effectiveHeadRx, headShift, dp, palette, smallCache, cueCache, smuflCache)
+    }
+}
+
+private fun DrawScope.drawNotationVoice(
+    voice: StaffVoice,
+    barOriginX: Float,
+    notationMid: Float,
+    notationStep: Float,
+    headRx: Float,
+    effectiveHeadRx: Float,
+    headShift: Float,
+    dp: Float,
+    palette: TabPalette,
+    smallCache: TextCache,
+    cueCache: TextCache,
+    smuflCache: TextCache?,
+) {
+    val beamedBeatIndices = HashSet<Int>()
+    for (group in voice.beamGroups) {
+        for (i in group.startBeatIndex..group.endBeatIndex) beamedBeatIndices.add(i)
+    }
+    val headRy = 2.9f * dp
+    val restMid = notationMid - voice.restSteps * notationStep
 
     // Draw noteheads, ledger lines, accidentals, augmentation dots, rests, and single stems/flags
-    for (bl in bar.beats) {
+    for (bl in voice.beats) {
         val beat = bl.beat
         val cx = barOriginX + bl.xInBar * dp + 5f * dp
+        val accidentalX = if (bl.beatIndex in voice.movedBeats) cx - headShift else cx
 
         if (beat.isRest) {
-            drawStandardRest(beat.duration, cx, notationMid, notationStep, dp, palette, smuflCache)
+            drawStandardRest(beat.duration, cx, restMid, notationStep, dp, palette, smuflCache)
             for (dotIdx in 0 until beat.dotCount) {
-                drawCircle(palette.text, 1.5f * dp, Offset(cx + 7f * dp + dotIdx * 3f * dp, notationMid - notationStep))
+                drawCircle(palette.text, 1.5f * dp, Offset(cx + 7f * dp + dotIdx * 3f * dp, restMid - notationStep))
             }
             continue
         }
@@ -2208,7 +2245,7 @@ private fun DrawScope.drawStandardNotationBar(
                     val accRes = smuflCache.measure(accGlyph)
                     drawText(
                         accRes,
-                        topLeft = Offset(cx - effectiveHeadRx - accRes.size.width - 2.5f * dp, ny - accRes.firstBaseline),
+                        topLeft = Offset(accidentalX - effectiveHeadRx - accRes.size.width - 2.5f * dp, ny - accRes.firstBaseline),
                         color = headColor,
                     )
                 }
@@ -2216,15 +2253,15 @@ private fun DrawScope.drawStandardNotationBar(
                 when (nl.stavePitch.accidental) {
                     1 -> {
                         val accRes = smallCache.measure("#")
-                        drawText(accRes, topLeft = Offset(cx - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
+                        drawText(accRes, topLeft = Offset(accidentalX - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
                     }
                     -1 -> {
                         val accRes = smallCache.measure("b")
-                        drawText(accRes, topLeft = Offset(cx - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
+                        drawText(accRes, topLeft = Offset(accidentalX - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
                     }
                     2 -> {
                         val accRes = smallCache.measure("n")
-                        drawText(accRes, topLeft = Offset(cx - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
+                        drawText(accRes, topLeft = Offset(accidentalX - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
                     }
                 }
             }
@@ -2302,7 +2339,7 @@ private fun DrawScope.drawStandardNotationBar(
         // Un-beamed stem & flag
         if (bl.beatIndex !in beamedBeatIndices && beat.duration != Duration.WHOLE) {
             val avgStep = sortedNotes.map { noteStaffStep(it) }.average().toFloat()
-            val stemUp = avgStep < 0f
+            val stemUp = voice.stemUp ?: (avgStep < 0f)
             val stemX = if (stemUp) cx + effectiveHeadRx - 0.6f * dp else cx - effectiveHeadRx + 0.6f * dp
             val yMin = notationMid - maxStep * notationStep
             val yMax = notationMid - minStep * notationStep
@@ -2320,9 +2357,9 @@ private fun DrawScope.drawStandardNotationBar(
     }
 
     // Draw standard notation beam groups
-    for (group in bar.beamGroups) {
+    for (group in voice.beamGroups) {
         drawNotationBeamGroup(
-            bar = bar,
+            voice = voice,
             group = group,
             barOriginX = barOriginX,
             notationMid = notationMid,
@@ -2335,7 +2372,7 @@ private fun DrawScope.drawStandardNotationBar(
 }
 
 private fun DrawScope.drawNotationBeamGroup(
-    bar: BarLayout,
+    voice: StaffVoice,
     group: BeamGroup,
     barOriginX: Float,
     notationMid: Float,
@@ -2345,12 +2382,12 @@ private fun DrawScope.drawNotationBeamGroup(
     palette: TabPalette,
 ) {
     val beatsInGroup = (group.startBeatIndex..group.endBeatIndex)
-        .mapNotNull { bar.beats.getOrNull(it) }
+        .mapNotNull { voice.beats.getOrNull(it) }
         .filter { it.notes.isNotEmpty() && !it.beat.isRest }
     if (beatsInGroup.size < 2) return
 
     val avgStep = beatsInGroup.flatMap { it.notes }.map { noteStaffStep(it) }.average().toFloat()
-    val stemUp = avgStep < 0f
+    val stemUp = voice.stemUp ?: (avgStep < 0f)
     val stemOffset = if (stemUp) headRx - 0.6f * dp else -headRx + 0.6f * dp
 
     val firstBeat = beatsInGroup.first()
@@ -2603,6 +2640,24 @@ private fun DrawScope.drawLyricsBar(
     }
 }
 
+/** Dynamic marks of one bar, in the row under the rhythm stems and tuplet numbers. */
+private fun DrawScope.drawDynamicsBar(
+    bar: BarLayout,
+    barOriginX: Float,
+    tabBottom: Float,
+    marks: Map<Pair<Int, Int>, String>,
+    dp: Float,
+    cache: TextCache,
+    asGlyphs: Boolean,
+) {
+    for (bl in bar.beats) {
+        val name = marks[bar.barIndex to bl.beatIndex] ?: continue
+        val res = cache.measure(if (asGlyphs) SmuflGlyphs.dynamic(name) else name)
+        val cx = barOriginX + bl.xInBar * dp + 5f * dp
+        drawText(res, topLeft = Offset(cx - res.size.width / 2f, tabBottom + 42.5f * dp - res.firstBaseline))
+    }
+}
+
 private fun DrawScope.drawTabBar(
     bar: BarLayout,
     systemBars: List<BarLayout>,
@@ -2624,17 +2679,18 @@ private fun DrawScope.drawTabBar(
     cueCache: TextCache,
 ): Float {
     val barOriginX = leftMargin + bar.x * dp
+    val rhythm = bar.rhythmVoice()
     val beamedIndices = HashSet<Int>()
-    for (group in bar.beamGroups) {
+    for (group in rhythm.beamGroups) {
         for (i in group.startBeatIndex..group.endBeatIndex) beamedIndices.add(i)
     }
 
     var lastDiagramRightX = initialLastDiagramRightX
 
-    for (bl in bar.beats) {
+    for ((voiceIndex, bl) in bar.tabBeats()) {
         val beat = bl.beat
         val beatX = barOriginX + bl.xInBar * dp
-        val noteCenterX = beatX + 5f * dp
+        val beatCenterX = beatX + 5f * dp
 
         // Chord diagram + chord name or beat text above top staff
         val diagram = if (showChordDiagrams && !beat.chordName.isNullOrBlank()) {
@@ -2704,16 +2760,16 @@ private fun DrawScope.drawTabBar(
             val restBarW = 7f * dp
             val restBarH = 2.6f * dp
             when (beat.duration) {
-                Duration.WHOLE -> drawRect(palette.text, Offset(noteCenterX - restBarW / 2f, tabMid - 5f * dp), Size(restBarW, restBarH))
-                Duration.HALF -> drawRect(palette.text, Offset(noteCenterX - restBarW / 2f, tabMid - restBarH), Size(restBarW, restBarH))
+                Duration.WHOLE -> drawRect(palette.text, Offset(beatCenterX - restBarW / 2f, tabMid - 5f * dp), Size(restBarW, restBarH))
+                Duration.HALF -> drawRect(palette.text, Offset(beatCenterX - restBarW / 2f, tabMid - restBarH), Size(restBarW, restBarH))
                 else -> {
                     val rRes = noteCache.measure("r")
                     drawRect(
                         color = palette.bg,
-                        topLeft = Offset(noteCenterX - rRes.size.width / 2f - 2f * dp, tabMid - rRes.size.height / 2f),
+                        topLeft = Offset(beatCenterX - rRes.size.width / 2f - 2f * dp, tabMid - rRes.size.height / 2f),
                         size = Size(rRes.size.width + 4f * dp, rRes.size.height.toFloat()),
                     )
-                    drawText(rRes, topLeft = Offset(noteCenterX - rRes.size.width / 2f, tabMid - rRes.size.height / 2f), color = palette.mutedText)
+                    drawText(rRes, topLeft = Offset(beatCenterX - rRes.size.width / 2f, tabMid - rRes.size.height / 2f), color = palette.mutedText)
                 }
             }
             continue
@@ -2730,18 +2786,22 @@ private fun DrawScope.drawTabBar(
             val measured = noteCache.measure(label)
             val w = measured.size.width.toFloat()
             val h = measured.size.height.toFloat()
+            val (fretShift, drawNumber) = placeTabFret(bar, voiceIndex, bl, note, dp, noteCache)
+            val noteCenterX = beatCenterX + fretShift
             val textColor = if (note.isGhost) palette.mutedText else palette.text
 
-            drawRect(
-                color = palette.bg,
-                topLeft = Offset(noteCenterX - w / 2f - 2f * dp, ny - h / 2f),
-                size = Size(w + 4f * dp, h),
-            )
-            drawText(
-                textLayoutResult = measured,
-                topLeft = Offset(noteCenterX - w / 2f, ny - h / 2f),
-                color = textColor,
-            )
+            if (drawNumber) {
+                drawRect(
+                    color = palette.bg,
+                    topLeft = Offset(noteCenterX - w / 2f - 2f * dp, ny - h / 2f),
+                    size = Size(w + 4f * dp, h),
+                )
+                drawText(
+                    textLayoutResult = measured,
+                    topLeft = Offset(noteCenterX - w / 2f, ny - h / 2f),
+                    color = textColor,
+                )
+            }
 
             val grace = note.effects.graceNote
             if (grace != null) {
@@ -2791,9 +2851,7 @@ private fun DrawScope.drawTabBar(
             if (note.effects.slideTypes.isNotEmpty()) {
                 drawSlide(
                     note = note,
-                    bl = bl,
-                    bar = bar,
-                    barOriginX = barOriginX,
+                    next = findAdjacentBeatNote(listOf(bar), 0, voiceIndex, bl.beatIndex, note.string, forward = true, leftMargin = leftMargin, dp = dp, noteCache = noteCache),
                     noteRightX = noteCenterX + w / 2f + 2f * dp,
                     ny = ny,
                     tabLineSpacing = tabLineSpacing,
@@ -2805,7 +2863,7 @@ private fun DrawScope.drawTabBar(
 
             // Tie incoming from previous beat on same string
             if (note.isTied) {
-                val prev = findAdjacentBeatNote(systemBars, idxInSys, bl.beatIndex, note.string, forward = false, leftMargin = leftMargin, dp = dp)
+                val prev = findAdjacentBeatNote(systemBars, idxInSys, voiceIndex, bl.beatIndex, note.string, forward = false, leftMargin = leftMargin, dp = dp, noteCache = noteCache)
                 val targetY = ny - h * 0.45f
                 if (prev != null) {
                     val arc = Path().apply {
@@ -2824,7 +2882,7 @@ private fun DrawScope.drawTabBar(
 
             // Hammer-on / Pull-off arc forward to next beat on same string
             if (note.effects.hammerOnPullOff) {
-                val next = findAdjacentBeatNote(systemBars, idxInSys, bl.beatIndex, note.string, forward = true, leftMargin = leftMargin, dp = dp)
+                val next = findAdjacentBeatNote(systemBars, idxInSys, voiceIndex, bl.beatIndex, note.string, forward = true, leftMargin = leftMargin, dp = dp, noteCache = noteCache)
                 val arcY = ny - h * 0.48f
                 val endX = next?.centerX?.minus(4f * dp) ?: (noteCenterX + 16f * dp)
                 val midX = (noteCenterX + 4f * dp + endX) / 2f
@@ -2845,26 +2903,26 @@ private fun DrawScope.drawTabBar(
         }
 
         // TAB rhythmic stem below staff for un-beamed beats (non-whole)
-        if (bl.beatIndex !in beamedIndices && beat.duration != Duration.WHOLE && bl.notes.isNotEmpty()) {
+        if (voiceIndex == rhythm.voiceIndex && bl.beatIndex !in beamedIndices && beat.duration != Duration.WHOLE && bl.notes.isNotEmpty()) {
             val stemTopY = if (beat.duration == Duration.HALF) tabBottom + 12f * dp else tabBottom + 6f * dp
             val stemBotY = tabBottom + 24f * dp
-            drawLine(palette.stem, Offset(noteCenterX, stemTopY), Offset(noteCenterX, stemBotY), 1.2f * dp)
+            drawLine(palette.stem, Offset(beatCenterX, stemTopY), Offset(beatCenterX, stemBotY), 1.2f * dp)
 
             val flags = ScoreLayoutEngine.beamCountForDuration(beat.duration)
             if (flags > 0) {
-                drawTabFlags(noteCenterX, stemBotY, flags, dp, palette)
+                drawTabFlags(beatCenterX, stemBotY, flags, dp, palette)
             }
             for (dotIdx in 0 until beat.dotCount) {
-                drawCircle(palette.stem, 1.5f * dp, Offset(noteCenterX + 4.5f * dp + dotIdx * 3f * dp, stemBotY - 4f * dp))
+                drawCircle(palette.stem, 1.5f * dp, Offset(beatCenterX + 4.5f * dp + dotIdx * 3f * dp, stemBotY - 4f * dp))
             }
         }
     }
 
     // TAB rhythmic beams below staff
-    drawTabBeamGroups(bar, barOriginX, tabBottom, dp, palette)
+    drawTabBeamGroups(rhythm, barOriginX, tabBottom, dp, palette)
 
     // Tuplet brackets below TAB stems
-    drawTupletBrackets(bar, barOriginX, tabBottom + 31f * dp, dp, palette, smallCache)
+    drawTupletBrackets(rhythm, barOriginX, tabBottom + 31f * dp, dp, palette, smallCache)
 
     return lastDiagramRightX
 }
@@ -2960,7 +3018,7 @@ private fun DrawScope.drawChordDiagram(
 }
 
 private fun DrawScope.drawTabBeamGroups(
-    bar: BarLayout,
+    voice: VoiceLayout,
     barOriginX: Float,
     tabBottom: Float,
     dp: Float,
@@ -2971,9 +3029,9 @@ private fun DrawScope.drawTabBeamGroups(
     val beamThickness = 2.4f * dp
     val beamStep = 3.6f * dp
 
-    for (group in bar.beamGroups) {
+    for (group in voice.beamGroups) {
         val beats = (group.startBeatIndex..group.endBeatIndex)
-            .mapNotNull { bar.beats.getOrNull(it) }
+            .mapNotNull { voice.beats.getOrNull(it) }
             .filter { !it.beat.isRest && !it.beat.isEmpty }
         if (beats.size < 2) continue
 
@@ -3038,16 +3096,16 @@ private fun DrawScope.drawTabFlags(
 }
 
 private fun DrawScope.drawTupletBrackets(
-    bar: BarLayout,
+    voice: VoiceLayout,
     barOriginX: Float,
     y: Float,
     dp: Float,
     palette: TabPalette,
     smallCache: TextCache,
 ) {
-    for (span in bar.tupletSpans) {
-        val first = bar.beats.getOrNull(span.startBeatIndex) ?: continue
-        val last = bar.beats.getOrNull(span.endBeatIndex) ?: continue
+    for (span in voice.tupletSpans) {
+        val first = voice.beats.getOrNull(span.startBeatIndex) ?: continue
+        val last = voice.beats.getOrNull(span.endBeatIndex) ?: continue
         val x1 = barOriginX + first.xInBar * dp + 2f * dp
         val x2 = barOriginX + last.xInBar * dp + 8f * dp
         if (x2 <= x1) continue
@@ -3097,9 +3155,7 @@ private fun DrawScope.drawBend(
 
 private fun DrawScope.drawSlide(
     note: Note,
-    bl: BeatLayout,
-    bar: BarLayout,
-    barOriginX: Float,
+    next: AdjacentNotePos?,
     noteRightX: Float,
     ny: Float,
     tabLineSpacing: Float,
@@ -3109,15 +3165,13 @@ private fun DrawScope.drawSlide(
 ) {
     val types = note.effects.slideTypes
     val isConnecting = SlideType.SHIFT in types || SlideType.LEGATO in types
-    val nextBeat = bar.beats.getOrNull(bl.beatIndex + 1)
-    val nextNote = nextBeat?.notes?.firstOrNull { it.note.string == note.string }
 
-    if (isConnecting && nextBeat != null && nextNote != null) {
-        val nextLabelW = noteCache.measure(formatTabNoteLabel(nextNote.note)).size.width.toFloat()
-        val endX = (barOriginX + nextBeat.xInBar * dp + 5f * dp - nextLabelW / 2f - 2f * dp).coerceAtLeast(noteRightX + 4f * dp)
+    if (isConnecting && next != null) {
+        val nextLabelW = noteCache.measure(formatTabNoteLabel(next.note)).size.width.toFloat()
+        val endX = (next.centerX - nextLabelW / 2f - 2f * dp).coerceAtLeast(noteRightX + 4f * dp)
         val deltaY = when {
-            nextNote.note.fret > note.fret -> -3.5f * dp
-            nextNote.note.fret < note.fret -> 3.5f * dp
+            next.note.fret > note.fret -> -3.5f * dp
+            next.note.fret < note.fret -> 3.5f * dp
             else -> 0f
         }
         drawLine(palette.articulation, Offset(noteRightX, ny - deltaY * 0.5f), Offset(endX, ny + deltaY * 0.5f), 1.3f * dp)
@@ -3165,26 +3219,21 @@ private data class AdjacentNotePos(
 private fun findAdjacentBeatNote(
     systemBars: List<BarLayout>,
     idxInSys: Int,
+    voiceIndex: Int,
     beatIndex: Int,
     stringNumber: Int,
     forward: Boolean,
     leftMargin: Float,
     dp: Float,
+    noteCache: TextCache,
 ): AdjacentNotePos? {
-    val currentBar = systemBars[idxInSys]
-    val targetInSameBar = if (forward) currentBar.beats.getOrNull(beatIndex + 1) else currentBar.beats.getOrNull(beatIndex - 1)
-    if (targetInSameBar != null) {
-        val matching = targetInSameBar.notes.firstOrNull { it.note.string == stringNumber }?.note ?: return null
-        return AdjacentNotePos(matching, leftMargin + (currentBar.x + targetInSameBar.xInBar) * dp + 5f * dp)
-    }
-    val adjBar = if (forward) systemBars.getOrNull(idxInSys + 1) else systemBars.getOrNull(idxInSys - 1)
-    val adjBeat = if (forward) adjBar?.beats?.firstOrNull() else adjBar?.beats?.lastOrNull()
-    if (adjBar != null && adjBeat != null) {
-        val matching = adjBeat.notes.firstOrNull { it.note.string == stringNumber }?.note ?: return null
-        return AdjacentNotePos(matching, leftMargin + (adjBar.x + adjBeat.xInBar) * dp + 5f * dp)
-    }
-    return null
+    val (bar, beat) = adjacentBeat(systemBars, idxInSys, voiceIndex, beatIndex, forward) ?: return null
+    val matching = beat.notes.firstOrNull { it.note.string == stringNumber }?.note ?: return null
+    return AdjacentNotePos(matching, leftMargin + (bar.x + beat.xInBar) * dp + 5f * dp + placeTabFret(bar, voiceIndex, beat, matching, dp, noteCache).first)
 }
+
+private fun placeTabFret(bar: BarLayout, voiceIndex: Int, bl: BeatLayout, note: Note, dp: Float, noteCache: TextCache): Pair<Float, Boolean> =
+    bar.placeFret(voiceIndex, bl, note, FRET_SHIFT * dp, 2f * dp) { noteCache.measure(formatTabNoteLabel(it)).size.width / 2f }
 
 private fun formatTabNoteLabel(note: Note): String = when {
     note.isDead -> "x"
@@ -3331,9 +3380,6 @@ private fun formatBendValue(value: Int): String = when (value) {
         }
     }
 }
-
-private fun noteStaffStep(nl: NoteLayout): Int =
-    if (nl.isPercussion) PercussionMap.pieceForMidi(nl.midiPitch).staffStep else nl.stavePitch.staffStep
 
 private fun DrawScope.drawPercussionNoteHead(
     noteHead: PercussionNoteHead,
@@ -3498,16 +3544,8 @@ private fun collapseMultirestLayout(
             val neededExtra = if (idxInSys == 0) item.sysHeaderPad else 0f
             val newWidth = item.baseWidth + neededExtra
             val deltaX = neededExtra - item.origExtraPad
-            val adjustedBeats = if (item.isMultirestStart || deltaX == 0f) {
-                item.bar.beats
-            } else {
-                item.bar.beats.map { it.copy(xInBar = it.xInBar + deltaX) }
-            }
-            val placed = item.bar.copy(
-                x = bx,
-                width = newWidth,
-                beats = adjustedBeats,
-            )
+            val shift = if (item.isMultirestStart) 0f else deltaX
+            val placed = item.bar.copy(x = bx, width = newWidth).mapBeats { it.copy(xInBar = it.xInBar + shift) }
             bx += newWidth
             placed
         }
