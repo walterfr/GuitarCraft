@@ -242,6 +242,15 @@ impl State {
     fn playback_position(&self) -> Option<(i32, i32)> {
         if self.transport.active() { self.transport.position() } else { None }
     }
+
+    /// The palette, inspector and dock draw a score, so opening one with none open starts a new score.
+    fn score_for_panels(&mut self, ui: &Ui) {
+        if self.open.is_none() && (self.commands.panel_open || self.docks.inspector || self.docks.dock.is_some()) {
+            self.perform(files::Action::New);
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn apply_studio_action(&mut self, action: studio_bar::StudioAction) {
         if action.problem.is_some() {
             self.problem = action.problem;
@@ -584,7 +593,7 @@ impl ShellApp for App {
                 AppShell::new(WindowKey::main())
                     .window_title(title.clone())
                     .top(Slot::new("menu").size(SlotSize::OptionsBar), |_| None, menu_slot)
-                    .options_bar(true, |_| None, studio_options_bar)
+                    .top(Slot::new("studio").size(SlotSize::Content), |_| None, studio_options_bar)
                     .top(Slot::new("tracks").visible(self.state.open.is_some()).size(SlotSize::Content), |_| None, track_strip_slot)
                     .start(Slot::new("palette").visible(self.state.commands.panel_open).size(SlotSize::Content), |_| None, palette_slot)
                     .bottom(Slot::new("dock").size(SlotSize::Content).label("Panels").visible(self.state.docks.dock.is_some()), |_| None, dock_slot)
@@ -600,6 +609,7 @@ impl ShellApp for App {
             })
             .dropped
             .clone();
+        self.state.score_for_panels(ui);
         if let Some(open) = &mut self.state.open {
             self.state.commands.overlays(ui, &mut open.doc);
             self.state.sync();

@@ -413,3 +413,20 @@ fn portuguese_language_translates_palette_and_inspector_headers() {
     click_label(&mut fixture, "Inglês");
     app.borrow_mut().state.change_prefs(|p| p.language = initial_pref);
 }
+
+#[test]
+fn toolbar_opens_the_fretboard_and_piano_at_any_width_with_or_without_a_score() {
+    for width in [1400.0, 800.0] {
+        for open_sample in [true, false] {
+            for (button, board) in [
+                ("Toggle Fretboard", "Fretboard: click a fret to enter that note"),
+                ("Toggle Piano", "Piano keyboard: click a key to enter its pitch"),
+            ] {
+                let (_, mut fixture) = window_sized(open_sample, Vec2::new(width, 700.0));
+                click_label(&mut fixture, button);
+                let shown = fixture.by_label(board).and_then(|t| fixture.visible(&t));
+                assert!(shown.is_some(), "{button} shows its panel (width {width}, score open: {open_sample})");
+            }
+        }
+    }
+}
