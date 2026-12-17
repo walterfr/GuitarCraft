@@ -479,7 +479,7 @@ internal object ScoreVectorRenderer {
     private const val DYNAMICS_ROW = 10f
     private const val DYNAMICS_BASELINE = 34f
 
-    /** How far a fret number moves right when a lower voice has another one on its string. */
+    /** How far at least a fret number moves right when a lower voice has another one on its string. */
     private const val TAB_VOICE_SHIFT = 7f
     private const val FOOTER_BOTTOM_PAD = 36f
 
@@ -1867,7 +1867,9 @@ internal object ScoreVectorRenderer {
     /** How far the number of [note] stands right of its beat to clear a lower voice's on the same string. */
     private fun tabShift(bar: BarLayout, voiceIndex: Int, bl: BeatLayout, note: Note, xScale: Float): Float {
         val lower = lowerVoiceNote(bar, voiceIndex, bl, note.string, xScale)
-        return if (lower != null && lower.fret != note.fret) TAB_VOICE_SHIFT else 0f
+        if (lower == null || lower.fret == note.fret) return 0f
+        val widths = estimateTextWidth(formatTabNoteLabel(lower), 7.8f, bold = true) + estimateTextWidth(formatTabNoteLabel(note), 7.8f, bold = true)
+        return maxOf(TAB_VOICE_SHIFT, widths / 2f + 1.6f)
     }
 
     /** The note on [stringNumber] in the beat of the same voice before or after this one, in this bar or the next one over. */

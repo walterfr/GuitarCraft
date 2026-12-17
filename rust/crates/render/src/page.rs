@@ -36,7 +36,7 @@ const HEAD_RY: f32 = 2.2;
 /// How much taller a system with dynamic marks is, and their baseline under the tablature.
 const DYNAMICS_ROW: f32 = 10.0;
 const DYNAMICS_BASELINE: f32 = 34.0;
-/// How far a fret number moves right when a lower voice has another one on its string.
+/// How far at least a fret number moves right when a lower voice has another one on its string.
 const TAB_VOICE_SHIFT: f32 = 7.0;
 /// Lyrics rows shown under the tablature, as in the Kotlin screen view, and the distance between their baselines.
 const LYRIC_LINES: usize = 2;
@@ -1319,7 +1319,10 @@ impl<'a> Tab<'_, 'a> {
     /// How far the number of `note` stands right of its beat to clear a lower voice's on the same string.
     fn shift(&self, bar: &BarLayout<'a>, voice_index: usize, bl: &BeatLayout<'a>, note: &Note) -> f32 {
         match self.lower_voice_note(bar, voice_index, bl, note.string) {
-            Some(lower) if lower.fret != note.fret => TAB_VOICE_SHIFT,
+            Some(lower) if lower.fret != note.fret => {
+                let width = |n: &Note| estimate_text_width(&tab_label(n), 7.8, true);
+                TAB_VOICE_SHIFT.max((width(lower) + width(note)) / 2.0 + 1.6)
+            }
             _ => 0.0,
         }
     }
