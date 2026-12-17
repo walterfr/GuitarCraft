@@ -65,7 +65,7 @@ GuitarCraft is a clean-room guitar tablature/score editor and player interoperab
 
 The repository is in a **dual Kotlin + Rust state** during the Rust migration (`docs/rust-migration-plan.md`):
 - **Kotlin Multiplatform + Compose Multiplatform** (`:core`, `:composeApp`, `:androidApp`, `:cli`) targeting **Android** and **Windows Desktop (JVM)** — remains the reference implementation and the Android build.
-- **Rust workspace** (`rust/`, edition `2024`, resolver `3`) built on the shared Craft stack (`storytold/craft-libs` pinned at one `rev`, `egui`/`eframe`, AccessKit) — desktop-first rewrite (`guitarcraft` GUI + `guitarcraft-cli`).
+- **Rust workspace** (`rust/`, edition `2024`, resolver `3`) built on the shared Craft stack (`storytold/craft-libs` pinned at one `rev`, `egui`/`eframe`, AccessKit) — desktop-first rewrite (`guitarcraft` GUI + `guitarcraft-cli`), version `2.4.0-alpha.2` (pre-release).
 
 ---
 
@@ -89,7 +89,7 @@ The repository is in a **dual Kotlin + Rust state** during the Rust migration (`
 
 - **Host OS:** Windows 11 (`PowerShell 5.1` — use `;` instead of `&&`/`||` for chaining) / Linux CI (`ubuntu-latest`).
 - **Kotlin / Android toolchain:** OpenJDK 17 (Temurin / Microsoft JDK 17), Android SDK (`%LOCALAPPDATA%\Android\Sdk` or `$ANDROID_HOME`, `compileSdk = 37.2`, `minSdk = 24`, `targetSdk = 36`, configured in gitignored `local.properties`), Gradle `9.9.3` (`.\gradlew.bat` / `./gradlew`), Kotlin `2.5.0`, Compose Multiplatform `1.13.0`, AGP `9.5.3`.
-- **Rust toolchain:** Rust `1.95+` (`rust-version = "1.95"`, edition `2024`, resolver `3`), workspace root at `rust/`.
+- **Rust toolchain:** Rust `1.95+` (`rust-version = "1.95"`, edition `2024`, resolver `3`), workspace root at `rust/`; CI (`Rust Gate`) runs toolchain `1.99` and installs `libasound2-dev` on Linux.
 
 #### Kotlin / Android Commands (run from repository root)
 
@@ -121,6 +121,10 @@ cargo xtask ci
 # Check crate dependency layering (L1–L6; no UI crates below the UI layer)
 cargo xtask layers
 
+# Run the desktop app / the CLI
+cargo run -p guitarcraft
+cargo run -p guitarcraft-cli -- --version
+
 # Optional runtime SMuFL font for Rust desktop app (points to directory containing bravura/Bravura.otf or Bravura.otf)
 $env:CRAFT_FONTS_DIR = "C:\path\to\craft-fonts"
 ```
@@ -141,8 +145,9 @@ GuitarCraft/
 ├── gradle/
 │   ├── libs.versions.toml               # Kotlin 2.5.0, AGP 9.5.3, Compose MP 1.13.0
 │   └── wrapper/                         # Gradle 9.9.3
-├── docs/                                # rust-migration-plan.md, CLAUDE_HANDOFF.md, feature-names.md, translations.md
-├── fixtures/                            # README + canonical dumps/ (no third-party score files; test files generated in code)
+├── docs/                                # rust-migration-plan.md, CLAUDE_HANDOFF.md, automation.md, community-app-readiness.md, craft-family-rfc-draft.md, feature-names.md, translations.md
+├── fixtures/                            # README, formats/ (hand-written JSON tab and MusicXML samples), dumps/ (reference output for the Rust port); no third-party score files
+├── packaging/                           # icon scripts, windows/ (WiX MSI, ZIP), linux/ (nfpm, AppStream), macos/, community-app/ (launcher bundle)
 ├── androidApp/                          # Android Application module (AGP 9 com.android.application)
 │   ├── build.gradle.kts
 │   └── src/main/                        # MainActivity.kt, AndroidManifest.xml, assets/
@@ -153,7 +158,7 @@ GuitarCraft/
 │       │   ├── model/ScoreModel.kt      # Score data model (pure Kotlin)
 │       │   ├── theory/MusicTheory.kt    # 12 scales, 38 chord shapes, GM instruments, tuning presets
 │       │   ├── edit/                    # ScoreEditor, ScoreTools, FretOptimizer, FretInputBuffer
-│       │   ├── layout/                  # ScoreLayoutEngine, MultirestGrouper, PercussionMap
+│       │   ├── layout/                  # ScoreLayoutEngine, MultirestGrouper, PercussionMap, Dynamics
 │       │   ├── export/                  # ScoreAsciiWriter, ScoreSvgWriter, ScorePdfWriter
 │       │   ├── audio/                   # ScoreSequencer, PlaybackFeatures, TrackMixState, MidiWriter, WavAudioRenderer, WavWaveformAnalyzer
 │       │   ├── tools/PitchDetector.kt   # YIN pitch detector + TuningReference presets
@@ -182,7 +187,7 @@ GuitarCraft/
 │       │                                #   ScorePngExporter.desktop, ScoreAudioPlayer.desktop, BackingTrackPlayer.desktop, AudioToolsEngine.desktop
 │       └── androidMain/                 # AppPreferences.android, SmuflFont.android, ScorePngExporter.android,
 │                                        #   ScoreAudioPlayer.android, BackingTrackPlayer.android, AudioToolsEngine.android
-├── cli/                                 # Kotlin headless CLI & MCP server (:cli:test)
+├── cli/                                 # Kotlin headless CLI & MCP server: `mcp`, `dump-score` (:cli:test)
 │   └── src/main/kotlin/com/guitarcraft/cli/ # Main.kt, McpServer.kt, PathPolicy.kt, Json.kt, Tools.kt
 └── rust/                                # Rust 1.95+ / Edition 2024 workspace (desktop-first Craft stack)
     ├── Cargo.toml / Cargo.lock / clippy.toml / rustfmt.toml / README.md
@@ -201,9 +206,10 @@ GuitarCraft/
     │   ├── edit/         (L4)           # ScoreEditor, bar tools, FretOptimizer, FretInputBuffer
     │   └── engine/       (L5)           # Document lifecycle + command registry
     └── apps/
-        ├── guitarcraft/                 # eframe + craft-ui desktop app (commands, dialogs, panels, score_view, fonts,
-        │                                #   edit_palette, files, keymap, settings, tools, transport, ui_tests)
-        └── guitarcraft-cli/             # Headless CLI & MCP server (path_policy, play, steps, tools)
+        ├── guitarcraft/                 # eframe + craft-ui desktop app (commands, dialogs/, panels/, score_view, studio_bar, fonts,
+        │                                #   edit_palette, files, i18n (+ i18n/pt-BR.tsv), keymap, print, settings, tools, transport,
+        │                                #   update, ui_tests)
+        └── guitarcraft-cli/             # Headless CLI & MCP server: mcp, dump-score, info, convert, commands, edit, play (path_policy, play, steps, tools)
 ```
 
 ---
@@ -279,6 +285,8 @@ No third-party score files are checked in (`fixtures/` holds only a README and c
 | `gpx_band.gpx` | GPX BCFZ | 4 | 15 | Drums + Bass + bends/slides/ties/tuplets | same |
 | `gpx_band_uncompressed.gpx` | GPX BCFS | 3 | 12 | raw BCFS path | same |
 
+Hand-written samples live in `fixtures/formats/` (JSON tab, MusicXML; `json_voices.json` has voices 1 to 4 and dynamics). `fixtures/dumps/` holds reference JSON, notation layouts and export hashes for every fixture and sample; `ScoreDumpTest` fails when they are stale, and `GUITARCRAFT_WRITE_DUMPS=1` set while running `:core:jvmTest` regenerates them (review the diff). The Rust tests compare against the same files.
+
 Why generated: the Craft clean-room standard asks for test media made in code; a third-party file may only be committed with a known open licence. Earlier real-song tabs were removed from the tree (they remain in git history).
 
 #### Optional External Corpus Stress Test (outside repo)
@@ -299,12 +307,14 @@ Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCR
 - [x] **Milestone 7 (`v1.1.0`–`v1.2.0`):** PDF/SVG/WAV/MusicXML/JSON import & export, Backing Track, `BendCurveEditorDialog`, `PercussionMap`, `StudioIcons`, `CommandPaletteDialog`, `BarCheckDialog`, `ScaleFinderDialog`, `PianoKeyboardPanel`, `DrumKitPanel`, CI/Release automation.
 - [x] **Milestone 8 (`v2.0.0`):** Wave 3 GP8-parity features (`BarDirection`, `BeatAutomation`, `WhammyBarEditorDialog`, `MultirestGrouper`, `BeatSelection`, Focus/Horizontal modes, `BackingWaveformBar`, `DesktopScorePrinter`) + Gradle `9.9.3`, AGP `9.5.3`, Kotlin `2.5.0`, Compose `1.13.0`, `compileSdk 37.2`, `:androidApp`.
 - [x] **Milestone 9 (`v2.1.0`):** Wave 4 GPIF `.gp` persistence, `ScoreAsciiWriter`, `ScorePngExporter`, `GraceNote` + fingerings, `GraceNoteDialog`, `SectionNavigatorDialog`, custom tuplets, optional Android Release signing.
-- [x] **Milestone 10 (`v2.2.0`):** Grand staff, lyrics, free time/anacrusis/barlines, free tuning editor, fret optimizer, per-track fx, EN/pt-BR UI, CLI MCP server, icon & responsive layout, generated fixtures (`189` tests in full gate).
+- [x] **Milestone 10 (`v2.2.0`):** Grand staff, lyrics, free time/anacrusis/barlines, free tuning editor, fret optimizer, per-track fx, EN/pt-BR UI, CLI MCP server, icon & responsive layout, generated fixtures.
+- [x] **Since `v2.3.0` (unreleased):** `dump-score` + reference dumps, voices 2 to 4 and dynamics drawn on screen, SVG, PDF, PNG and print (`.txt` tab shows voice 1 only), drum pads that stack, melodic channel-9 `.gp` fix.
 
 #### Rust Rewrite (`rust/`, see `docs/rust-migration-plan.md`)
-- [x] **Phases 0–4:** Workspace/xtask/lints, byte-identical `testkit` + `gp-format` + `formats`, `notation` + `render` + `export` (SVG/PDF/PNG/TXT/MIDI/WAV), `edit` + `engine` (command registry) + `guitarcraft-cli` (CLI + MCP with `--automation-read-root`/`--automation-write-root`), `playback` + `audio-out` (`cpal` + `craft-sf2` + `PluckSynth` + `TrackFxProcessor`) + `tuner`.
-- [x] **Phase 5 (Desktop UI, core):** `guitarcraft` eframe + `craft-ui` app (`score_view`, `edit_palette`, `panels`, `dialogs`, `tools`, `transport`, `files`, `fonts`, `ui_tests` via `egui_kittest`).
-- [ ] **Next:** Bravura integration (`storytold/craft-fonts#84`) + desktop printing, `craft-i18n` TSV migration, keyboard/Narrator accessibility audit, `packaging/` installers + `craft-update`, new-app RFC in `craft-contrib`, and Android maintenance/tablet validation (`docs/CLAUDE_HANDOFF.md`).
+- [x] **Phases 0–4:** workspace/xtask/lints; byte-identical `testkit`, `gp-format`, `formats`; `notation`, `render`, `export` (SVG, PDF, PNG, TXT, MIDI, WAV); `edit`, `engine` (99 commands) and `guitarcraft-cli`; `playback`, `audio-out`, `tuner`.
+- [~] **Phase 5 (desktop UI), in progress:** score view (multi-track, focus, horizontal, drum staff, chord diagrams, multi-bar rests, loop highlight, drag selection), editing palette, inspector with custom tunings, docks, dialogs, command palette, printing, drag and drop, `F11`, EN/pt-BR, `egui_kittest` tests; voices 2 to 4 and dynamics drawn.
+- [~] **Phase 6 (packaging):** Windows MSI/ZIP, Linux and macOS scripts, `release.yml`, `craft-update` check; tags `v2.4.0-alpha.1` and `v2.4.0-alpha.2`. No signing.
+- [ ] **Open:** Bravura loaded but not drawn (`storytold/craft-fonts#84`); SVG/PDF without lyrics, grace notes, fingerings and drum staff; code signing; Narrator audit; macOS/Linux checks; `craft-i18n` TSV migration; new-app RFC in `craft-contrib`; Android stays on the Kotlin app (`docs/CLAUDE_HANDOFF.md`).
 
 ---
 

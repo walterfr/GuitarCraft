@@ -6,11 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Tags `v2.4.0-alpha.1` and `v2.4.0-alpha.2` mark the Rust app's pre-releases (workspace version in `rust/Cargo.toml`); the Kotlin app has had no tag since `2.3.0`.
+
 ### Added
-- **`guitarcraft-cli dump-score <file>`:** prints the parsed score as canonical JSON, with reference dumps of the generated fixtures in `fixtures/dumps/` for the Rust port.
+- **Voices 2 to 4 on the score (Kotlin and Rust):** drawn on voice 1's time grid, stems up for voices 1 and 3 and down for 2 and 4. Dynamics (`ppp` to `fff`) show under the staff where they change, on screen, SVG, PDF, PNG and print. The `.txt` tab export still shows voice 1 only.
+- **`fixtures/formats/json_voices.json`:** own fixture with voices 1 to 4 and dynamics, with reference dumps in `fixtures/dumps/`.
+- **`guitarcraft-cli dump-score <file>`:** prints the parsed score as canonical JSON. `fixtures/dumps/` holds reference dumps, notation layouts and hashes of the SVG, PDF, text tab, MIDI, WAV and MusicXML output of every fixture and sample, checked by `ScoreDumpTest`; `GUITARCRAFT_WRITE_DUMPS=1` regenerates them.
+- **Rust desktop app (`rust/`):** score view with cursor, selection, click-to-seek, light and dark paper, zoom, multi-track, focus-track and horizontal views, drum staff and chord diagrams; multi-bar rests and loop highlight; drag selection; voice-aware cursor; editing palette with frets up to 24 and `6:4` and `9:8` tuplets; Optimize selection; named custom tunings; drum pads that stack drums and toggle them off; inspector, fretboard, piano, drum pads, global view, mixer, dialogs and command palette; playback with the playhead kept across edits, metronome beats and a backing-track picker; `F11` full screen; printing, drag and drop, English and pt-BR UI, update check; lyrics, grace notes and fingerings drawn on screen, PNG and print; packaging scripts for Windows (MSI, ZIP), Linux and macOS, and a release workflow.
+- **Rust `guitarcraft-cli`:** `dump-score`, `info`, `convert` (`.gp .musicxml .mid .wav .txt .svg .pdf .png`), `commands`, `edit`, `play`, `mcp` and `--version`.
 
 ### Fixed
 - **`.gp` files:** a melodic track on MIDI channel 9 (often the fifth track of a GP3, GP4 or GP5 file) became a drum track when saved as `.gp` and reopened.
+- **Drum pads (Kotlin and Rust):** pads stack drums on free lines and toggle them off, instead of replacing the beat.
 
 ## [2.3.0] - 2026-12-10
 
