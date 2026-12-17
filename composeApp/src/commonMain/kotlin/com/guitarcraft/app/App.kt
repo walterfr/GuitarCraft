@@ -1278,6 +1278,7 @@ fun GuitarCraftApp(
                                             activeBeatIndex = activeBeatIndex,
                                             showStandardNotation = showStandardNotation,
                                             editorCursor = if (showPalette) editorCursor else null,
+                                            voiceIndex = editorCursor.voiceIndex,
                                             loopStartBar = loopStartBar,
                                             loopEndBar = loopEndBar,
                                             autoScroll = autoScroll,
@@ -1619,6 +1620,7 @@ fun GuitarCraftApp(
                                         activeBeatIndex = activeBeatIndex,
                                         showStandardNotation = showStandardNotation,
                                         editorCursor = if (showPalette) editorCursor else null,
+                                        voiceIndex = editorCursor.voiceIndex,
                                         loopStartBar = loopStartBar,
                                         loopEndBar = loopEndBar,
                                         autoScroll = autoScroll,
@@ -2078,7 +2080,7 @@ private fun DockHost(
     val beatBar = activeBarIndex ?: cursor.barIndex
     val beatIdx = activeBeatIndex ?: cursor.beatIndex
     val activeNotes = activeTrack.bars.getOrNull(beatBar)
-        ?.voices?.getOrNull(cursor.voiceIndex)
+        ?.voices?.getOrNull(if (activeBeatIndex != null) 0 else cursor.voiceIndex) // playback counts the beats of voice 1
         ?.beats?.getOrNull(beatIdx)
         ?.notes.orEmpty()
 

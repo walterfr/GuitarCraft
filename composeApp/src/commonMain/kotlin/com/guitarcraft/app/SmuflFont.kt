@@ -51,12 +51,26 @@ object SmuflGlyphs {
     const val ACCENT = "\uE4A0"
     const val MARCATO = "\uE4AC"
 
+    const val DYNAMIC_PPP = "\uE52A"
     const val DYNAMIC_PP = "\uE52B"
     const val DYNAMIC_P = "\uE520"
     const val DYNAMIC_MP = "\uE52C"
     const val DYNAMIC_MF = "\uE52D"
     const val DYNAMIC_F = "\uE522"
     const val DYNAMIC_FF = "\uE52F"
+    const val DYNAMIC_FFF = "\uE530"
+
+    /** Glyph of a dynamic mark by its name (see [com.guitarcraft.model.dynamicName]). */
+    fun dynamic(name: String): String = when (name) {
+        "ppp" -> DYNAMIC_PPP
+        "pp" -> DYNAMIC_PP
+        "p" -> DYNAMIC_P
+        "mp" -> DYNAMIC_MP
+        "mf" -> DYNAMIC_MF
+        "f" -> DYNAMIC_F
+        "ff" -> DYNAMIC_FF
+        else -> DYNAMIC_FFF
+    }
 
     const val PICK_DOWN = "\uE610"
     const val PICK_UP = "\uE612"
