@@ -98,7 +98,8 @@ impl Default for Files {
     fn default() -> Self {
         Self {
             dialogs: Dialogs::new(Wake::none()),
-            prefs: SettingsStore::open(Location::Auto).0,
+            // Tests must not touch the settings of whoever runs them.
+            prefs: SettingsStore::open(if cfg!(test) { Location::Memory } else { Location::Auto }).0,
             ctx: None,
             close_confirmed: false,
             print_requested: false,
@@ -280,7 +281,7 @@ impl State {
         }
     }
 
-    fn perform(&mut self, action: Action) {
+    pub(crate) fn perform(&mut self, action: Action) {
         match action {
             Action::New => {
                 self.stop();
@@ -576,6 +577,11 @@ mod tests {
         state.handle_dropped_file(Path::new("other.gp5"));
         assert_eq!(state.files.dialogs.queued(), 1, "dirty score triggers unsaved-changes guard");
         assert_eq!(state.open.as_ref().map(|o| o.name.as_str()), Some("sample.gp"));
+    }
+
+    #[test]
+    fn tests_do_not_use_the_settings_of_the_user() {
+        assert_eq!(Files::default().prefs.path(), None);
     }
 
     #[test]
