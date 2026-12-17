@@ -383,7 +383,7 @@ fn section_text_chord(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mu
         state.draft = beat_text.to_owned();
     }
 
-    TextField::new("Beat text", Bind::bound(&mut state.draft)).show(ui);
+    TextField::new(crate::i18n::tr("Beat text"), Bind::bound(&mut state.draft)).show(ui);
     ui.horizontal_wrapped(|ui| {
         if action_button(ui, "Apply text", beat.is_some() && is_enabled(doc, "beat.set_text")) {
             ask(out, "beat.set_text", json!({ "text": state.draft }));
@@ -397,8 +397,8 @@ fn section_text_chord(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mu
     ui.data_mut(|d| d.insert_temp(state_id, state));
 
     let chord_label = match beat.and_then(|b| b.chord_name.as_deref()).filter(|s| !s.is_empty()) {
-        Some(name) => format!("Chord: {name}…"),
-        None => "Chord…".to_owned(),
+        Some(name) => crate::i18n::tr_fmt("Chord: {name}…", &[("name", name)]),
+        None => crate::i18n::tr("Chord…"),
     };
     if action_button(ui, &chord_label, beat.is_some()) {
         out.dialog = Some(Open::ChordLibrary);
@@ -430,7 +430,12 @@ pub fn show(ui: &mut Ui, doc: &Document) -> Outcome {
 
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("Bar {} · Beat {} · V{} · String {}", c.bar_index + 1, c.beat_index + 1, c.voice_index + 1, c.string));
+            let (bar, beat_no, voice, string) =
+                ((c.bar_index + 1).to_string(), (c.beat_index + 1).to_string(), (c.voice_index + 1).to_string(), c.string.to_string());
+            ui.label(crate::i18n::tr_fmt(
+                "Bar {bar} · Beat {beat} · V{voice} · String {string}",
+                &[("bar", &bar), ("beat", &beat_no), ("voice", &voice), ("string", &string)],
+            ));
             if let Some(chord) = beat.and_then(|b| b.chord_name.as_deref()).filter(|s| !s.is_empty()) {
                 ui.strong(format!("[{chord}]"));
             }

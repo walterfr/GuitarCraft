@@ -48,7 +48,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
         .unwrap_or_default();
     let mut entered = None;
     ui.horizontal(|ui| {
-        ui.label("Piano: click a key to enter its pitch.");
+        ui.label(crate::i18n::tr("Piano: click a key to enter its pitch."));
         // The same entry without the mouse.
         let mut midi = ui.memory(|m| m.data.get_temp::<i32>(egui::Id::NULL.with("piano-midi"))).unwrap_or(60);
         if let Some(v) = super::number(ui, "MIDI pitch", midi, MIN_MIDI..=MAX_MIDI) {
@@ -56,14 +56,15 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
             ui.memory_mut(|m| m.data.insert_temp(egui::Id::NULL.with("piano-midi"), midi));
         }
         ui.label(name(midi));
-        if craft_ui::buttons::Button::new("Enter pitch").show(ui).clicked() {
+        if craft_ui::buttons::Button::new(crate::i18n::tr("Enter pitch")).show(ui).clicked() {
             entered = Some(midi);
         }
     });
     let whites = (MIN_MIDI..=MAX_MIDI).filter(|&m| !is_black(m)).count() as f32;
     egui::ScrollArea::horizontal().auto_shrink([false, true]).show(ui, |ui| {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(whites * WHITE_WIDTH, WHITE_HEIGHT), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Piano keyboard: click a key to enter its pitch"));
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, crate::i18n::tr("Piano keyboard: click a key to enter its pitch")));
         if ui.is_rect_visible(rect) {
             paint(ui, rect, &lit);
         }

@@ -167,7 +167,7 @@ pub(crate) fn cursor_notes(doc: &Document) -> Vec<(i32, i32)> {
 pub(crate) fn number(ui: &mut Ui, label: &str, value: i32, range: RangeInclusive<i32>) -> Option<i32> {
     let mut v = Some(f64::from(value));
     let bind = Bind::bound(&mut v).policy(craft_behavior::value::EditPolicy::OnCommit);
-    NumberField::new(label.to_owned(), bind).range(f64::from(*range.start())..=f64::from(*range.end())).step(1.0).show(ui);
+    NumberField::new(crate::i18n::tr(label), bind).range(f64::from(*range.start())..=f64::from(*range.end())).step(1.0).show(ui);
     let new = v?.round() as i32;
     (new != value && range.contains(&new)).then_some(new)
 }
@@ -175,21 +175,21 @@ pub(crate) fn number(ui: &mut Ui, label: &str, value: i32, range: RangeInclusive
 /// A text field with a label; the new text once the user committed a different one.
 pub(crate) fn text(ui: &mut Ui, label: &str, value: &str) -> Option<String> {
     let mut v = value.to_owned();
-    TextField::new(label.to_owned(), Bind::bound(&mut v).policy(craft_behavior::value::EditPolicy::OnCommit)).show(ui);
+    TextField::new(crate::i18n::tr(label), Bind::bound(&mut v).policy(craft_behavior::value::EditPolicy::OnCommit)).show(ui);
     (v != value).then_some(v)
 }
 
 /// A check box; the new state when the user flipped it.
 pub(crate) fn check(ui: &mut Ui, label: &str, value: bool) -> Option<bool> {
     let mut v = value;
-    Checkbox::new(Bind::bound(&mut v)).label(label.to_owned()).show(ui);
+    Checkbox::new(Bind::bound(&mut v)).label(crate::i18n::tr(label)).show(ui);
     (v != value).then_some(v)
 }
 
 /// A toggle button; the new state when the user flipped it.
 pub(crate) fn toggle(ui: &mut Ui, label: &str, salt: impl std::hash::Hash + std::fmt::Debug, value: bool) -> Option<bool> {
     let mut v = value;
-    ToggleButton::new(label.to_owned(), Bind::bound(&mut v)).id_salt(salt).show(ui);
+    ToggleButton::new(crate::i18n::tr(label), Bind::bound(&mut v)).id_salt(salt).show(ui);
     (v != value).then_some(v)
 }
 
@@ -218,6 +218,61 @@ mod tests {
         for visuals in [egui::Visuals::dark(), egui::Visuals::light()] {
             assert!(contrast(visuals.text_color(), visuals.extreme_bg_color) >= 4.5, "labels, lines and rings use the text colour");
         }
+    }
+
+    /// Every English word the panels, palette and score view show reaches `tr` through a variable or a helper, so the
+    /// literal check in `i18n.rs` cannot see it: look at every capitalised literal and every name taken from the model.
+    #[test]
+    fn every_displayed_text_of_the_panels_has_a_pt_br_row() {
+        use crate::i18n::{LanguageChoice, tr_for};
+        let (rows, problems) = craft_i18n::catalog::parse(include_str!("../../i18n/pt-BR.tsv"), craft_i18n::plural_forms("pt-BR"));
+        assert!(problems.is_empty(), "{problems:?}");
+        let has_row = |text: &str| rows.iter().any(|r| r.context.is_empty() && r.source == text);
+        // Abbreviations (fingers, voices, dynamics, kit codes) have no lower case letters and stay as they are; a new track's
+        // name is stored in the score, so it stays English too.
+        let same_in_both = ["Track {}"];
+        let sources = [
+            include_str!("mod.rs"),
+            include_str!("drums.rs"),
+            include_str!("fretboard.rs"),
+            include_str!("global_view.rs"),
+            include_str!("inspector.rs"),
+            include_str!("mixer.rs"),
+            include_str!("piano.rs"),
+            include_str!("../edit_palette.rs"),
+            include_str!("../score_view.rs"),
+        ];
+        let mut missing = Vec::new();
+        for source in sources {
+            let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+            for line in code.lines().filter(|l| !l.trim_start().starts_with("//")) {
+                for literal in line.split('"').skip(1).step_by(2) {
+                    let named = literal.starts_with(|c: char| c.is_ascii_uppercase())
+                        && literal.contains(|c: char| c.is_ascii_lowercase())
+                        && !literal.contains(['.', '_']);
+                    if named && !same_in_both.contains(&literal) && !has_row(literal) {
+                        missing.push(literal.to_owned());
+                    }
+                }
+            }
+        }
+        for scale in guitarcraft_model::theory::SCALES {
+            missing.extend((!has_row(scale.name)).then(|| scale.name.to_owned()));
+        }
+        let tunings = guitarcraft_model::theory::TUNING_PRESETS.iter().map(|(name, _)| *name);
+        for name in tunings.chain(guitarcraft_model::theory::GM_INSTRUMENTS.iter().map(|(_, name)| *name)) {
+            missing.extend((!has_row(name)).then(|| name.to_owned()));
+        }
+        for midi in 35..=59 {
+            let piece = guitarcraft_notation::percussion_piece(midi);
+            if !piece.name.starts_with("Percussion") && !has_row(&piece.name) {
+                missing.push(piece.name.to_string());
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "no pt-BR row for: {missing:#?}");
+        assert_eq!(tr_for(LanguageChoice::PtBr, "Drum pads"), "Pads de bateria");
     }
 
     #[test]

@@ -61,7 +61,7 @@ fn draw_pad(ui: &mut Ui, midi: i32, accent: Color32, drum_track: bool, lit: bool
     let piece = percussion_piece(midi);
     let sense = if drum_track { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(PAD_SIZE, sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, drum_track, format!("{} ({midi})", piece.name)));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, drum_track, format!("{} ({midi})", crate::i18n::tr(&piece.name))));
 
     if ui.is_rect_visible(rect) {
         let v = ui.visuals();
@@ -96,7 +96,13 @@ fn draw_pad(ui: &mut Ui, midi: i32, accent: Color32, drum_track: bool, lit: bool
 
         p.text(Pos2::new(rect.left() + 10.0, rect.top() + 11.0), Align2::LEFT_CENTER, kit_code(midi), FontId::proportional(11.0), fg);
         p.text(Pos2::new(rect.right() - 7.0, rect.top() + 11.0), Align2::RIGHT_CENTER, midi.to_string(), FontId::monospace(9.5), badge_fg);
-        p.text(Pos2::new(rect.left() + 10.0, rect.bottom() - 10.0), Align2::LEFT_CENTER, piece.name.as_ref(), FontId::proportional(10.0), fg);
+        p.text(
+            Pos2::new(rect.left() + 10.0, rect.bottom() - 10.0),
+            Align2::LEFT_CENTER,
+            crate::i18n::tr(&piece.name),
+            FontId::proportional(10.0),
+            fg,
+        );
 
         if response.has_focus() {
             ui.painter().rect_stroke(rect, 4.0, v.selection.stroke, StrokeKind::Outside);
@@ -110,14 +116,14 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
     let c = doc.editor().cursor();
     let drum_track = doc.score().tracks.get(c.track_index).is_some_and(|t| t.is_percussion);
     if !drum_track {
-        ui.label("Drum pads enter notes on a drum track: pick a track made for drums.");
+        ui.label(crate::i18n::tr("Drum pads enter notes on a drum track: pick a track made for drums."));
     }
     let active = active_beat_drum_notes(doc);
     let mut entered = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for (title, accent, pads) in GROUPS {
             ui.horizontal_wrapped(|ui| {
-                ui.add_sized([124.0, PAD_SIZE.y], egui::Label::new(title));
+                ui.add_sized([124.0, PAD_SIZE.y], egui::Label::new(crate::i18n::tr(title)));
                 for &midi in pads {
                     if draw_pad(ui, midi, accent, drum_track, active.contains(&midi)) {
                         entered = Some(midi);

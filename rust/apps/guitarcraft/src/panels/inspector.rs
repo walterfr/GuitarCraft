@@ -79,10 +79,10 @@ fn key_signature_label(key_sig: i32) -> String {
 }
 
 fn instrument_label(program: i32) -> String {
-    GM_INSTRUMENTS
-        .iter()
-        .find(|(p, _)| *p == program)
-        .map_or_else(|| format!("{program:03} · Program {program}"), |(p, name)| format!("{p:03} · {name}"))
+    GM_INSTRUMENTS.iter().find(|(p, _)| *p == program).map_or_else(
+        || format!("{program:03} · {}", crate::i18n::tr_fmt("Program {n}", &[("n", &program.to_string())])),
+        |(p, name)| format!("{p:03} · {}", crate::i18n::tr(name)),
+    )
 }
 
 /// The General MIDI program of track `index`, read the way the editor writes it.
@@ -177,7 +177,9 @@ fn song_info(ui: &mut Ui, doc: &mut Document) -> bool {
     let new_subtitle = super::text(ui, "Subtitle", &subtitle);
     let new_artist = super::text(ui, "Artist", &artist);
     let new_album = super::text(ui, "Album", &album);
-    for (label, value) in [("Words", words.as_str()), ("Music", music.as_str()), ("Copyright", copyright.as_str())] {
+    for (label, value) in
+        [(crate::i18n::tr("Words"), words.as_str()), (crate::i18n::tr("Music"), music.as_str()), (crate::i18n::tr("Copyright"), copyright.as_str())]
+    {
         if !value.is_empty() {
             ui.label(format!("{label}: {value}"));
         }
@@ -193,7 +195,7 @@ fn song_info(ui: &mut Ui, doc: &mut Document) -> bool {
 fn bar_properties(ui: &mut Ui, doc: &mut Document) -> bool {
     let index = doc.editor().cursor().bar_index;
     let Some(mb) = doc.score().master_bars.get(index).cloned() else {
-        ui.label("No bar.");
+        ui.label(crate::i18n::tr("No bar."));
         return false;
     };
     let mut update = MasterBarUpdate::default();
@@ -216,7 +218,7 @@ fn bar_time_and_key(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpdate) {
         if let Some(n) = super::number(ui, "Beats per bar", ts.numerator, 1..=32) {
             next_num = n;
         }
-        egui::ComboBox::from_label("Beat unit").selected_text(next_den.to_string()).show_ui(ui, |ui| {
+        egui::ComboBox::from_label(crate::i18n::tr("Beat unit")).selected_text(next_den.to_string()).show_ui(ui, |ui| {
             for d in DENOMINATORS {
                 ui.selectable_value(&mut next_den, d, d.to_string());
             }
@@ -226,7 +228,7 @@ fn bar_time_and_key(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpdate) {
         update.time_signature = Some(TimeSignature { numerator: next_num, denominator: next_den });
     }
     let mut key = mb.key_signature;
-    egui::ComboBox::from_label("Key signature").selected_text(key_signature_label(key)).show_ui(ui, |ui| {
+    egui::ComboBox::from_label(crate::i18n::tr("Key signature")).selected_text(key_signature_label(key)).show_ui(ui, |ui| {
         for k in -7..=7 {
             ui.selectable_value(&mut key, k, key_signature_label(k));
         }
@@ -246,7 +248,7 @@ fn bar_marker_and_repeats(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpd
                 update.marker_title = Some(next_marker);
             }
         }
-        if mb.marker.is_some() && Button::new("Clear marker").show(ui).clicked() {
+        if mb.marker.is_some() && Button::new(crate::i18n::tr("Clear marker")).show(ui).clicked() {
             update.clear_marker = true;
         }
     });
@@ -255,7 +257,7 @@ fn bar_marker_and_repeats(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpd
         update.repeat_count = super::number(ui, "Repeat count", mb.repeat_count, 0..=8);
     });
     ui.horizontal(|ui| {
-        ui.label("Alternate ending:");
+        ui.label(crate::i18n::tr("Alternate ending:"));
         for n in 1..=4 {
             let active = mb.alternate_ending_mask & (1 << (n - 1)) != 0;
             if super::check(ui, &n.to_string(), active).is_some() {
@@ -268,9 +270,9 @@ fn bar_marker_and_repeats(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpd
 fn bar_feel_and_notation(ui: &mut Ui, index: usize, mb: &MasterBar, update: &mut MasterBarUpdate) {
     let mut feel = mb.triplet_feel;
     let feel_label = TRIPLET_FEELS.iter().find(|(f, _)| *f == feel).map_or("None", |(_, n)| *n);
-    egui::ComboBox::from_label("Triplet feel").selected_text(feel_label).show_ui(ui, |ui| {
+    egui::ComboBox::from_label(crate::i18n::tr("Triplet feel")).selected_text(crate::i18n::tr(feel_label)).show_ui(ui, |ui| {
         for (f, name) in TRIPLET_FEELS {
-            ui.selectable_value(&mut feel, f, name);
+            ui.selectable_value(&mut feel, f, crate::i18n::tr(name));
         }
     });
     if feel != mb.triplet_feel {
@@ -281,11 +283,13 @@ fn bar_feel_and_notation(ui: &mut Ui, index: usize, mb: &MasterBar, update: &mut
         update.is_anacrusis = super::check(ui, "Pickup bar (anacrusis)", mb.is_anacrusis);
     }
     let mut style = mb.barline;
-    egui::ComboBox::from_label("Barline").selected_text(BARLINES.iter().find(|b| b.0 == style).map_or("", |b| b.1)).show_ui(ui, |ui| {
-        for (s, name) in BARLINES {
-            ui.selectable_value(&mut style, s, name);
-        }
-    });
+    egui::ComboBox::from_label(crate::i18n::tr("Barline"))
+        .selected_text(crate::i18n::tr(BARLINES.iter().find(|b| b.0 == style).map_or("", |b| b.1)))
+        .show_ui(ui, |ui| {
+            for (s, name) in BARLINES {
+                ui.selectable_value(&mut style, s, crate::i18n::tr(name));
+            }
+        });
     if style != mb.barline {
         update.barline = Some(style);
     }
@@ -307,7 +311,7 @@ fn has_bar_update(u: &MasterBarUpdate) -> bool {
 
 fn bar_directions(ui: &mut Ui, doc: &mut Document, mb: &MasterBar) -> bool {
     let mut changed = false;
-    ui.label("Directions");
+    ui.label(crate::i18n::tr("Directions"));
     ui.horizontal_wrapped(|ui| {
         for dir in DIRECTIONS {
             let active = mb.directions.contains(&dir);
@@ -330,7 +334,7 @@ fn width(ui: &mut Ui, doc: &mut Document, mb: &MasterBar) -> bool {
             doc.editor_mut().set_bar_width_scale(p as f32 / 100.0, None);
             changed = true;
         }
-        if Button::new("Default width").enabled(percent != 100).show(ui).clicked() {
+        if Button::new(crate::i18n::tr("Default width")).enabled(percent != 100).show(ui).clicked() {
             doc.editor_mut().reset_bar_width_scale(None);
             changed = true;
         }
@@ -340,14 +344,14 @@ fn width(ui: &mut Ui, doc: &mut Document, mb: &MasterBar) -> bool {
 
 fn track_tab(ui: &mut Ui, doc: &mut Document) -> Outcome {
     if doc.score().tracks.is_empty() {
-        ui.label("No track.");
+        ui.label(crate::i18n::tr("No track."));
         return Outcome::default();
     }
     let mut outcome = Outcome::default();
     Section::new(crate::i18n::tr("Manage Track")).show(ui, |ui, _| outcome = manage_track(ui, doc));
     let index = doc.editor().cursor().track_index;
     let Some(track) = doc.score().tracks.get(index).cloned() else {
-        ui.label("No track.");
+        ui.label(crate::i18n::tr("No track."));
         return outcome;
     };
     Section::new(crate::i18n::tr("Track & Instrument")).show(ui, |ui, _| outcome.edited |= track_instrument(ui, doc, index, &track));
@@ -361,24 +365,24 @@ fn track_tab(ui: &mut Ui, doc: &mut Document) -> Outcome {
 fn manage_track(ui: &mut Ui, doc: &mut Document) -> Outcome {
     let index = doc.editor().cursor().track_index;
     let count = doc.score().tracks.len();
-    ui.label(format!("Track {} of {count}", index + 1));
+    ui.label(crate::i18n::tr_fmt("Track {n} of {count}", &[("n", &(index + 1).to_string()), ("count", &count.to_string())]));
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
-        if Button::new("+ Add track").show(ui).clicked() {
+        if Button::new(crate::i18n::tr("+ Add track")).show(ui).clicked() {
             doc.editor_mut().add_track(&format!("Track {}", count + 1), false, &[], 25);
             changed = true;
         }
-        if Button::new("Duplicate").show(ui).clicked() {
+        if Button::new(crate::i18n::tr("Duplicate")).show(ui).clicked() {
             doc.editor_mut().duplicate_current_track();
             changed = true;
         }
-        if Button::new("Move up").enabled(index > 0).show(ui).clicked() {
+        if Button::new(crate::i18n::tr("Move up")).enabled(index > 0).show(ui).clicked() {
             changed |= doc.editor_mut().move_current_track(-1);
         }
-        if Button::new("Move down").enabled(index + 1 < count).show(ui).clicked() {
+        if Button::new(crate::i18n::tr("Move down")).enabled(index + 1 < count).show(ui).clicked() {
             changed |= doc.editor_mut().move_current_track(1);
         }
-        if Button::new("Delete track").enabled(count > 1).show(ui).clicked() {
+        if Button::new(crate::i18n::tr("Delete track")).enabled(count > 1).show(ui).clicked() {
             changed |= doc.editor_mut().delete_current_track();
         }
     });
@@ -389,10 +393,10 @@ fn track_instrument(ui: &mut Ui, doc: &mut Document, index: usize, track: &Track
     let program = program_of(doc.score(), index);
     let mut update = TrackUpdate { name: super::text(ui, "Name", &track.name), ..TrackUpdate::default() };
     if track.is_percussion {
-        ui.label("Percussion / Drums");
+        ui.label(crate::i18n::tr("Percussion / Drums"));
     } else {
         let mut chosen = program.unwrap_or(25);
-        egui::ComboBox::from_label("Instrument").selected_text(instrument_label(chosen)).show_ui(ui, |ui| {
+        egui::ComboBox::from_label(crate::i18n::tr("Instrument")).selected_text(instrument_label(chosen)).show_ui(ui, |ui| {
             for (p, _) in GM_INSTRUMENTS {
                 ui.selectable_value(&mut chosen, *p, instrument_label(*p));
             }
@@ -420,7 +424,7 @@ fn track_instrument(ui: &mut Ui, doc: &mut Document, index: usize, track: &Track
 fn track_transpose_and_fingering(ui: &mut Ui, doc: &mut Document, has_strings: bool) -> bool {
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
-        ui.label("Transpose:");
+        ui.label(crate::i18n::tr("Transpose:"));
         for (semitones, label) in TRANSPOSE_STEPS {
             if Button::new(label).enabled(has_strings).show(ui).clicked()
                 && guitarcraft_engine::run(doc, "track.transpose", &json!({ "semitones": semitones })).is_ok()
@@ -428,7 +432,7 @@ fn track_transpose_and_fingering(ui: &mut Ui, doc: &mut Document, has_strings: b
                 changed = true;
             }
         }
-        if Button::new("Optimize fingerings").enabled(has_strings).show(ui).clicked()
+        if Button::new(crate::i18n::tr("Optimize fingerings")).enabled(has_strings).show(ui).clicked()
             && guitarcraft_engine::run(doc, "track.optimize_fingering", &json!({ "selection_only": false })).is_ok()
         {
             changed = true;
@@ -438,7 +442,7 @@ fn track_transpose_and_fingering(ui: &mut Ui, doc: &mut Document, has_strings: b
 }
 
 fn fx_slider(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, step: f64, dragging: &mut bool) -> bool {
-    let resp = ui.add(egui::Slider::new(value, range).text(label).step_by(step));
+    let resp = ui.add(egui::Slider::new(value, range).text(crate::i18n::tr(label)).step_by(step));
     if resp.drag_started() || resp.dragged() {
         *dragging = true;
     }
@@ -476,7 +480,7 @@ fn fx_pedalboard(ui: &mut Ui, doc: &mut Document, track_index: usize, fx: TrackF
             changed = true;
         }
     }
-    if Button::new("Reset FX").enabled(fx != TrackFx::default()).show(ui).clicked() {
+    if Button::new(crate::i18n::tr("Reset FX")).enabled(fx != TrackFx::default()).show(ui).clicked() {
         let default_fx = TrackFx::default();
         doc.editor_mut().set_current_track_fx(default_fx);
         state = FxDraft { track_index, committed: default_fx, draft: default_fx, dragging: false };
@@ -490,15 +494,15 @@ fn fx_pedalboard(ui: &mut Ui, doc: &mut Document, track_index: usize, fx: TrackF
 fn track_tuning(ui: &mut Ui, doc: &mut Document, strings: &[i32]) -> bool {
     let mut next: Option<Vec<i32>> = None;
     let preset = TUNING_PRESETS.iter().find(|(_, p)| *p == strings).map_or("Custom", |(n, _)| *n);
-    egui::ComboBox::from_label("Tuning preset").selected_text(preset).show_ui(ui, |ui| {
+    egui::ComboBox::from_label(crate::i18n::tr("Tuning preset")).selected_text(crate::i18n::tr(preset)).show_ui(ui, |ui| {
         for (name, pitches) in TUNING_PRESETS {
-            if ui.selectable_label(*pitches == strings, *name).clicked() {
+            if ui.selectable_label(*pitches == strings, crate::i18n::tr(name)).clicked() {
                 next = Some(pitches.to_vec());
             }
         }
     });
     ui.horizontal(|ui| {
-        ui.label("Strings:");
+        ui.label(crate::i18n::tr("Strings:"));
         ui.push_id("string-count-stepper", |ui| {
             if Button::new("-").enabled(strings.len() > 1).show(ui).clicked() {
                 next = Some(with_string_count(strings, strings.len() - 1));

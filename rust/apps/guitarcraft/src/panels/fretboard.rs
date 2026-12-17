@@ -91,41 +91,41 @@ fn current_track(score: &Score, index: usize) -> Option<&Track> {
 pub fn show(ui: &mut Ui, doc: &mut Document, state: &mut State) -> Outcome {
     let track_index = doc.editor().cursor().track_index;
     let Some(track) = current_track(doc.score(), track_index).cloned() else {
-        ui.label("The fretboard needs a track with strings (not a drum track).");
+        ui.label(crate::i18n::tr("The fretboard needs a track with strings (not a drum track)."));
         return Outcome::default();
     };
     let geometry = Geometry::of(&track);
     let active = cursor_notes(doc);
     let mut entered = None;
     ui.horizontal_wrapped(|ui| {
-        ui.label(format!("Fretboard ({})", track.name));
+        ui.label(crate::i18n::tr_fmt("Fretboard ({track})", &[("track", &track.name)]));
         let mut on = state.overlay.is_some();
         if let Some(v) = super::check(ui, "Scale overlay", on) {
             on = v;
             state.overlay = on.then_some(ScaleOverlay { root: 4, scale: 0 });
         }
         if let Some(overlay) = &mut state.overlay {
-            egui::ComboBox::from_label("Root").selected_text(NOTE_NAMES[overlay.root as usize % 12]).show_ui(ui, |ui| {
+            egui::ComboBox::from_label(crate::i18n::tr("Root")).selected_text(NOTE_NAMES[overlay.root as usize % 12]).show_ui(ui, |ui| {
                 for (pc, name) in (0..).zip(NOTE_NAMES) {
                     ui.selectable_value(&mut overlay.root, pc, name);
                 }
             });
-            egui::ComboBox::from_label("Scale").selected_text(SCALES[overlay.scale].name).show_ui(ui, |ui| {
+            egui::ComboBox::from_label(crate::i18n::tr("Scale")).selected_text(crate::i18n::tr(SCALES[overlay.scale].name)).show_ui(ui, |ui| {
                 for (i, scale) in SCALES.iter().enumerate() {
-                    ui.selectable_value(&mut overlay.scale, i, scale.name);
+                    ui.selectable_value(&mut overlay.scale, i, crate::i18n::tr(scale.name));
                 }
             });
         }
         // The same entry without the mouse.
         state.string = super::number(ui, "String", state.string, 1..=geometry.strings as i32).unwrap_or(state.string);
         state.fret = super::number(ui, "Fret", state.fret, 0..=geometry.frets).unwrap_or(state.fret);
-        if Button::new("Enter note").show(ui).clicked() {
+        if Button::new(crate::i18n::tr("Enter note")).show(ui).clicked() {
             entered = Some((state.string, state.fret));
         }
     });
     egui::ScrollArea::horizontal().auto_shrink([false, true]).show(ui, |ui| {
         let (rect, response) = ui.allocate_exact_size(geometry.size(), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Fretboard: click a fret to enter that note"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, crate::i18n::tr("Fretboard: click a fret to enter that note")));
         paint(ui, rect, geometry, &track, &active, state.overlay);
         if let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked()) {
             entered = Some(geometry.hit(pos - rect.min));
