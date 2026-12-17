@@ -13,6 +13,10 @@ use guitarcraft_model::Score;
 use guitarcraft_model::theory::NOTE_NAMES;
 
 const ICON_BTN_SIDE: f32 = 24.0;
+/// The window width from which the whole bar fits in one row, in either language.
+const ONE_ROW_WIDTH: f32 = 1320.0;
+/// Room for the two lines of the display card and its margins.
+pub const LCD_HEIGHT: f32 = 48.0;
 const RIGHT_STRIP_RESERVED_WIDTH: f32 = 380.0;
 const WAVEFORM_HEIGHT: f32 = 26.0;
 
@@ -354,27 +358,32 @@ fn show_right_toggles(ui: &mut Ui, info: Option<&StudioInfo<'_>>, action: &mut S
     }
 }
 
+/// Whether the bar is one row. It asks the window, as a sizing pass changes the room and the alignment of `ui`.
+pub fn one_row(ui: &Ui) -> bool {
+    ui.ctx().content_rect().width() >= ONE_ROW_WIDTH
+}
+
 /// Top studio toolbar: File + Transport (left), Studio LCD card (center), vector panel/view toggles (right).
 pub fn show_studio_bar(ui: &mut Ui, transport: &mut Transport, score: Option<&Score>, info: Option<&StudioInfo<'_>>) -> StudioAction {
     let mut action = StudioAction::default();
     let current_bar = info.map_or(0, |i| i32::try_from(i.bar).unwrap_or(0));
-    if ui.available_width() >= 900.0 {
-        ui.horizontal(|ui| {
-            show_left_controls(ui, transport, score, current_bar, &mut action);
-            let lcd_w = (ui.available_width() - RIGHT_STRIP_RESERVED_WIDTH).max(160.0);
-            ui.allocate_ui_with_layout(Vec2::new(lcd_w, 38.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(lcd_w);
-                show_lcd_card(ui, transport, info);
-            });
-            show_right_toggles(ui, info, &mut action);
+    if one_row(ui) {
+        show_left_controls(ui, transport, score, current_bar, &mut action);
+        let lcd_w = (ui.available_width() - RIGHT_STRIP_RESERVED_WIDTH).max(160.0);
+        ui.allocate_ui_with_layout(Vec2::new(lcd_w, LCD_HEIGHT), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(lcd_w);
+            ui.set_min_height(LCD_HEIGHT);
+            show_lcd_card(ui, transport, info);
         });
+        show_right_toggles(ui, info, &mut action);
     } else {
         ui.vertical(|ui| {
             ui.horizontal_wrapped(|ui| show_left_controls(ui, transport, score, current_bar, &mut action));
             ui.horizontal_wrapped(|ui| {
                 let lcd_w = (ui.available_width() - RIGHT_STRIP_RESERVED_WIDTH).clamp(160.0, 420.0);
-                ui.allocate_ui_with_layout(Vec2::new(lcd_w, 38.0), Layout::top_down(Align::Min), |ui| {
+                ui.allocate_ui_with_layout(Vec2::new(lcd_w, LCD_HEIGHT), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(lcd_w);
+                    ui.set_min_height(LCD_HEIGHT);
                     show_lcd_card(ui, transport, info);
                 });
                 show_right_toggles(ui, info, &mut action);

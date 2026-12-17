@@ -178,7 +178,7 @@ fn draw_track_row(
 pub fn show_with_playback(ui: &mut Ui, doc: &mut Document, playback_bar: Option<i32>, loop_bars: Option<(i32, i32)>) -> Outcome {
     let cursor = doc.editor().cursor();
     let mut jump = None;
-    egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+    egui::ScrollArea::both().auto_shrink([false, true]).show(ui, |ui| {
         let score = doc.score();
         draw_marker_row(ui, &score.master_bars);
         draw_bar_header(ui, score.master_bars.len(), playback_bar, loop_bars);

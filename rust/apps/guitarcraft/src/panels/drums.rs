@@ -120,7 +120,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
     }
     let active = active_beat_drum_notes(doc);
     let mut entered = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
         for (title, accent, pads) in GROUPS {
             ui.horizontal_wrapped(|ui| {
                 ui.add_sized([124.0, PAD_SIZE.y], egui::Label::new(crate::i18n::tr(title)));

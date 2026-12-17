@@ -9,7 +9,8 @@ mod piano;
 
 use craft_ui::buttons::{Button, ToggleButton};
 use craft_ui::choice::Checkbox;
-use craft_ui::contract::{Bind, Props as _, Show as _};
+use craft_ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft_ui::form::Field;
 use craft_ui::text::{NumberField, TextField};
 use egui::{Key, Ui};
 use guitarcraft_engine::Document;
@@ -163,11 +164,21 @@ pub(crate) fn cursor_notes(doc: &Document) -> Vec<(i32, i32)> {
     beat.map_or_else(Vec::new, |b| b.notes.iter().map(|n| (n.string, n.fret)).collect())
 }
 
+/// Shows `control` with its name visible beside or above it; the row is only as wide as both, so more can follow it.
+pub(crate) fn labelled<R>(ui: &mut Ui, name: String, layout: FieldLayout, mut control: impl FnMut(&mut Ui) -> R) {
+    Field::new(name).layout(layout).sizing(Sizing::Content).show(ui, |ui, _| control(ui));
+}
+
 /// A whole-number field with a label; the new value when the user committed a different one.
 pub(crate) fn number(ui: &mut Ui, label: &str, value: i32, range: RangeInclusive<i32>) -> Option<i32> {
     let mut v = Some(f64::from(value));
-    let bind = Bind::bound(&mut v).policy(craft_behavior::value::EditPolicy::OnCommit);
-    NumberField::new(crate::i18n::tr(label), bind).range(f64::from(*range.start())..=f64::from(*range.end())).step(1.0).show(ui);
+    let name = crate::i18n::tr(label);
+    labelled(ui, name.clone(), FieldLayout::Beside, |ui| {
+        NumberField::new(name.clone(), Bind::bound(&mut v).policy(craft_behavior::value::EditPolicy::OnCommit))
+            .range(f64::from(*range.start())..=f64::from(*range.end()))
+            .step(1.0)
+            .show(ui)
+    });
     let new = v?.round() as i32;
     (new != value && range.contains(&new)).then_some(new)
 }
@@ -175,7 +186,10 @@ pub(crate) fn number(ui: &mut Ui, label: &str, value: i32, range: RangeInclusive
 /// A text field with a label; the new text once the user committed a different one.
 pub(crate) fn text(ui: &mut Ui, label: &str, value: &str) -> Option<String> {
     let mut v = value.to_owned();
-    TextField::new(crate::i18n::tr(label), Bind::bound(&mut v).policy(craft_behavior::value::EditPolicy::OnCommit)).show(ui);
+    let name = crate::i18n::tr(label);
+    labelled(ui, name.clone(), FieldLayout::Above, |ui| {
+        TextField::new(name.clone(), Bind::bound(&mut v).policy(craft_behavior::value::EditPolicy::OnCommit)).show(ui)
+    });
     (v != value).then_some(v)
 }
 

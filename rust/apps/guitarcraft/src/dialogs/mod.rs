@@ -17,8 +17,9 @@ mod soundfont;
 mod whammy;
 
 use crate::i18n::{tr, tr_fmt};
+use crate::panels::labelled;
 use craft_ui::choice::Checkbox;
-use craft_ui::contract::{Bind, BodyCx, Props as _, Show as _, ShowContainer as _};
+use craft_ui::contract::{Bind, BodyCx, FieldLayout, Props as _, Show as _, ShowContainer as _};
 use craft_ui::dialog::{Dialog, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft_ui::sections::{DialogRole, FooterButton};
 use craft_ui::shell::ShellDialogsCx as _;
@@ -280,14 +281,16 @@ pub(crate) fn decimal(text: &str) -> String {
 /// A whole-number field named `label`, kept in `min..=max`.
 pub(crate) fn int_field(ui: &mut Ui, label: &str, value: &mut i32, min: i32, max: i32) {
     let mut shown = Some(f64::from(*value));
-    NumberField::new(label.to_owned(), Bind::bound(&mut shown)).range(f64::from(min)..=f64::from(max)).show(ui);
+    labelled(ui, label.to_owned(), FieldLayout::Beside, |ui| {
+        NumberField::new(label.to_owned(), Bind::bound(&mut shown)).range(f64::from(min)..=f64::from(max)).show(ui)
+    });
     if let Some(v) = shown {
         *value = (v.round() as i32).clamp(min, max);
     }
 }
 
 pub(crate) fn text_field(ui: &mut Ui, label: &str, value: &mut String) {
-    TextField::new(label.to_owned(), Bind::bound(value)).show(ui);
+    labelled(ui, label.to_owned(), FieldLayout::Above, |ui| TextField::new(label.to_owned(), Bind::bound(value)).show(ui));
 }
 
 pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) {

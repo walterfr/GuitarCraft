@@ -3,7 +3,7 @@
 
 use crate::dialogs::Open;
 use craft_ui::buttons::{Button, ToggleButton};
-use craft_ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft_ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _};
 use craft_ui::sections::Section;
 use craft_ui::text::TextField;
 use egui::Ui;
@@ -379,7 +379,8 @@ fn section_text_chord(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mu
         state.draft = beat_text.to_owned();
     }
 
-    TextField::new(crate::i18n::tr("Beat text"), Bind::bound(&mut state.draft)).show(ui);
+    let name = crate::i18n::tr("Beat text");
+    crate::panels::labelled(ui, name.clone(), FieldLayout::Above, |ui| TextField::new(name.clone(), Bind::bound(&mut state.draft)).show(ui));
     ui.horizontal_wrapped(|ui| {
         if action_button(ui, "Apply text", beat.is_some() && is_enabled(doc, "beat.set_text")) {
             ask(out, "beat.set_text", json!({ "text": state.draft }));
@@ -419,7 +420,6 @@ fn section_bars(ui: &mut Ui, doc: &Document, out: &mut Outcome) {
 
 /// Draws the 8-section studio editing palette for the cursor position and returns any command or dialog request.
 pub fn show(ui: &mut Ui, doc: &Document) -> Outcome {
-    ui.set_min_width(236.0);
     let mut out = Outcome::default();
     let c = doc.editor().cursor();
     let (beat, note) = under_cursor(doc);

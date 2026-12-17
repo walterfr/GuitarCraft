@@ -39,6 +39,8 @@ const TITLE: &str = "GuitarCraft";
 const WINDOW: [f32; 2] = [1200.0, 800.0];
 /// Height of the bottom dock.
 const DOCK_HEIGHT: f32 = 200.0;
+/// Width of the editing palette and the inspector: two or three buttons a row, as in the Kotlin app.
+const SIDE_PANEL_WIDTH: f32 = 290.0;
 const WINDOW_MIN: [f32; 2] = [640.0, 480.0];
 
 /// What the window shows and plays.
@@ -294,8 +296,11 @@ impl State {
 }
 
 fn studio_options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    // The row has its full height from the start: centred controls would grow it past the slot's top and cut the display.
+    let row = egui::vec2(ui.available_width(), studio_bar::LCD_HEIGHT);
+    let align = if studio_bar::one_row(ui) { egui::Align::Center } else { egui::Align::Min };
     let action = ui
-        .horizontal(|ui| {
+        .allocate_ui_with_layout(row, egui::Layout::left_to_right(align), |ui| {
             state.file_menu(ui);
             if state.open.is_some() {
                 state.prepare_audio();
@@ -475,8 +480,24 @@ fn help_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTit
     })
 }
 
+/// Lays a palette or inspector out in a column beside the score, at most a third of the window wide.
+fn side_panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = SIDE_PANEL_WIDTH.min(ui.ctx().content_rect().width() / 3.0);
+    let size = egui::vec2(width, ui.available_height());
+    ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
+        ui.set_width(width);
+        add(ui)
+    })
+    .inner
+}
+
+/// Keeps a bottom panel to at most 45 % of the window, so the score stays in sight.
+fn limit_height(ui: &mut Ui) {
+    ui.set_max_height(ui.ctx().content_rect().height() * 0.45);
+}
+
 fn palette_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
-    let outcome = state.open.as_ref().map(|open| edit_palette::show(ui, &open.doc));
+    let outcome = state.open.as_ref().map(|open| side_panel(ui, |ui| edit_palette::show(ui, &open.doc)));
     let Some(outcome) = outcome else { return };
     if let (Some(request), Some(open)) = (outcome.request, &mut state.open) {
         state.commands.exec(&mut open.doc, request.id, &request.args);
@@ -489,7 +510,7 @@ fn palette_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
 
 fn inspector_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let Some(open) = &mut state.open else { return };
-    let out = panels::show_inspector(ui, &mut open.doc);
+    let out = side_panel(ui, |ui| panels::show_inspector(ui, &mut open.doc));
     state.apply(out);
 }
 
@@ -498,12 +519,14 @@ fn dock_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let loop_bars = state.transport.settings.loop_bars;
     let State { open, docks, .. } = state;
     let Some(open) = open else { return };
-    ui.set_min_height(DOCK_HEIGHT);
+    limit_height(ui);
+    ui.set_min_height(DOCK_HEIGHT.min(ui.available_height()));
     let out = docks.show_dock_with_playback(ui, &mut open.doc, playback_bar, loop_bars);
     state.apply(out);
 }
 
 fn tools_panel(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    limit_height(ui);
     egui::ScrollArea::vertical().show(ui, |ui| {
         if let Some(open) = &state.open {
             let bars = i32::try_from(open.doc.score().master_bars.len()).unwrap_or(i32::MAX);

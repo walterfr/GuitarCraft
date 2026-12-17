@@ -350,7 +350,7 @@ fn studio_toolbar_toggles_panels_and_track_chips_switch_track() {
 
 #[test]
 fn editing_palette_applies_dynamics_and_appends_bar() {
-    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1600.0));
+    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 2200.0));
     let bars_before = app.borrow().state.open.as_ref().map(|o| o.doc.score().master_bars.len());
     press(&mut fixture, Key::F2, Modifiers::NONE);
     click_label(&mut fixture, "ff");
@@ -438,4 +438,33 @@ fn the_portuguese_palette_translates_its_toggles_and_keeps_the_note_values() {
     press(&mut fixture, Key::F2, Modifiers::NONE);
     assert!(fixture.by_label("Acidente").is_some() && fixture.by_label("Accidental").is_none());
     assert!(fixture.by_label("1/2").is_some(), "a half note is not a half-tone bend");
+}
+
+#[test]
+fn side_and_bottom_panels_leave_room_for_the_score() {
+    for size in [Vec2::new(1400.0, 900.0), Vec2::new(900.0, 640.0)] {
+        for key in [Key::F2, Key::F5] {
+            let (_, mut fixture) = window_sized(true, size);
+            press(&mut fixture, key, Modifiers::NONE);
+            click_label(&mut fixture, "Toggle Mixer");
+            let score = fixture.by_label("Score").expect("the score region").rect;
+            assert!(score.width() > size.x / 2.0, "{key:?} at {size:?} leaves the score {score:?}");
+            assert!(score.height() > size.y / 4.0, "the mixer at {size:?} leaves the score {score:?}");
+        }
+    }
+}
+
+#[test]
+fn the_status_line_of_the_display_is_above_the_track_strip() {
+    for width in [1400.0, 1200.0, 800.0] {
+        let (_, fixture) = window_sized(true, Vec2::new(width, 900.0));
+        let status = fixture.texts().iter().find(|t| t.text.starts_with("Bar 1/")).expect("the status line is painted");
+        assert!(status.clip.contains_rect(status.rect), "{width}: {:?} is cut by {:?}", status.rect, status.clip);
+        let strip = fixture.by_label("1. Lead Guitar").expect("the first track's chip").rect;
+        assert!(status.rect.bottom() <= strip.top(), "{width}: {:?} runs into {strip:?}", status.rect);
+        assert!(strip.top() - status.rect.bottom() >= 5.0, "{width}: the display's lower edge is cut by {strip:?}");
+        assert!(strip.top() - status.rect.bottom() < strip.height(), "{width}: an empty band above {strip:?}");
+        let last = fixture.by_label("Zoom in").expect("the last button of the bar").rect;
+        assert!(last.right() <= width, "{width}: {last:?} is past the window's edge");
+    }
 }

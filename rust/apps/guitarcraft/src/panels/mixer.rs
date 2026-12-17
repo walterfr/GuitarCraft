@@ -53,7 +53,7 @@ impl Mix {
     pub fn show(&mut self, ui: &mut Ui, score: &Score) -> bool {
         self.sync(score.tracks.len());
         let mut changed = false;
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             for (i, (track, mix)) in score.tracks.iter().zip(&mut self.tracks).enumerate() {
                 ui.horizontal(|ui| {
                     ui.label(format!("{}. {}", i + 1, track.name));

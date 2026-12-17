@@ -147,7 +147,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
 fn active_tab(ui: &mut Ui) -> Tab {
     let id = egui::Id::NULL.with("inspector_active_tab");
     let mut tab = ui.data_mut(|d| *d.get_temp_mut_or_default::<Tab>(id));
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for (candidate, label) in [(Tab::Song, "Song tab"), (Tab::Track, "Track tab")] {
             let mut on = tab == candidate;
             ToggleButton::new(crate::i18n::tr(label), Bind::bound(&mut on)).id_salt(("inspector-tab", label)).show(ui);
@@ -214,7 +214,7 @@ fn bar_time_and_key(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpdate) {
     let ts = mb.time_signature;
     let mut next_num = ts.numerator;
     let mut next_den = ts.denominator;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if let Some(n) = super::number(ui, "Beats per bar", ts.numerator, 1..=32) {
             next_num = n;
         }
@@ -240,7 +240,7 @@ fn bar_time_and_key(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpdate) {
 
 fn bar_marker_and_repeats(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpdate) {
     let current_marker = mb.marker.as_ref().map_or("", |m| m.title.as_str());
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if let Some(next_marker) = super::text(ui, "Section marker", current_marker) {
             if next_marker.trim().is_empty() {
                 update.clear_marker = true;
@@ -252,11 +252,11 @@ fn bar_marker_and_repeats(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpd
             update.clear_marker = true;
         }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         update.is_repeat_start = super::check(ui, "Repeat start", mb.is_repeat_start);
         update.repeat_count = super::number(ui, "Repeat count", mb.repeat_count, 0..=8);
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(crate::i18n::tr("Alternate ending:"));
         for n in 1..=4 {
             let active = mb.alternate_ending_mask & (1 << (n - 1)) != 0;
@@ -329,7 +329,7 @@ fn width(ui: &mut Ui, doc: &mut Document, mb: &MasterBar) -> bool {
     let percent = (mb.width_scale * 100.0).round() as i32;
     let (lo, hi) = ((MasterBar::MIN_WIDTH_SCALE * 100.0).round() as i32, (MasterBar::MAX_WIDTH_SCALE * 100.0).round() as i32);
     let mut changed = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if let Some(p) = super::number(ui, "Bar width %", percent, lo..=hi) {
             doc.editor_mut().set_bar_width_scale(p as f32 / 100.0, None);
             changed = true;
@@ -501,7 +501,7 @@ fn track_tuning(ui: &mut Ui, doc: &mut Document, strings: &[i32]) -> bool {
             }
         }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(crate::i18n::tr("Strings:"));
         ui.push_id("string-count-stepper", |ui| {
             if Button::new("-").enabled(strings.len() > 1).show(ui).clicked() {
@@ -514,7 +514,7 @@ fn track_tuning(ui: &mut Ui, doc: &mut Document, strings: &[i32]) -> bool {
         });
     });
     for (i, &pitch) in strings.iter().enumerate() {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(format!("{}:", i + 1));
             ui.push_id(("string-tune", i), |ui| {
                 if Button::new("-").enabled(pitch > 0).show(ui).clicked() {
