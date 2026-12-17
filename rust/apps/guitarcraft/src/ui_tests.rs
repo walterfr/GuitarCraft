@@ -204,6 +204,25 @@ fn inspector_toggles_grand_staff_and_supports_undo() {
 }
 
 #[test]
+fn a_saved_tuning_applies_to_the_track_and_can_be_deleted() {
+    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 2200.0));
+    let wanted = vec![62, 57, 53, 48, 43, 38];
+    app.borrow_mut().state.change_prefs(|p| crate::settings::save_tuning(&mut p.custom_tunings, "Mine", &wanted));
+    press(&mut fixture, Key::F5, Modifiers::NONE);
+    click_label(&mut fixture, "Track tab");
+    let strings = |app: &Rc<RefCell<App>>| {
+        let b = app.borrow();
+        let open = b.state.open.as_ref().expect("open score");
+        open.doc.score().tracks[open.doc.editor().cursor().track_index].strings.clone()
+    };
+    assert_ne!(strings(&app), wanted);
+    click_label(&mut fixture, "Mine  D2 G2 C3 F3 A3 D4");
+    assert_eq!(strings(&app), wanted);
+    click_label(&mut fixture, "× Mine");
+    assert!(app.borrow().state.files.prefs().custom_tunings.is_empty());
+}
+
+#[test]
 fn every_bottom_dock_tab_opens_and_renders_without_error() {
     let (app, mut fixture) = window(true);
     press(&mut fixture, Key::F9, Modifiers::NONE);
