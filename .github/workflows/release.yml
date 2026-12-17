@@ -13,11 +13,11 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-android-and-tests:
-    name: Build Android APK & Desktop JAR
+  verify:
+    name: Validate tag & version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -26,18 +26,92 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Resolve version
+      - name: Validate tag and Rust workspace version
         id: meta
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW_TAG="${{ inputs.tag }}"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            RAW_TAG="${GITHUB_REF_NAME}"
+            TAG="$REF_NAME"
           fi
-          VERSION="${RAW_TAG#v}"
+          RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+          if ! [[ "$TAG" =~ $RE ]]; then
+            printf 'Invalid release tag %q: expected vMAJOR.MINOR.PATCH[-prerelease]\n' "$TAG" >&2
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          CARGO_VERSION=$(awk '/^\[/{s=($0=="[workspace.package]")} s&&/^version[ ]*=/{gsub(/.*= *"|".*/,"");print;exit}' rust/Cargo.toml)
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            printf 'Tag version %q differs from rust/Cargo.toml [workspace.package] version %q. Bump the Rust workspace version before releasing.\n' "$VERSION" "$CARGO_VERSION" >&2
+            exit 1
+          fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  gate-kotlin:
+    name: Kotlin Tests
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run Kotlin tests
+        run: ./gradlew :core:jvmTest :composeApp:desktopTest :cli:test --no-daemon --stacktrace
+
+  gate-rust:
+    name: Rust Gate
+    needs: verify
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99"
+          components: rustfmt, clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install ALSA headers (cpal, audio output)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+
+      - name: Run fmt, clippy, tests and layer check
+        run: cargo xtask ci
+
+  build-android-and-tests:
+    name: Build Android APK & Desktop JAR
+    needs: [verify, gate-kotlin, gate-rust]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -71,22 +145,26 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          HAS_SIGNING: ${{ steps.signing.outputs.has_signing }}
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           TASKS=":core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug"
-          if [ "${{ steps.signing.outputs.has_signing }}" = "true" ]; then
+          if [ "$HAS_SIGNING" = "true" ]; then
             TASKS="$TASKS :androidApp:assembleRelease :androidApp:bundleRelease"
           fi
-          ./gradlew $TASKS -PappVersion=${{ steps.meta.outputs.version }} --no-daemon --stacktrace
+          ./gradlew $TASKS "-PappVersion=$VERSION" --no-daemon --stacktrace
 
       - name: Stage release artifacts
         shell: bash
+        env:
+          HAS_SIGNING: ${{ steps.signing.outputs.has_signing }}
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           mkdir -p release-assets
-          VERSION="${{ steps.meta.outputs.version }}"
           cp androidApp/build/outputs/apk/debug/androidApp-debug.apk "release-assets/GuitarCraft-v${VERSION}-android-debug.apk"
           DESKTOP_JAR=$(ls composeApp/build/libs/*.jar | head -n 1)
           cp "$DESKTOP_JAR" "release-assets/GuitarCraft-v${VERSION}-desktop.jar"
-          if [ "${{ steps.signing.outputs.has_signing }}" = "true" ]; then
+          if [ "$HAS_SIGNING" = "true" ]; then
             if [ -f androidApp/build/outputs/apk/release/androidApp-release.apk ]; then
               cp androidApp/build/outputs/apk/release/androidApp-release.apk "release-assets/GuitarCraft-v${VERSION}-android-release.apk"
             fi
@@ -108,18 +186,11 @@ jobs:
 
   build-windows:
     name: Build Windows Installer & Portable ZIP
+    needs: [verify, gate-kotlin, gate-rust]
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Resolve version
-        id: meta
-        shell: powershell
-        run: |
-          $raw = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
-          $ver = $raw.TrimStart('v')
-          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@master
@@ -137,7 +208,9 @@ jobs:
 
       - name: Package Windows MSI & Portable ZIP
         shell: powershell
-        run: .\packaging\windows\package.ps1 -Arch x64 -Version "${{ steps.meta.outputs.version }}" -OutDir release-assets
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: .\packaging\windows\package.ps1 -Arch x64 -Version $env:VERSION -OutDir release-assets
 
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v7
@@ -147,22 +220,11 @@ jobs:
 
   build-rust-linux:
     name: Build Linux Packages (.tar.gz, .deb, .rpm)
+    needs: [verify, gate-kotlin, gate-rust]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Resolve version
-        id: meta
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW_TAG="${{ inputs.tag }}"
-          else
-            RAW_TAG="${GITHUB_REF_NAME}"
-          fi
-          VERSION="${RAW_TAG#v}"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@master
@@ -187,7 +249,9 @@ jobs:
 
       - name: Package Linux bundles
         shell: bash
-        run: ./packaging/linux/package.sh --version "${{ steps.meta.outputs.version }}" --out-dir release-assets
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: ./packaging/linux/package.sh --version "$VERSION" --out-dir release-assets
 
       - name: Upload Linux desktop artifacts
         uses: actions/upload-artifact@v7
@@ -197,22 +261,11 @@ jobs:
 
   build-rust-macos:
     name: Build macOS DMG
+    needs: [verify, gate-kotlin, gate-rust]
     runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Resolve version
-        id: meta
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW_TAG="${{ inputs.tag }}"
-          else
-            RAW_TAG="${GITHUB_REF_NAME}"
-          fi
-          VERSION="${RAW_TAG#v}"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@master
@@ -230,7 +283,9 @@ jobs:
 
       - name: Package macOS DMG
         shell: bash
-        run: ./packaging/macos/package.sh --version "${{ steps.meta.outputs.version }}" --out-dir release-assets
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: ./packaging/macos/package.sh --version "$VERSION" --out-dir release-assets
 
       - name: Upload macOS build artifacts
         uses: actions/upload-artifact@v7
@@ -240,8 +295,10 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [build-android-and-tests, build-windows, build-rust-linux, build-rust-macos]
+    needs: [verify, build-android-and-tests, build-windows, build-rust-linux, build-rust-macos]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v8
@@ -258,8 +315,8 @@ jobs:
       - name: Publish Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ needs.build-android-and-tests.outputs.release_tag }}
-          name: GuitarCraft ${{ needs.build-android-and-tests.outputs.release_tag }}
-          prerelease: ${{ contains(needs.build-android-and-tests.outputs.release_tag, '-') }}
+          tag_name: ${{ needs.verify.outputs.release_tag }}
+          name: GuitarCraft ${{ needs.verify.outputs.release_tag }}
+          prerelease: ${{ contains(needs.verify.outputs.release_tag, '-') }}
           generate_release_notes: true
           files: artifacts/*
