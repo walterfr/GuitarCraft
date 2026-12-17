@@ -444,7 +444,7 @@ fn track_transpose_and_fingering(ui: &mut Ui, doc: &mut Document, has_strings: b
             }
         }
         if Button::new(crate::i18n::tr("Optimize fingerings")).enabled(has_strings).show(ui).clicked()
-            && guitarcraft_engine::run(doc, "track.optimize_fingering", &json!({ "selection_only": false })).is_ok()
+            && guitarcraft_engine::run(doc, "track.optimize_fingering", &json!({ "selection_only": doc.editor().selection().is_some() })).is_ok()
         {
             changed = true;
         }

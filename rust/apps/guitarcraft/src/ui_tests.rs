@@ -204,6 +204,30 @@ fn inspector_toggles_grand_staff_and_supports_undo() {
 }
 
 #[test]
+fn palette_offers_frets_up_to_24_and_the_six_and_nine_tuplets() {
+    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1600.0));
+    press(&mut fixture, Key::F2, Modifiers::NONE);
+    {
+        let mut a = app.borrow_mut();
+        let open = a.state.open.as_mut().expect("open score");
+        let track = open.doc.editor().cursor().track_index;
+        assert!(open.doc.score().tracks[track].fret_count >= 22);
+    }
+    click_label(&mut fixture, "21");
+    assert_eq!(cursor_info(&app).2, Some(21), "fret buttons go past 12");
+    click_label(&mut fixture, "Sextuplet");
+    let tuplet = |app: &Rc<RefCell<App>>| {
+        let b = app.borrow();
+        let open = b.state.open.as_ref().expect("open score");
+        let c = open.doc.editor().cursor();
+        open.doc.score().tracks[c.track_index].bars[c.bar_index].voices[c.voice_index].beats[c.beat_index].tuplet.map(|t| (t.enters, t.times))
+    };
+    assert_eq!(tuplet(&app), Some((6, 4)));
+    click_label(&mut fixture, "Nonuplet");
+    assert_eq!(tuplet(&app), Some((9, 8)));
+}
+
+#[test]
 fn a_saved_tuning_applies_to_the_track_and_can_be_deleted() {
     let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 2200.0));
     let wanted = vec![62, 57, 53, 48, 43, 38];
