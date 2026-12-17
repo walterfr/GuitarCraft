@@ -397,3 +397,20 @@ fn cli_edit_runs_steps_and_lists_commands() {
     let list: Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert!(list.as_array().unwrap().len() > 90);
 }
+
+#[test]
+fn cli_convert_checks_track_and_tempo_options() {
+    let sb = Sandbox::new("cli-convert-options");
+    let input = sb.read.join("song.gp");
+    let out = sb.write.join("o.svg");
+    let run = |extra: &[&str]| cli(&[&["convert", path(&input), path(&out)], extra].concat());
+    assert_eq!(run(&["--track", "1", "--tabs-only"]).status.code(), Some(0));
+    let missing = run(&["--track", "99"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Track 99 does not exist"));
+    assert_eq!(run(&["--track", "0"]).status.code(), Some(1));
+    let wav = sb.write.join("o.wav");
+    let tempo = |t: &str| cli(&["convert", path(&input), path(&wav), "--tempo", t]).status.code();
+    assert_eq!(tempo("0"), Some(1));
+    assert_eq!(tempo("1.5"), Some(0));
+}

@@ -13,6 +13,7 @@ cargo build -p guitarcraft-cli --release
 guitarcraft-cli dump-score song.gp5          # canonical JSON
 guitarcraft-cli info song.gp5                # title, artist, tempo, tracks as JSON
 guitarcraft-cli convert song.gp5 song.musicxml   # format from the output extension
+guitarcraft-cli convert song.gp5 bass.pdf --track 2 --tabs-only   # Rust only; .wav takes --tempo <factor>
 guitarcraft-cli commands                     # every editing command and its parameters, as JSON
 guitarcraft-cli edit song.gp5 out.gp navigate.go_to bar=2 string=1 -- note.set_fret fret=9 -- bar.append
 guitarcraft-cli play song.gp5 [font.sf2]      # default audio output; then audio-thread load and latency
@@ -45,7 +46,7 @@ Both roots are required and must be existing directories; otherwise usage is pri
 | Tool | Arguments | Result |
 |---|---|---|
 | `score_info` | `path` | JSON text: title, artist, tempo, tracks (name, strings, tuning as MIDI pitches high to low, bars, notes) |
-| `convert` | `input`, `output` | Writes the format given by the output extension: `.gp .musicxml .mid .txt .svg .pdf .wav` (Rust binary: the same) |
+| `convert` | `input`, `output` | Writes the format given by the output extension: `.gp .musicxml .mid .txt .svg .pdf .wav` (Rust binary: the same, plus `.png`, and optional `track` (1-based, `.txt .svg .pdf .png`), `tabs_only` (`.svg .pdf .png`) and `tempo` (speed factor, `.wav`); a track that does not exist or a tempo that is not positive is an error) |
 | `transpose` | `input`, `output`, `semitones` | Transposes all pitched tracks; output must be `.gp` or `.musicxml` |
 | `list_commands` (Rust only) | none | JSON: every editing command with id, label, menu, shortcut and typed parameters |
 | `edit` (Rust only) | `input`, `output`, `steps` | Runs `[{"command": id, "args": {...}}]` in order, then writes like `convert`; stops at the first failing step, naming it |

@@ -3,7 +3,7 @@
 use std::fs;
 
 use craft_mcp_server::{Effect, Tools, check_arguments, object, string, text_result, tool};
-use guitarcraft_engine::{Document, export};
+use guitarcraft_engine::{Document, ExportOptions, export};
 use guitarcraft_model::Score;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -28,7 +28,7 @@ impl AutomationTools {
             "score_info" => score_info(self.load(string_arg(args, "path")?)?.score()),
             "convert" => {
                 let doc = self.load(string_arg(args, "input")?)?;
-                self.write(doc.score(), string_arg(args, "output")?)
+                self.write(doc.score(), string_arg(args, "output")?, &export_options(args)?)
             }
             "transpose" => {
                 let semitones = args["semitones"].as_i64().ok_or("Missing integer 'semitones'")?;
@@ -40,14 +40,14 @@ impl AutomationTools {
                 }
                 let mut doc = self.load(string_arg(args, "input")?)?;
                 doc.editor_mut().transpose_score(semitones);
-                self.write(doc.score(), output)
+                self.write(doc.score(), output, &ExportOptions::default())
             }
             "list_commands" => serde_json::to_string(&command_list()).map_err(|e| e.to_string()),
             "edit" => {
                 let output = string_arg(args, "output")?;
                 let mut doc = self.load(string_arg(args, "input")?)?;
                 let count = run_steps(&mut doc, &args["steps"])?;
-                self.write(doc.score(), output).map(|wrote| format!("Ran {count} command(s). {wrote}"))
+                self.write(doc.score(), output, &ExportOptions::default()).map(|wrote| format!("Ran {count} command(s). {wrote}"))
             }
             _ => Err(format!("Unknown tool: {name}")),
         }
@@ -62,8 +62,8 @@ impl AutomationTools {
         Document::from_bytes(&bytes)
     }
 
-    fn write(&self, score: &Score, raw: &str) -> Result<String, String> {
-        let bytes = export(score, &extension(raw))?;
+    fn write(&self, score: &Score, raw: &str, options: &ExportOptions) -> Result<String, String> {
+        let bytes = export(score, &extension(raw), options)?;
         let path = self.policy.writable(raw)?;
         fs::write(&path, bytes).map_err(|e| format!("Cannot write {raw}: {e}"))?;
         Ok(format!("Wrote {}", display(&path)))
@@ -91,8 +91,13 @@ impl Tools for AutomationTools {
             tool(
                 "convert",
                 "Convert score",
-                "Convert a score. Output format from extension: .gp .musicxml .mid .wav .txt .svg .pdf.",
-                object(json!({"input": input, "output": output}), &["input", "output"]),
+                "Convert a score. Output format from extension: .gp .musicxml .mid .wav .txt .svg .pdf .png. Optional: track (1-based, for .txt .svg .pdf .png), \
+                 tabs_only (no standard notation in .svg .pdf .png), tempo (speed factor for .wav, 1 = written tempo).",
+                object(
+                    json!({"input": input, "output": output, "track": {"type": "integer", "minimum": 1}, "tabs_only": {"type": "boolean"},
+                        "tempo": {"type": "number", "exclusiveMinimum": 0}}),
+                    &["input", "output"],
+                ),
                 Effect::Files,
             ),
             tool(
@@ -135,6 +140,23 @@ impl Tools for AutomationTools {
             Err(message) => text_result(message, true),
         }
     }
+}
+
+/// The optional `track` (1-based), `tabs_only` and `tempo` (speed factor, `.wav`) arguments of `convert`.
+fn export_options(args: &Value) -> Result<ExportOptions, String> {
+    let mut options = ExportOptions::default();
+    if let Some(track) = args.get("track").filter(|v| !v.is_null()) {
+        let track = track.as_u64().filter(|t| *t >= 1).ok_or("'track' must be an integer of 1 or more")?;
+        options.track = usize::try_from(track - 1).map_err(|_| "'track' is too large".to_owned())?;
+    }
+    if let Some(tabs_only) = args.get("tabs_only").filter(|v| !v.is_null()) {
+        options.standard_notation = !tabs_only.as_bool().ok_or("'tabs_only' must be true or false")?;
+    }
+    if let Some(tempo) = args.get("tempo").filter(|v| !v.is_null()) {
+        let tempo = tempo.as_f64().filter(|t| t.is_finite() && *t > 0.0).ok_or("'tempo' must be a positive number")?;
+        options.tempo_scale = tempo as f32;
+    }
+    Ok(options)
 }
 
 fn string_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {

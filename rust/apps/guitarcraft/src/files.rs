@@ -15,7 +15,7 @@ use craft_ui::contract::{Show as _, Trigger};
 use craft_ui::menu::Menu;
 use egui::{Context, Key, KeyboardShortcut, Modifiers, Ui, ViewportCommand};
 use guitarcraft_edit::ScoreEditor;
-use guitarcraft_engine::{Document, EXPORT_EXTENSIONS, export};
+use guitarcraft_engine::{Document, EXPORT_EXTENSIONS, ExportOptions, export};
 use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -340,7 +340,7 @@ impl State {
 
     fn write_score(&mut self, path: &Path, then: Option<Action>) {
         let Some(open) = &mut self.open else { return };
-        let written = export(open.doc.score(), SAVE_EXTENSION).and_then(|bytes| write_file(path, &bytes));
+        let written = export(open.doc.score(), SAVE_EXTENSION, &ExportOptions::default()).and_then(|bytes| write_file(path, &bytes));
         if self.report(written).is_none() {
             return;
         }
@@ -374,7 +374,14 @@ impl State {
             return;
         };
         let target = if extension_in(path, EXPORT_EXTENSIONS).is_some() { path.to_path_buf() } else { path.with_extension(&ext) };
-        let written = export(open.doc.score(), &ext).and_then(|bytes| write_file(&target, &bytes));
+        let options = ExportOptions {
+            track: open.track,
+            standard_notation: open.view.standard(),
+            mix: self.docks.mix_state(),
+            tempo_scale: (self.transport.settings.tempo_pct / 100.0) as f32,
+            ..ExportOptions::default()
+        };
+        let written = export(open.doc.score(), &ext, &options).and_then(|bytes| write_file(&target, &bytes));
         if self.report(written).is_some() {
             self.problem = Some(format!("Exported {}", target.display()));
         }
@@ -518,7 +525,7 @@ mod tests {
     fn every_export_extension_is_written_and_every_import_extension_is_listed_once() {
         let score = ScoreEditor::blank_score("t", 120, 1);
         for ext in EXPORT_EXTENSIONS {
-            assert!(export(&score, ext).is_ok_and(|b| !b.is_empty()), "{ext}");
+            assert!(export(&score, ext, &ExportOptions::default()).is_ok_and(|b| !b.is_empty()), "{ext}");
             assert_eq!(extension_in(Path::new(&format!("a.{}", ext.to_uppercase())), EXPORT_EXTENSIONS).as_deref(), Some(*ext));
         }
         let mut seen = IMPORT_EXTENSIONS.to_vec();
@@ -530,7 +537,7 @@ mod tests {
     #[test]
     fn what_save_writes_opens_again() {
         let score = ScoreEditor::blank_score("t", 120, 2);
-        let bytes = export(&score, SAVE_EXTENSION).unwrap_or_default();
+        let bytes = export(&score, SAVE_EXTENSION, &ExportOptions::default()).unwrap_or_default();
         assert!(Document::from_bytes(&bytes).is_ok_and(|d| d.score().master_bars.len() == 2));
     }
 

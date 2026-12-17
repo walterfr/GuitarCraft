@@ -50,18 +50,47 @@ impl Document {
     }
 }
 
-/// The score written in the format of `extension` (case ignored, no dot), with the defaults of the Kotlin app:
-/// track 0, standard notation, A4 pages and 4 bars a line of text tablature. WAV is 44.1 kHz stereo with every track audible at full tempo.
-pub fn export(score: &Score, extension: &str) -> Result<Vec<u8>, String> {
-    match extension.to_ascii_lowercase().as_str() {
+/// What the page and audio formats of [`export`] show: the Kotlin app writes the active track, the current notation view and the live mixer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportOptions {
+    /// Track written by `.txt .svg .pdf .png` (0-based).
+    pub track: usize,
+    /// Standard notation above the tablature in `.svg .pdf .png`.
+    pub standard_notation: bool,
+    pub page_size: PageSize,
+    /// Mute, solo and volumes of `.wav`.
+    pub mix: TrackMixState,
+    /// Playback speed of `.wav`: 1.0 is the written tempo; must be finite and positive.
+    pub tempo_scale: f32,
+}
+
+impl Default for ExportOptions {
+    /// Track 0, standard notation, A4, every track audible, original tempo.
+    fn default() -> Self {
+        Self { track: 0, standard_notation: true, page_size: PageSize::A4, mix: TrackMixState::default(), tempo_scale: 1.0 }
+    }
+}
+
+/// The score written in the format of `extension` (case ignored, no dot); `.txt` has 4 bars a line, `.wav` is 44.1 kHz stereo.
+/// An out-of-range `track` (page formats) or a bad `tempo_scale` (`.wav`) is an error, not a fallback.
+pub fn export(score: &Score, extension: &str, options: &ExportOptions) -> Result<Vec<u8>, String> {
+    let extension = extension.to_ascii_lowercase();
+    if matches!(extension.as_str(), "txt" | "svg" | "pdf" | "png") && options.track >= score.tracks.len() {
+        return Err(format!("Track {} does not exist: the score has {} track(s)", options.track + 1, score.tracks.len()));
+    }
+    if extension == "wav" && !(options.tempo_scale.is_finite() && options.tempo_scale > 0.0) {
+        return Err(format!("Tempo scale must be a positive number, got {}", options.tempo_scale));
+    }
+    let page = || render(score, options.track, options.standard_notation, options.page_size);
+    match extension.as_str() {
         "gp" => guitarcraft_gp_format::write_gp(score).map_err(|e| e.to_string()),
         "musicxml" => Ok(guitarcraft_formats::write_musicxml(score).into_bytes()),
-        "txt" => Ok(guitarcraft_export::write_ascii(score, 0, 4).into_bytes()),
-        "svg" => Ok(guitarcraft_export::write_svg(&render(score, 0, true, PageSize::A4)).into_bytes()),
-        "pdf" => Ok(guitarcraft_export::write_pdf(&render(score, 0, true, PageSize::A4))),
-        "png" => guitarcraft_export::write_png(&render(score, 0, true, PageSize::A4)),
+        "txt" => Ok(guitarcraft_export::write_ascii(score, options.track, 4).into_bytes()),
+        "svg" => Ok(guitarcraft_export::write_svg(&page()).into_bytes()),
+        "pdf" => Ok(guitarcraft_export::write_pdf(&page())),
+        "png" => guitarcraft_export::write_png(&page()),
         "mid" => Ok(guitarcraft_playback::write_midi(score)),
-        "wav" => Ok(guitarcraft_playback::render_wav(score, guitarcraft_playback::DEFAULT_SAMPLE_RATE, &TrackMixState::default(), 1.0)),
+        "wav" => Ok(guitarcraft_playback::render_wav(score, guitarcraft_playback::DEFAULT_SAMPLE_RATE, &options.mix, options.tempo_scale)),
         other => Err(format!("Unsupported output extension '.{other}' (use .gp .musicxml .mid .wav .txt .svg .pdf .png)")),
     }
 }
