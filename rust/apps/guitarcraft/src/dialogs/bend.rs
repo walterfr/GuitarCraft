@@ -4,7 +4,8 @@ use super::curve::{Curve, CurveBody};
 use super::{Body, note_under_cursor};
 use guitarcraft_engine::Document;
 
-const PRESETS: &[(&str, &[(i32, i32)])] = &[
+/// Preset names are English keys; the curve dialog translates them for display.
+pub(super) const PRESETS: &[(&str, &[(i32, i32)])] = &[
     ("Clear", &[]),
     ("1/2", &[(0, 0), (50, 50), (100, 50)]),
     ("Full", &[(0, 0), (50, 100), (100, 100)]),

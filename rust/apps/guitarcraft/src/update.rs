@@ -1,5 +1,6 @@
 //! In-app update check and self-update dialogs backed by `craft-update`.
 
+use crate::i18n::tr_fmt;
 use craft_ui::dialog::{DialogHost, DialogResult};
 use craft_update::App;
 use craft_update::stack_dialogs::{CheckChoice, UpdateCheckDialog, UpdatePromptDialog};
@@ -29,9 +30,14 @@ pub struct UpdateState {
     dialogs: DialogHost,
 }
 
+/// Words the updater's own messages (its prompt notes) in the interface language.
+fn translate(text: &str, args: &[(&str, &str)]) -> String {
+    tr_fmt(text, args)
+}
+
 impl Default for UpdateState {
     fn default() -> Self {
-        Self { updater: Updater::new(&APP, env!("CARGO_PKG_VERSION")), dialogs: DialogHost::new() }
+        Self { updater: Updater::new(&APP, env!("CARGO_PKG_VERSION")).with_translator(translate), dialogs: DialogHost::new() }
     }
 }
 
@@ -39,7 +45,7 @@ impl UpdateState {
     /// Offline update state using a custom check source for tests.
     #[cfg(test)]
     pub fn with_source(source: craft_update::updater::CheckSource) -> Self {
-        Self { updater: Updater::new(&APP, env!("CARGO_PKG_VERSION")).with_source(source), dialogs: DialogHost::new() }
+        Self { updater: Updater::new(&APP, env!("CARGO_PKG_VERSION")).with_translator(translate).with_source(source), dialogs: DialogHost::new() }
     }
 
     /// Enables or disables network update checks.
@@ -144,6 +150,23 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn update_words_and_notes_are_worded_in_the_interface_language() {
+        use crate::i18n::{LanguageChoice, set_thread_language};
+        use craft_update::stack_dialogs::UpdateWords;
+        set_thread_language(Some(LanguageChoice::PtBr));
+        let words = crate::i18n::host().words().set::<UpdateWords>();
+        assert_eq!(std::borrow::Cow::<str>::from(words.later.clone()), "Mais tarde");
+        assert_eq!(words.up_to_date.fill(&[("app", "GuitarCraft"), ("running", "1.0")]), "O GuitarCraft 1.0 é a versão mais recente.");
+        assert_eq!(
+            super::translate("The update could not be installed: {reason}", &[("reason", "disk")]),
+            "Não foi possível instalar a atualização: disk"
+        );
+        set_thread_language(Some(LanguageChoice::En));
+        assert_eq!(super::translate("The update could not be installed: {reason}", &[("reason", "disk")]), "The update could not be installed: disk");
+        set_thread_language(None);
+    }
 
     #[test]
     fn app_metadata_matches_guitarcraft_identity() {

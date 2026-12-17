@@ -274,4 +274,337 @@
 
 # ---- dialogs, printing, tools, transport and updates ----
 
+# dialogs
+	Apply	Aplicar
+	Remove change	Remover alteração
+	Tick what changes from this beat on.	Marque o que muda a partir deste tempo.
+	Volume (0-127)	Volume (0-127)
+	Pan (0 left, 64 centre, 127 right)	Pan (0 esquerda, 64 centro, 127 direita)
+	{name} value	{name}: valor
+	Complete or trim with rests	Completar ou cortar com pausas
+	Rearrange current track	Reorganizar faixa atual
+	Every bar has the exact length of its time signature.	Todos os compassos têm a duração exata da fórmula de compasso.
+	{count} bars with the wrong length. Choose one to go to it.	Compassos com duração incorreta: {count}. Escolha um para ir até ele.
+	too long	longo demais
+	too short	curto demais
+	Track {track} · Bar {bar} · Voice {voice}: {actual} of {expected} beats ({diff} beats, {kind})	Faixa {track} · Compasso {bar} · Voz {voice}: {actual} de {expected} tempos ({diff} tempos, {kind})
+	{whole}.{frac}	{whole},{frac}
+	Clear	Limpar
+	1/2	1/2 tom
+	Full	1 tom
+	Full and release	1 tom e volta
+	Pre-bend and release	Pré-bend e volta
+	1 1/2	1 1/2 tom
+	Dip (-1)	Dip (-1)
+	Dive (-3)	Dive (-3)
+	Dive bomb (-6)	Dive bomb (-6)
+	Scoop	Scoop
+	Pull (+1)	Pull (+1)
+	Curve editor, {count} points, peak {peak}	Editor de curva, {count} pontos, pico {peak}
+	{value} tone	{value} tom
+	Peak: {peak}. Click the grid to add a point, drag a point to move it, or use the fields below.	Pico: {peak}. Clique na grade para adicionar um ponto, arraste um ponto para movê-lo ou use os campos abaixo.
+	Point {n}	Ponto {n}
+	Position (%)	Posição (%)
+	Value (1/100 tone)	Valor (1/100 de tom)
+	Remove point	Remover ponto
+	Add point	Adicionar ponto
+	Remove grace note	Remover apojatura
+	Fret (0-{max})	Casa (0-{max})
+	Length	Duração
+	Position	Posição
+	Before the beat	Antes do tempo
+	On the beat	No tempo
+	Joined by	Ligada por
+	Nothing	Nada
+	Hammer-on or pull-off	Hammer-on ou pull-off
+	Track: {track}. Syllables separated by spaces or hyphens, one per note (rests are skipped), from the bar given.	Faixa: {track}. Sílabas separadas por espaços ou hífens, uma por nota (as pausas são ignoradas), a partir do compasso indicado.
+	Bar of line {n}	Compasso da linha {n}
+	Line {n}	Linha {n}
+	Add line	Adicionar linha
+	No scale found for the notes of this track.	Nenhuma escala encontrada para as notas desta faixa.
+	{root} {scale}: {matched} of {total} notes, {percent}%	{root} {scale}: {matched} de {total} notas, {percent}%
+	Major	maior
+	Natural Minor	menor natural
+	Minor Pentatonic	pentatônica menor
+	Major Pentatonic	pentatônica maior
+	Blues	blues
+	Dorian	dórico
+	Phrygian	frígio
+	Lydian	lídio
+	Mixolydian	mixolídio
+	Harmonic Minor	menor harmônica
+	Melodic Minor	menor melódica
+	Locrian	lócrio
+	Save section	Salvar seção
+	Remove section	Remover seção
+	Filter sections	Filtrar seções
+	No sections in the score.	Nenhuma seção na partitura.
+	No section matches the filter.	Nenhuma seção corresponde ao filtro.
+	Bar {n}: {title}	Compasso {n}: {title}
+	Section of bar {n}	Seção do compasso {n}
+	Section title (Intro, Verse, Chorus…)	Título da seção (Intro, Verso, Refrão…)
+	SoundFont (.sf2)	SoundFont (.sf2)
+	Choose .sf2 file…	Escolher arquivo .sf2…
+	Use built-in sound	Usar som integrado
+	In use: {path}	Em uso: {path}
+	In use: the built-in sound	Em uso: o som integrado
+	A SoundFont is a file of recorded instruments. Download a free General MIDI .sf2 with a licence that allows it, choose it here, and the playback uses it. The choice is remembered.	Uma SoundFont é um arquivo de instrumentos gravados. Baixe um .sf2 General MIDI gratuito com uma licença que permita isso, escolha-o aqui e a reprodução passa a usá-lo. A escolha fica salva.
+	Chord {name}	Acorde {name}
+	Use chord	Usar acorde
+	Remove chord	Remover acorde
+	Chosen: {name}	Escolhido: {name}
+	This beat: {name}	Este tempo: {name}
+	This beat has no chord.	Este tempo não tem acorde.
+	All	Todos
+@msg	Open a score first	Abra uma partitura primeiro
+@msg	Put the cursor on a beat to change tempo or mix there	Coloque o cursor em um tempo para alterar o andamento ou o mix ali
+@msg	Put the cursor on a note to edit its bend	Coloque o cursor em uma nota para editar o bend dela
+@msg	Put the cursor on a beat to give it a chord	Coloque o cursor em um tempo para dar um acorde a ele
+@msg	Put the cursor on a note to give it a grace note	Coloque o cursor em uma nota para dar uma apojatura a ela
+@msg	There is no track	Não há faixa
+@msg	Put the cursor on a beat to edit its whammy bar	Coloque o cursor em um tempo para editar a alavanca dele
+
+# printing
+	Print	Imprimir
+	Untitled	Sem título
+	Paper size	Tamanho do papel
+	Standard notation	Notação padrão
+	Sending print job…	Enviando trabalho de impressão…
+	Finding printers…	Procurando impressoras…
+	No printers available.	Nenhuma impressora disponível.
+	{title} · {count} page	{title} · {count} página
+	{title} · {count} pages	{title} · {count} páginas
+	{title} · {track} · {count} page	{title} · {track} · {count} página
+	{title} · {track} · {count} pages	{title} · {track} · {count} páginas
+@msg	Print job worker stopped.	O processo de impressão parou.
+@msg	Nothing to print	Nada para imprimir
+@msg	No printers available	Nenhuma impressora disponível
+@msg	Sent {title} to {printer}	{title} enviado para {printer}
+@msg	Cannot print {title} on {printer}: {err}	Não foi possível imprimir {title} em {printer}: {err}
+@msg	Cannot start print job: {err}	Não foi possível iniciar a impressão: {err}
+
+# tools and transport
+	Listening… play a single note.	Ouvindo… toque uma nota por vez.
+	in tune	afinado
+	flat, tune up	baixo, afine para cima
+	sharp, tune down	alto, afine para baixo
+	{note} · {hz} Hz · {cents} cents · {word}	{note} · {hz} Hz · {cents} cents · {word}
+	Nearest string in {tuning}: {string}	Corda mais próxima em {tuning}: {string}
+	Tuner needle, {cents} cents	Ponteiro do afinador, {cents} cents
+	Backing track waveform, at {pct}%	Forma de onda da backing track, em {pct}%
+	Backing track waveform	Forma de onda da backing track
+	{name} · plays at its own speed, so it stays in step with the score at 100 % tempo	{name} · toca na própria velocidade, então fica em sincronia com a partitura com o andamento a 100 %
+	Tempo (bpm)	Andamento (bpm)
+	Standard E	Padrão E
+	Drop D	Drop D
+	Half-Step Down Eb	Meio tom abaixo Eb
+	DADGAD	DADGAD
+	4-String Bass	Baixo de 4 cordas
+	Tempo {pct}%	Andamento {pct}%
+	Tempo (%)	Andamento (%)
+	Loop from bar	Repetir do compasso
+	Loop to bar	Repetir até o compasso
+	Loop these bars	Repetir estes compassos
+	Clear loop	Limpar repetição
+	Speed trainer	Treino de velocidade
+	Start (%)	Início (%)
+	Step (%)	Passo (%)
+	Every N loops	A cada N repetições
+	Maximum (%)	Máximo (%)
+@msg	Cannot read {name}: {e}	Não foi possível ler {name}: {e}
+@msg	{name} has no audio	{name} não tem áudio
+@msg	No audio output device	Nenhum dispositivo de saída de áudio
+@msg	Cannot read the audio output's format: {e}	Não foi possível ler o formato da saída de áudio: {e}
+@msg	The audio output uses {other} samples, which this player does not write	A saída de áudio usa amostras {other}, que este player não grava
+@msg	Cannot start the audio output: {e}	Não foi possível iniciar a saída de áudio: {e}
+@msg	Cannot open the audio output: {e}	Não foi possível abrir a saída de áudio: {e}
+@msg	No microphone found	Nenhum microfone encontrado
+@msg	Cannot read the microphone's format (is access allowed?): {e}	Não foi possível ler o formato do microfone (o acesso está liberado?): {e}
+@msg	The microphone uses {other} samples, which this tuner does not read	O microfone usa amostras {other}, que este afinador não lê
+@msg	Cannot start the microphone (is access allowed?): {e}	Não foi possível iniciar o microfone (o acesso está liberado?): {e}
+@msg	Cannot open the microphone: {e}	Não foi possível abrir o microfone: {e}
+
+# updates (craft-update notes also serve as its dialog words)
+	The update failed unexpectedly.	A atualização falhou inesperadamente.
+	The update stopped unexpectedly.	A atualização parou inesperadamente.
+	Couldn't start the update ({error})	Não foi possível iniciar a atualização ({error})
+	Save or close your open work first; the update restarts the app.	Salve ou feche seu trabalho aberto primeiro; a atualização reinicia o aplicativo.
+	Cannot auto-update this installation type. Please download manually.	Não é possível atualizar automaticamente este tipo de instalação. Baixe manualmente.
+	Update ready. Close {app} to install it.	Atualização pronta. Feche o {app} para instalá-la.
+	The update is installed. Close {app} to finish; it restarts by itself.	A atualização foi instalada. Feche o {app} para concluir; ele reinicia sozinho.
+	The update could not be installed: {reason}	Não foi possível instalar a atualização: {reason}
+
+# craft-ui, craft-print, craft-update and craft-dialogs words, by id
+@id	common.dontShowAgain	Não mostrar novamente
+@id	common.resetToDefault	Restaurar padrão
+@id	common.resetToValue	Restaurar padrão: {value}
+@id	common.recording	Gravando
+@id	updateDialog.availableTitle	Atualização disponível
+@id	updateDialog.updateBadge	Atualização
+@id	updateDialog.availableWithFixes	O {app} {version} está disponível com os recursos mais recentes e correções de bugs.
+@id	updateDialog.updateAndRestart	Atualizar e reiniciar
+@id	updateDialog.restartToUpdate	Reiniciar para atualizar
+@id	updateDialog.saveAndUpdate	Salvar e atualizar
+@id	updateDialog.saving	Salvando seu trabalho…
+@id	updateDialog.download	Baixar
+@id	updateDialog.later	Mais tarde
+@id	updateDialog.whatsNew	Novidades
+@id	updateDialog.releasesListed	Todas as versões estão listadas em
+@id	updateDialog.versionLineTo	v{running} para {version}
+@id	updateDialog.byDeveloper	por {developer}
+@id	updateDialog.installing	Instalando…
+@id	updateDialog.checkTitle	Verificar atualizações
+@id	updateDialog.checking	Verificando atualizações…
+@id	updateDialog.upToDate	O {app} {running} é a versão mais recente.
+@id	updateDialog.failed	A verificação de atualização falhou.
+@id	updateDialog.rateLimited	O limite de requisições do GitHub foi atingido. Tente novamente mais tarde.
+@id	updateDialog.checkAgain	Verificar novamente
+@id	updateDialog.checkNow	Verificar agora
+@id	updateDialog.notChecked	As atualizações ainda não foram verificadas.
+@id	updateDialog.releaseNotes	Notas da versão
+@id	updateDialog.managed	O {app} {running} segue a versão escolhida no launcher, então não se atualiza sozinho.
+@id	updateDialog.off	As verificações de atualização estão desativadas no {app}.
+@id	updateDialog.updated	O {app} foi atualizado para a versão {version}.
+@id	printPanel.title	Configurações de impressão
+@id	printPanel.printer	Impressora
+@id	printPanel.selectPrinter	Selecione uma impressora
+@id	printPanel.refresh	Atualizar
+@id	printPanel.copies	Cópias
+@id	printPanel.printerDefault	Padrão da impressora
+@id	printPanel.duplex	Frente e verso
+@id	printPanel.oneSided	Um lado
+@id	printPanel.longEdge	Borda longa
+@id	printPanel.shortEdge	Borda curta
+@id	printPanel.grayscale	Tons de cinza
+@id	printPanel.printInGrayscale	Imprimir em tons de cinza
+@id	printPanel.printSettings	Configurações de impressão…
+@id	printPanel.orientation	Orientação
+@id	printPanel.portrait	Retrato
+@id	printPanel.landscape	Paisagem
+@id	printPanel.pageInDriver	definido em Configurações de impressão…
+@id	printPanel.setup	Configurar…
+@id	printPanel.collate	Intercalar
+@id	printPanel.properties	Propriedades…
+@id	printPanel.saveAsPdf	Salvar como PDF
+@id	printPanel.defaultMark	(padrão)
+@id	printPanel.searchPrinters	Buscar impressoras
+@id	printPanel.noPrintersMatch	Nenhuma impressora corresponde.
+@id	menuBar.label	Menu principal
+@id	menu.barAll	Menu
+@id	menu.barCompanion	Barra de menus
+@id	menu.barSearch	Pesquisar menus
+@id	menu.barNoMatches	Nenhum comando correspondente
+@id	help.helpCenter	Ajuda do {app}
+@id	help.keyboardShortcuts	Atalhos de teclado…
+@id	help.reportBug	Relatar um bug…
+@id	help.reportIssue	Relatar um problema…
+@id	help.systemInfo	Informações do sistema…
+@id	help.about	Sobre o {app}
+@id	theme.menu	Aparência
+@id	theme.system	Seguir o sistema
+@id	theme.toggle	Próximo modo
+@id	theme.settings	Configurações de aparência…
+@id	commandPalette.search	Pesquisar comandos
+@id	commandPalette.placeholder	Pesquisar comandos, ferramentas e painéis…
+@id	commandPalette.list	Comandos
+@id	commandPalette.empty	Nenhum comando correspondente
+@id	commandPalette.count	{shown} de {n} resultados. Continue digitando para refinar.
+@plural	{n} result|{n} results	{n} resultado|{n} resultados
+@plural	{n} item|{n} items	{n} item|{n} itens
+@plural	{n} session has unsaved changes:|{n} sessions have unsaved changes:	{n} sessão tem alterações não salvas:|{n} sessões têm alterações não salvas:
+@id	search.remove	remover, excluir, apagar, limpar, remove, delete
+@id	search.text	texto, text, type
+@id	search.color	cor, color, colour
+@id	search.duplicate	duplicar, clonar, duplicate, clone
+@id	search.zoom	zoom, ampliar, magnify
+@id	search.rotate	girar, rotacionar, rotate, turn
+@id	search.scale	escala, redimensionar, scale, resize
+@id	search.preferences	preferências, configurações, preferences, settings
+@id	search.font	fonte, tipografia, font, typeface
+@id	appShell.document	Documento
+@id	appShell.documentTabs	Abas de documentos
+@id	appShell.options	Opções
+@id	appShell.moveBar	Mover barra
+@id	appShell.screenMode	Modo de tela
+@id	captionButton.minimize	Minimizar
+@id	captionButton.maximize	Maximizar
+@id	captionButton.restore	Restaurar
+@id	titleBar.name	Barra de título
+@id	titleBar.unsaved	Alterações não salvas
+@id	titleBar.editedTitle	{title} — Editado
+@id	bars.barTool	Barra de ferramentas
+@id	bars.barOptions	Opções
+@id	bars.itemsActions	Ações
+@id	bars.itemsMore	Mais
+@id	textField.clear	Limpar
+@id	textField.presets	Predefinições
+@id	textField.slider	Controle deslizante
+@id	textField.mixed	Misto
+@id	textField.rangeInteger	É necessário um número inteiro entre {low} e {high}. O valor mais próximo foi inserido.
+@id	textField.rangeValue	É necessário um valor entre {low} e {high}. O valor mais próximo foi inserido.
+@id	textField.rangeNumber	É necessário um número entre {low} e {high}. O valor mais próximo foi inserido.
+@id	unsaved.title	Alterações não salvas
+@id	unsaved.closing	Deseja salvar as alterações feitas em “{name}” antes de fechar?
+@id	unsaved.quitting	Deseja salvar as alterações feitas em “{name}” antes de sair?
+@id	unsaved.reverting	Reverter “{name}” para a última versão salva? Suas alterações serão perdidas.
+@id	unsaved.dontSave	Não salvar
+@id	unsaved.revert	Reverter
+@id	unsaved.applyToAll	Aplicar a todos
+@id	prompt.confirmDeleteTitle	Excluir
+@id	prompt.delete	Excluir
+@id	prompt.discard	Excluir
+@id	prompt.confirmDeleteOne	Excluir {name}?
+@id	prompt.confirmDeleteMany	Excluir {things}? {names}
+@id	prompt.damagedTitle	Arquivo danificado
+@id	prompt.damagedMessage	“{name}” tem dados danificados. Abrir mesmo assim?
+@id	prompt.openAnyway	Abrir mesmo assim
+@id	prompt.changedOnDiskTitle	Arquivo alterado
+@id	prompt.changedOnDiskMessage	“{name}” foi alterado por outro aplicativo depois de ser aberto ou salvo aqui.
+@id	prompt.changedOnDiskDetail	Substitua-o por este documento ou cancele e use Salvar como para manter ambos.
+@id	prompt.replace	Substituir
+@id	prompt.replaceFileTitle	Substituir arquivo
+@id	prompt.replaceFileMessage	“{name}” já existe. Substituir?
+@id	prompt.replaceFileDetail	O nome na janela de salvar era “{answered}”.
+@id	prompt.customTitle	Confirmar
+@id	recovery.title	Recuperar trabalho não salvo
+@id	recovery.message	“{name}” tem alterações não salvas de uma execução anterior, salvas automaticamente {age}.
+@id	recovery.recover	Recuperar
+@id	recovery.discard	Descartar
+@id	recovery.protected	Protegido por senha
+@id	recovery.later	Agora não
+@id	jobProgress.hide	Continuar em segundo plano
+@id	fileChooser.openTitle	Abrir
+@id	fileChooser.saveTitle	Salvar como
+@id	fileChooser.folderTitle	Escolher uma pasta
+@id	fileChooser.open	Abrir
+@id	fileChooser.choose	Escolher
+@id	fileChooser.location	Caminho da pasta
+@id	fileChooser.path	Pasta
+@id	fileChooser.home	Início
+@id	fileChooser.entries	Arquivos e pastas
+@id	fileChooser.name	Nome do arquivo
+@id	fileChooser.types	Tipo de arquivo
+@id	fileChooser.allFiles	Todos os arquivos
+@id	fileChooser.loading	Lendo a pasta…
+@id	fileChooser.empty	Nenhum item para mostrar.
+@id	fileChooser.cantRead	Não foi possível ler esta pasta: {error}
+@id	fileChooser.notFound	{name} não foi encontrado.
+@id	fileChooser.truncated	Mostrando os primeiros {count} itens.
+@id	fileService.replaceTitle	Substituir
+@id	fileService.replaceQuestion	“{name}” já existe. Substituir?
+@id	fileService.replace	Substituir
+@id	fileService.unavailable	Nenhuma janela de arquivos pode abrir: {cause}. Instale o xdg-desktop-portal com um backend (xdg-desktop-portal-gtk, -kde ou -gnome) e o libdbus, ou o zenity. Enquanto isso, solte um arquivo na janela ou cole uma imagem copiada.
+@id	pathField.notFound	O arquivo não foi encontrado.
+@id	notice.dismiss	Dispensar
+@id	notice.more	…e mais {n}
+@id	settingsNotices.appFallback	O aplicativo
+@id	settingsNotices.saved	Preferências salvas
+@id	settingsNotices.cantSaveTitle	Não foi possível salvar as preferências
+@id	settingsNotices.resetTitle	Algumas preferências foram redefinidas
+@id	settingsNotices.saveFailed	Não foi possível salvar as preferências: {error}. Tentando novamente…
+@id	settingsNotices.cantSaveBody	O {app} continua tentando; até que um salvamento funcione, as alterações das preferências se perdem ao fechar.
+@id	settingsNotices.resetBody	O arquivo de preferências tinha valores que o {app} não consegue ler em {paths}. Essas configurações voltaram ao padrão; o restante das preferências foi carregado.
+@id	settingsNotices.movedAside	As preferências foram redefinidas; o arquivo ilegível foi mantido como {path}.
+@id	settingsNotices.readOnly	As preferências não serão salvas: {reason}
+
 # ---- end: dialogs, printing, tools, transport and updates ----

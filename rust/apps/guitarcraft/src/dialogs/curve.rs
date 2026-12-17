@@ -1,7 +1,8 @@
 //! The curve editor behind the bend and whammy dialogs: a plot with draggable points, and a row of fields and buttons for each point so
 //! nothing needs the pointer.
 
-use super::{Action, Body, Btn, int_field};
+use super::{Action, Body, Btn, decimal, int_field};
+use crate::i18n::{tr, tr_fmt};
 use crate::panels::AMBER;
 use craft_ui::buttons::Button;
 use craft_ui::contract::Show as _;
@@ -110,7 +111,8 @@ impl Curve {
     fn plot(&mut self, ui: &mut Ui) {
         let width = ui.available_width().max(200.0);
         let (outer, response) = ui.allocate_exact_size(Vec2::new(width, PLOT_HEIGHT), Sense::click_and_drag());
-        let name = format!("Curve editor, {} points, peak {}", self.points.len(), self.peak());
+        let name =
+            tr_fmt("Curve editor, {count} points, peak {peak}", &[("count", &self.points.len().to_string()), ("peak", &self.peak().to_string())]);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &name));
         let plot = Rect::from_min_max(
             Pos2::new(outer.left() + PAD_LEFT, outer.top() + PAD_TOP),
@@ -174,7 +176,7 @@ impl Curve {
 
 /// How a curve value reads: tones with a sign.
 fn tones(value: i32) -> String {
-    format!("{:+.2} tone", f64::from(value) / 100.0)
+    tr_fmt("{value} tone", &[("value", &decimal(&format!("{:+.2}", f64::from(value) / 100.0)))])
 }
 
 /// A bend or whammy dialog: the plot, presets, and a fields row per point.
@@ -187,19 +189,22 @@ pub struct CurveBody {
 }
 
 impl Body for CurveBody {
-    fn title(&self) -> &'static str {
-        self.title
+    fn title(&self) -> String {
+        tr(self.title)
     }
 
     fn buttons(&self) -> Vec<Btn> {
-        vec![Btn::accept("Apply"), Btn::cancel("Cancel")]
+        vec![Btn::accept(tr("Apply")), Btn::cancel(tr("Cancel"))]
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut Vec<Action>) {
-        ui.label(format!("Peak: {}. Click the grid to add a point, drag a point to move it, or use the fields below.", tones(self.curve.peak())));
+        ui.label(tr_fmt(
+            "Peak: {peak}. Click the grid to add a point, drag a point to move it, or use the fields below.",
+            &[("peak", &tones(self.curve.peak()))],
+        ));
         ui.horizontal_wrapped(|ui| {
             for (name, points) in self.presets {
-                if Button::new(*name).show(ui).clicked() {
+                if Button::new(tr(name)).show(ui).clicked() {
                     self.curve.set(points);
                 }
             }
@@ -212,10 +217,10 @@ impl Body for CurveBody {
             ui.push_id(i, |ui| {
                 ui.horizontal(|ui| {
                     let (mut position, mut value) = (point.position, point.value);
-                    ui.label(format!("Point {}", i + 1));
-                    int_field(ui, "Position (%)", &mut position, 0, 100);
-                    int_field(ui, "Value (1/100 tone)", &mut value, min, max);
-                    if Button::new("Remove point").show(ui).clicked() {
+                    ui.label(tr_fmt("Point {n}", &[("n", &(i + 1).to_string())]));
+                    int_field(ui, &tr("Position (%)"), &mut position, 0, 100);
+                    int_field(ui, &tr("Value (1/100 tone)"), &mut value, min, max);
+                    if Button::new(tr("Remove point")).show(ui).clicked() {
                         remove = Some(i);
                     }
                     if (position, value) != (point.position, point.value) {
@@ -230,7 +235,7 @@ impl Body for CurveBody {
         if let Some(index) = remove {
             self.curve.remove(index);
         }
-        if Button::new("Add point").show(ui).clicked() {
+        if Button::new(tr("Add point")).show(ui).clicked() {
             let last = self.curve.points.last().map_or(0, |p| p.position);
             self.curve.add((last + 10).min(100), 0);
         }

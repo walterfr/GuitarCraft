@@ -1,6 +1,7 @@
 //! A grace note before or on the note under the cursor.
 
 use super::{Action, Body, Btn, int_field, note_under_cursor};
+use crate::i18n::{tr, tr_fmt};
 use egui::Ui;
 use guitarcraft_engine::Document;
 use guitarcraft_model::Duration;
@@ -50,32 +51,32 @@ pub fn open(doc: &Document) -> Result<Box<dyn Body>, String> {
 }
 
 impl Body for Grace {
-    fn title(&self) -> &'static str {
-        "Grace note"
+    fn title(&self) -> String {
+        tr("Grace note")
     }
 
     fn buttons(&self) -> Vec<Btn> {
-        vec![Btn::accept("Apply"), Btn::other("Remove grace note").enabled(self.existing), Btn::cancel("Cancel")]
+        vec![Btn::accept(tr("Apply")), Btn::other(tr("Remove grace note")).enabled(self.existing), Btn::cancel(tr("Cancel"))]
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut Vec<Action>) {
-        int_field(ui, &format!("Fret (0-{})", self.max_fret), &mut self.fret, 0, self.max_fret);
+        int_field(ui, &tr_fmt("Fret (0-{max})", &[("max", &self.max_fret.to_string())]), &mut self.fret, 0, self.max_fret);
         ui.horizontal(|ui| {
-            ui.label("Length");
+            ui.label(tr("Length"));
             for (d, label, _) in DURATIONS {
                 ui.selectable_value(&mut self.duration, d, label);
             }
         });
         ui.horizontal(|ui| {
-            ui.label("Position");
-            ui.selectable_value(&mut self.on_beat, false, "Before the beat");
-            ui.selectable_value(&mut self.on_beat, true, "On the beat");
+            ui.label(tr("Position"));
+            ui.selectable_value(&mut self.on_beat, false, tr("Before the beat"));
+            ui.selectable_value(&mut self.on_beat, true, tr("On the beat"));
         });
         ui.horizontal(|ui| {
-            ui.label("Joined by");
-            ui.selectable_value(&mut self.transition, Transition::Normal, "Nothing");
-            ui.selectable_value(&mut self.transition, Transition::Slide, "Slide");
-            ui.selectable_value(&mut self.transition, Transition::HammerOn, "Hammer-on or pull-off");
+            ui.label(tr("Joined by"));
+            ui.selectable_value(&mut self.transition, Transition::Normal, tr("Nothing"));
+            ui.selectable_value(&mut self.transition, Transition::Slide, tr("Slide"));
+            ui.selectable_value(&mut self.transition, Transition::HammerOn, tr("Hammer-on or pull-off"));
         });
     }
 
