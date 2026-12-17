@@ -227,6 +227,7 @@ impl State {
             | ViewCmd::ZoomOut
             | ViewCmd::Standard
             | ViewCmd::ChordDiagrams
+            | ViewCmd::Multirests
             | ViewCmd::AllTracks
             | ViewCmd::FocusTrack
             | ViewCmd::Horizontal
@@ -237,6 +238,7 @@ impl State {
                         ViewCmd::ZoomOut => open.view.zoom_out(),
                         ViewCmd::Standard => open.view.toggle_standard(),
                         ViewCmd::ChordDiagrams => open.view.toggle_chord_diagrams(),
+                        ViewCmd::Multirests => open.view.toggle_multirests(),
                         ViewCmd::AllTracks => open.view.toggle_all_tracks(),
                         ViewCmd::FocusTrack => open.view.toggle_focus_active_track(),
                         ViewCmd::Horizontal => open.view.toggle_horizontal_mode(),
@@ -366,6 +368,7 @@ enum ViewCmd {
     ZoomOut,
     Standard,
     ChordDiagrams,
+    Multirests,
     AllTracks,
     FocusTrack,
     Horizontal,
@@ -410,6 +413,7 @@ fn view_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTit
     let (chords, all_tracks, focus, horiz, design) = open.map_or((true, false, false, false, false), |o| {
         (o.view.show_chord_diagrams(), o.view.show_all_tracks(), o.view.focus_active_track(), o.view.horizontal_mode(), o.view.design_mode())
     });
+    let multirests = open.is_some_and(|o| o.view.multirests());
     let (track, tracks) = open.map_or((0, 0), |o| (o.track, o.doc.score().tracks.len()));
     let selection = open.is_some_and(|o| o.doc.editor().selection().is_some());
     let dark = state.files.prefs().dark_paper;
@@ -420,6 +424,7 @@ fn view_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTit
         menu_item(ui, picked, state.tr("Zoom out"), None, has && zoom > score_view::ZOOM_MIN, ViewCmd::ZoomOut);
         menu_item(ui, picked, state.tr(if standard { "Hide standard notation" } else { "Show standard notation" }), None, has, ViewCmd::Standard);
         menu_item(ui, picked, state.tr(if chords { "Hide chord diagrams" } else { "Show chord diagrams" }), None, has, ViewCmd::ChordDiagrams);
+        menu_item(ui, picked, state.tr(if multirests { "Show every bar" } else { "Group empty bars" }), None, has, ViewCmd::Multirests);
         menu_item(
             ui,
             picked,
@@ -557,10 +562,11 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
         state.stop();
     }
     let playback = state.playback_position();
+    let loop_bars = state.transport.settings.loop_bars;
     let Some(open) = &mut state.open else { return };
     let before = open.doc.editor().cursor().bar_index;
     open.view.set_dark(state.files.prefs().dark_paper);
-    let switched_track = open.view.show(ui, open.doc.editor_mut(), playback);
+    let switched_track = open.view.show(ui, open.doc.editor_mut(), playback, loop_bars);
     let after = open.doc.editor().cursor().bar_index;
     // A click on another bar while playing moves the playhead there.
     if after != before
@@ -711,5 +717,18 @@ mod tests {
         assert!(looped.is_some_and(|(a, b)| a < b), "the selection spans bars");
         state.run_view(ViewCmd::ClearLoop);
         assert_eq!(state.transport.settings.loop_bars, None);
+    }
+
+    #[test]
+    fn view_menu_groups_empty_bars_on_the_open_score_only() {
+        let mut state = State::default();
+        state.run_view(ViewCmd::Multirests);
+        let bytes = include_bytes!("../../../../composeApp/src/desktopMain/resources/sample.gp");
+        state.open_bytes("sample.gp", bytes);
+        assert!(state.open.as_ref().is_some_and(|o| !o.view.multirests()), "off as in the Kotlin app");
+        state.run_view(ViewCmd::Multirests);
+        assert!(state.open.as_ref().is_some_and(|o| o.view.multirests()));
+        state.run_view(ViewCmd::Multirests);
+        assert!(state.open.as_ref().is_some_and(|o| !o.view.multirests()));
     }
 }

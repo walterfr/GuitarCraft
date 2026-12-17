@@ -129,6 +129,10 @@ pub struct ScreenView {
     pub standard: bool,
     /// All bars in one line instead of systems under each other.
     pub horizontal: bool,
+    /// Runs of empty bars of the one track shown as a single bar with their count. Not with several tracks.
+    pub multirests: bool,
+    /// Chord diagrams over the beats that name a chord.
+    pub chord_diagrams: bool,
 }
 
 /// A page of the screen view, in points.
@@ -174,12 +178,21 @@ pub struct BarBox {
     pub tab_line_spacing: f32,
     pub strings: i32,
     pub beats: Vec<BeatBox>,
+    /// How many bars this one stands for: more than one when it is a multi-bar rest.
+    pub rest_bars: usize,
 }
 
 impl BarBox {
     /// Whether the point is on this bar.
     pub fn contains(&self, x: f32, y: f32) -> bool {
         (self.x..self.x + self.width).contains(&x) && (self.top..self.bottom).contains(&y)
+    }
+
+    /// How far the point is from this bar (0 on it).
+    pub fn distance(&self, x: f32, y: f32) -> f32 {
+        let dx = (self.x - x).max(x - (self.x + self.width)).max(0.0);
+        let dy = (self.top - y).max(y - self.bottom).max(0.0);
+        dx.hypot(dy)
     }
 
     /// The beat whose centre is nearest to `x`.
@@ -208,7 +221,10 @@ mod tests {
     #[test]
     fn every_beat_is_found_again_from_its_own_centre_and_first_string() {
         for f in guitarcraft_testkit::fixtures() {
-            let pages = render_screen(&f.score, ScreenView { track: 0, all_tracks: false, standard: true, horizontal: false });
+            let pages = render_screen(
+                &f.score,
+                ScreenView { track: 0, all_tracks: false, standard: true, horizontal: false, multirests: false, chord_diagrams: false },
+            );
             let bars: Vec<_> = pages.iter().flat_map(|p| &p.strips).flat_map(|s| &s.bars).collect();
             assert!(!bars.is_empty(), "{}", f.name);
             for bar in bars {
@@ -231,7 +247,7 @@ mod tests {
     fn all_tracks_share_the_place_of_every_bar_and_do_not_overlap() {
         let mut score = band();
         score.tracks[1].bars.truncate(3);
-        let view = ScreenView { track: 0, all_tracks: true, standard: true, horizontal: false };
+        let view = ScreenView { track: 0, all_tracks: true, standard: true, horizontal: false, multirests: false, chord_diagrams: false };
         let pages = render_screen(&score, view);
         assert!(pages.len() > 1);
         for page in &pages {
@@ -252,7 +268,10 @@ mod tests {
     fn the_horizontal_view_is_one_system_with_every_bar_in_order() {
         let score = band();
         for all_tracks in [false, true] {
-            let pages = render_screen(&score, ScreenView { track: 0, all_tracks, standard: true, horizontal: true });
+            let pages = render_screen(
+                &score,
+                ScreenView { track: 0, all_tracks, standard: true, horizontal: true, multirests: false, chord_diagrams: false },
+            );
             assert_eq!(pages.len(), 1);
             for strip in &pages[0].strips {
                 assert_eq!(strip.bars.len(), score.master_bars.len());
@@ -295,7 +314,10 @@ mod tests {
 
         let with = render_annotated(&score, track, true, PageSize::A4);
         let with_texts = texts(&with);
-        let pages = render_screen(&score, ScreenView { track, all_tracks: false, standard: true, horizontal: false });
+        let pages = render_screen(
+            &score,
+            ScreenView { track, all_tracks: false, standard: true, horizontal: false, multirests: false, chord_diagrams: false },
+        );
         for syllable in ["la", "sol"] {
             let (_, y) = with_texts.iter().find(|(t, _)| t.starts_with(syllable)).unwrap();
             assert!(*y > pages[0].strips[0].bars[0].bottom, "{syllable} sits below the stems");
@@ -313,5 +335,67 @@ mod tests {
         );
         assert!(!without.iter().any(|(t, _)| t.starts_with("sol")));
         assert!(without.iter().any(|(t, _)| t == "17"), "cues stay without lyrics");
+    }
+
+    /// One guitar track of `bars` bars: each is a rest-only bar, or a bar that plays when listed in `plays`.
+    fn sparse(bars: usize, plays: &[usize]) -> guitarcraft_model::Score {
+        use guitarcraft_model::{Bar, Beat, MasterBar, Note, Score, Track, Voice};
+        let beat = |play: bool| match play {
+            true => Beat { notes: vec![Note { string: 1, fret: 3, ..Note::default() }], ..Beat::default() },
+            false => Beat { is_rest: true, ..Beat::default() },
+        };
+        let master_bars = (0..bars).map(|i| MasterBar { index: i32::try_from(i).unwrap(), ..MasterBar::default() }).collect();
+        let bars = (0..bars)
+            .map(|i| Bar { master_bar_index: i32::try_from(i).unwrap(), voices: vec![Voice { beats: vec![beat(plays.contains(&i))] }] })
+            .collect();
+        Score { master_bars, tracks: vec![Track { strings: vec![64, 59, 55, 50, 45, 40], bars, ..Track::default() }], ..Score::default() }
+    }
+
+    fn view(multirests: bool, chord_diagrams: bool) -> ScreenView {
+        ScreenView { track: 0, all_tracks: false, standard: true, horizontal: false, multirests, chord_diagrams }
+    }
+
+    #[test]
+    fn empty_bars_fold_into_one_bar_that_knows_how_many_it_stands_for() {
+        let score = sparse(10, &[0, 7, 8, 9]);
+        let bars = |on: bool| render_screen(&score, view(on, false)).into_iter().flat_map(|p| p.strips).flat_map(|s| s.bars).collect::<Vec<_>>();
+        assert_eq!(bars(false).len(), 10);
+        let folded = bars(true);
+        assert_eq!(folded.iter().map(|b| (b.bar_index, b.rest_bars)).collect::<Vec<_>>(), [(0, 1), (1, 6), (7, 1), (8, 1), (9, 1)]);
+        let rest = &folded[1];
+        assert!(rest.width >= 96.0 && folded.windows(2).all(|w| w[0].x < w[1].x || w[0].top < w[1].top));
+        let count = |on: bool| {
+            let pages = render_screen(&score, view(on, false));
+            pages.iter().flat_map(|p| &p.ops).filter(|op| matches!(op, Op::Text { text, bold: true, .. } if text == "6")).count()
+        };
+        assert_eq!(count(false), 0);
+        assert!(count(true) >= 2, "the count over the staff and on the tablature");
+        // Several tracks never fold: each would need its own run.
+        let mut many = score.clone();
+        many.tracks.push(many.tracks[0].clone());
+        let all = ScreenView { all_tracks: true, ..view(true, false) };
+        assert!(render_screen(&many, all).iter().flat_map(|p| &p.strips).flat_map(|s| &s.bars).all(|b| b.rest_bars == 1));
+    }
+
+    #[test]
+    fn a_chord_diagram_stands_over_its_beat_and_makes_room_above_the_system() {
+        let mut score = sparse(2, &[0, 1]);
+        score.tracks[0].bars[1].voices[0].beats[0].chord_name = Some("Am".to_owned());
+        let first_bar = |on: bool| render_screen(&score, view(false, on))[0].strips[0].bars[0].top;
+        assert!(first_bar(true) > first_bar(false), "the system is taller by the diagram");
+        let ops = |on: bool| render_screen(&score, view(false, on)).remove(0).ops;
+        let dots = |ops: &[Op]| ops.iter().filter(|op| matches!(op, Op::Circle { fill: Some(_), radius, .. } if *radius < 1.5)).count();
+        assert!(dots(&ops(true)) >= 3, "the fingering of Am");
+        assert_eq!(dots(&ops(false)), 0);
+        let page = &render_screen(&score, view(false, true))[0];
+        let bar = &page.strips[0].bars[1];
+        let name = page.ops.iter().find_map(|op| match op {
+            Op::Text { x, baseline_y, text, .. } if text == "Am" => Some((*x, *baseline_y)),
+            _ => None,
+        });
+        let (x, y) = name.unwrap();
+        assert!(y < bar.top && bar.beats[0].x - 4.0 <= x && x <= bar.beats[0].x + bar.beats[0].width, "the name sits over the beat");
+        let plain = texts(&render_annotated(&score, 0, true, PageSize::A4));
+        assert!(plain.iter().any(|(t, _)| t == "Am"), "the other drawings keep the chord as text");
     }
 }

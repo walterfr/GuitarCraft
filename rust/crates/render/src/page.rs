@@ -1,13 +1,14 @@
 //! Pages of a track: header, systems of notation and tablature, footer. Floats follow the Kotlin order of operations.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
+use guitarcraft_model::theory::{ChordDiagramShape, find_chord_diagram};
 use guitarcraft_model::{
     BarlineStyle, Beat, Duration, ForcedAccidental, MasterBar, Note, Score, SlideType, TimeSignature, Track, lyric_syllables_by_beat,
 };
 use guitarcraft_notation::{
-    BarLayout, BeamGroup, BeatLayout, NoteLayout, PercussionNoteHead, ScoreLayout, SystemLayout, beam_count, layout, layout_all, midi_to_stave_pitch,
-    percussion_piece,
+    BarLayout, BeamGroup, BeatLayout, MultirestGroup, NoteLayout, PercussionNoteHead, ScoreLayout, SystemLayout, beam_count, collapse_multirests,
+    layout, layout_all, midi_to_stave_pitch, multirest_groups, percussion_piece,
 };
 
 use crate::{Anchor, BarBox, BeatBox, Document, Op, PageSize, ScreenPage, ScreenView, Stroke, TrackStrip, estimate_text_width, take_utf16};
@@ -43,6 +44,8 @@ const HEADING_HEIGHT: f32 = 12.0;
 /// How far a bar's hit box reaches above its first staff and below its tablature.
 const BAR_BOX_ABOVE: f32 = 14.0;
 const BAR_BOX_BELOW: f32 = 20.0;
+/// How much taller a system is, and how far its bar marks rise, when a chord diagram stands over one of its beats.
+const DIAGRAM_SHIFT: f32 = 38.0;
 const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 #[allow(clippy::cast_precision_loss)]
@@ -61,13 +64,13 @@ fn fu(v: usize) -> f32 {
 /// This is the drawing of the Kotlin app's SVG and PDF writers, byte for byte: no lyrics, grace notes or fingerings.
 /// [`render_annotated`] adds them.
 pub fn render(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> Document {
-    paged(score, track_index, (standard_notation, false), page_size).0
+    paged(score, track_index, (standard_notation, false), Screen::default(), page_size).0
 }
 
 /// [`render`] plus the lyrics under the tablature, grace notes, fingerings and the drum staff, as the Kotlin app's screen
 /// and PNG draw them.
 pub fn render_annotated(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> Document {
-    paged(score, track_index, (standard_notation, true), page_size).0
+    paged(score, track_index, (standard_notation, true), Screen::default(), page_size).0
 }
 
 /// What the screen shows, as [`render_annotated`] draws it, with where its bars and beats are, for pointing at the score.
@@ -78,19 +81,42 @@ pub fn render_screen(score: &Score, view: ScreenView) -> Vec<ScreenPage> {
     if many || view.horizontal {
         return continuous(score, view, many);
     }
-    let (doc, maps) = paged(score, view.track, (view.standard, true), PageSize::A4);
+    let (doc, maps) = paged(score, view.track, (view.standard, true), Screen::of(view), PageSize::A4);
     let (width, height) = (fl(doc.page_size.width_pt()), fl(doc.page_size.height_pt()));
     let strip = |bars| TrackStrip { track_index: view.track, top: 0.0, bottom: height, bars };
     doc.pages.into_iter().zip(maps).map(|(ops, bars)| ScreenPage { width, height, ops, strips: vec![strip(bars)] }).collect()
 }
 
-fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), page_size: PageSize) -> (Document, Vec<Vec<BarBox>>) {
+/// What only the screen adds to a page.
+#[derive(Clone, Copy, Default)]
+struct Screen {
+    multirests: bool,
+    chord_diagrams: bool,
+}
+
+impl Screen {
+    fn of(view: ScreenView) -> Self {
+        Self { multirests: view.multirests, chord_diagrams: view.chord_diagrams }
+    }
+}
+
+/// `track` laid out to `width`, with its runs of empty bars folded when the screen asks for it.
+fn laid_out<'a>(score: &'a Score, track: &'a Track, width: f32, screen: Screen) -> (ScoreLayout<'a>, BTreeMap<usize, MultirestGroup>) {
+    let layout = layout(score, track, width);
+    if !screen.multirests {
+        return (layout, BTreeMap::new());
+    }
+    let groups = multirest_groups(score, track);
+    (collapse_multirests(layout, &groups, width), groups)
+}
+
+fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), screen: Screen, page_size: PageSize) -> (Document, Vec<Vec<BarBox>>) {
     let page_height = fl(page_size.height_pt());
     let right_edge = fl(page_size.width_pt()) - MARGIN_X;
     let content_width = (fl(page_size.width_pt()) - MARGIN_X * 2.0).max(120.0);
     let track = score.tracks.get(track_index).or_else(|| score.tracks.first());
-    let layout = track.map(|t| layout(score, t, content_width));
-    let strip = track.zip(layout.as_ref()).map(|(t, l)| Strip::new(score, t, l, (standard, cues)));
+    let laid = track.map(|t| laid_out(score, t, content_width, screen));
+    let strip = track.zip(laid.as_ref()).map(|(t, (l, groups))| Strip::new(score, t, l, (standard, cues)).on_screen(screen, groups.clone()));
     let info = track_info(score, track);
 
     let mut systems: Vec<Vec<Placed<'_>>> = vec![Vec::new()];
@@ -132,20 +158,25 @@ fn continuous(score: &Score, view: ScreenView, many: bool) -> Vec<ScreenPage> {
     let content_width = fl(PageSize::A4.width_pt()) - MARGIN_X * 2.0;
     let system_width = if view.horizontal { f32::MAX } else { content_width };
     let shown: Vec<(usize, &Track)> = score.tracks.iter().enumerate().filter(|(i, _)| many || *i == view.track).collect();
-    let layouts = if many { layout_all(score, system_width) } else { shown.iter().map(|(_, t)| layout(score, t, system_width)).collect() };
+    let screen = Screen::of(view);
+    let laid: Vec<(ScoreLayout<'_>, BTreeMap<usize, MultirestGroup>)> = if many {
+        layout_all(score, system_width).into_iter().map(|l| (l, BTreeMap::new())).collect()
+    } else {
+        shown.iter().map(|(_, t)| laid_out(score, t, system_width, screen)).collect()
+    };
     let strips: Vec<(usize, Strip<'_>)> = shown
         .iter()
-        .zip(&layouts)
+        .zip(&laid)
         .enumerate()
-        .map(|(row, (&(i, track), layout))| {
-            let mut strip = Strip::new(score, track, layout, (view.standard, true));
+        .map(|(row, (&(i, track), (layout, groups)))| {
+            let mut strip = Strip::new(score, track, layout, (view.standard, true)).on_screen(screen, groups.clone());
             strip.is_first = row == 0;
             strip.heading = many.then(|| (format!("{}. {}", i + 1, track.name.trim()), i == view.track));
             (i, strip)
         })
         .collect();
     let info = track_info(score, shown.first().filter(|_| !many).map(|(_, t)| *t));
-    let count = layouts.iter().map(|l| l.systems.len()).max().unwrap_or(0);
+    let count = laid.iter().map(|(l, _)| l.systems.len()).max().unwrap_or(0);
 
     let mut pages = Vec::with_capacity(count.max(1));
     for index in 0..count.max(1) {
@@ -289,6 +320,10 @@ struct Strip<'a> {
     is_first: bool,
     /// The track's name above its staff and whether it is the active one, when several tracks are shown.
     heading: Option<(String, bool)>,
+    /// The runs of empty bars drawn as one bar, by their first bar.
+    rests: BTreeMap<usize, MultirestGroup>,
+    /// Whether a chord diagram stands over each beat that names a chord.
+    diagrams: bool,
 }
 
 /// Where one system's staves sit.
@@ -325,7 +360,25 @@ impl<'a> Strip<'a> {
             lyrics: lyrics.map(|l| lyric_syllables_by_beat(track, l).into_iter().collect()).collect(),
             is_first: true,
             heading: None,
+            rests: BTreeMap::new(),
+            diagrams: false,
         }
+    }
+
+    /// What only the screen shows: `rests` as multi-bar rests (the layout is folded already) and the chord diagrams.
+    fn on_screen(mut self, screen: Screen, rests: BTreeMap<usize, MultirestGroup>) -> Self {
+        self.rests = rests;
+        self.diagrams = screen.chord_diagrams;
+        self
+    }
+
+    /// The bars `bar` stands for when it is a multi-bar rest.
+    fn rest_bars(&self, bar: &BarLayout<'_>) -> Option<usize> {
+        self.rests.get(&bar.bar_index).map(|g| g.count).filter(|&n| n > 1)
+    }
+
+    fn has_diagram(&self, bar: &BarLayout<'_>) -> bool {
+        self.diagrams && bar.beats.iter().any(|bl| bl.beat.chord_name.as_deref().and_then(find_chord_diagram).is_some())
     }
 
     fn above_space(&self, system: &SystemLayout<'_>) -> f32 {
@@ -344,6 +397,7 @@ impl<'a> Strip<'a> {
         } else {
             20.0
         };
+        let space = if system.bars.iter().any(|b| self.has_diagram(b)) { space + DIAGRAM_SHIFT } else { space };
         if self.heading.is_some() { space + HEADING_HEIGHT } else { space }
     }
 
@@ -402,6 +456,7 @@ impl<'a> Strip<'a> {
 
         let bars = &sys.system.bars;
         let cue = GraceCtx { track: self.track, bass_clef: layout.use_bass_clef, enabled: self.cues };
+        let mut last_diagram_right = f32::NEG_INFINITY;
         for (i, bar) in bars.iter().enumerate() {
             let bar_x = MARGIN_X + bar.x * sys.x_scale;
             let bar_end_x = bar_x + bar.width * sys.x_scale;
@@ -409,18 +464,22 @@ impl<'a> Strip<'a> {
             let first = i == 0;
             self.bar_header(p, bar, prev, first, layout.use_bass_clef, sys.x_scale, (bar_x, bar_end_x), st);
             self.barlines(p, &bar.master_bar, first, (bar_x, bar_end_x), st);
-            if self.standard {
-                match st.bass_top {
-                    None => notation_bar(p, bar, bar_x, sys.x_scale, st.notation_mid, &cue),
-                    Some(bass_top) => {
-                        notation_bar(p, &bar.on_staff(false), bar_x, sys.x_scale, st.notation_mid, &cue);
-                        notation_bar(p, &bar.on_staff(true), bar_x, sys.x_scale, bass_top + 4.0 * NOTATION_STEP, &cue);
+            if let Some(count) = self.rest_bars(bar) {
+                self.multirest_bar(p, bar, prev, (count, first), (bar_x, bar_end_x), st);
+            } else {
+                if self.standard {
+                    match st.bass_top {
+                        None => notation_bar(p, bar, bar_x, sys.x_scale, st.notation_mid, &cue),
+                        Some(bass_top) => {
+                            notation_bar(p, &bar.on_staff(false), bar_x, sys.x_scale, st.notation_mid, &cue);
+                            notation_bar(p, &bar.on_staff(true), bar_x, sys.x_scale, bass_top + 4.0 * NOTATION_STEP, &cue);
+                        }
                     }
                 }
+                tab_bar(p, bars, i, sys.x_scale, (self.tab_strings, self.cues), (st, self.diagrams.then_some(&mut last_diagram_right)));
+                self.lyrics_bar(p, bars, i, sys.x_scale, st.tab_bottom);
             }
-            tab_bar(p, bars, i, sys.x_scale, (self.tab_strings, self.cues), st);
-            self.lyrics_bar(p, bars, i, sys.x_scale, st.tab_bottom);
-            p.bars.push(bar_box(bar, bar_x, sys.x_scale, self.tab_strings, st));
+            p.bars.push(bar_box(bar, bar_x, (sys.x_scale, self.rest_bars(bar).unwrap_or(1)), self.tab_strings, st));
         }
     }
 
@@ -449,6 +508,48 @@ impl<'a> Strip<'a> {
                 p.text(x, y, text, size, plain(COLOR_TEXT));
             }
         }
+    }
+
+    /// A run of `count` empty bars as one bar: a bar of rest with end caps on each staff and its count over it, and on the
+    /// tablature, between the clef or time signature and the barline.
+    fn multirest_bar(
+        &self,
+        p: &mut Painter,
+        bar: &BarLayout<'_>,
+        prev: Option<&MasterBar>,
+        (count, first): (usize, bool),
+        (bar_x, bar_end_x): (f32, f32),
+        st: &Staves,
+    ) {
+        let mb = &bar.master_bar;
+        let key = fl(mb.key_signature.wrapping_abs().min(7));
+        let later = bar.bar_index > 0;
+        let left_pad = 14.0
+            + if mb.is_repeat_start { 10.0 } else { 0.0 }
+            + if later && mb.shows_time_signature_after(prev) { 26.0 } else { 0.0 }
+            + if later && prev.is_some_and(|p| p.key_signature != mb.key_signature) { key * 8.0 } else { 0.0 }
+            + if first { 34.0 + key * 8.0 + if later { 0.0 } else { 26.0 } } else { 0.0 };
+        let right_pad = 12.0 + if mb.repeat_count > 0 { 10.0 } else { 0.0 };
+        let from = bar_x + left_pad + 6.0;
+        let to = (bar_end_x - (right_pad + 6.0)).max(from + 24.0);
+        let middle = (from + to) / 2.0;
+        let text = count.to_string();
+        if self.standard {
+            for mid in st.notation_mids() {
+                p.line(from, mid - 5.0, from, mid + 5.0, COLOR_TEXT, 1.8);
+                p.line(to, mid - 5.0, to, mid + 5.0, COLOR_TEXT, 1.8);
+                p.line(from, mid, to, mid, COLOR_TEXT, 4.6);
+                p.text(middle, mid - 4.0 * NOTATION_STEP - 3.0, &text, 9.0, bold_centered(COLOR_TEXT));
+            }
+        }
+        let mid = (st.tab_top + st.tab_bottom) / 2.0;
+        p.fill_rect(from - 2.0, mid - 5.0, to - from + 4.0, 10.0, COLOR_BG);
+        p.line(from, mid - 4.0, from, mid + 4.0, COLOR_TEXT, 1.8);
+        p.line(to, mid - 4.0, to, mid + 4.0, COLOR_TEXT, 1.8);
+        p.line(from, mid, to, mid, COLOR_TEXT, 3.2);
+        let pill = estimate_text_width(&text, 9.0, true) + 8.0;
+        p.fill_rect(middle - pill / 2.0, mid - 5.5, pill, 11.0, COLOR_BG);
+        p.text(middle, mid + 3.2, &text, 9.0, bold_centered(COLOR_TEXT));
     }
 
     fn clef_and_tab_label(&self, p: &mut Painter, layout: &ScoreLayout<'_>, first_bar: Option<&BarLayout<'_>>, x_scale: f32, st: &Staves) {
@@ -480,15 +581,17 @@ impl<'a> Strip<'a> {
     /// Bar number, section marker, directions and alternate endings above the bar.
     fn bar_marks(&self, p: &mut Painter, bar: &BarLayout<'_>, (bar_x, bar_end_x): (f32, f32), st: &Staves) {
         let mb = &bar.master_bar;
+        // Over a chord diagram the marks rise above it.
+        let lift = if self.has_diagram(bar) { DIAGRAM_SHIFT } else { 0.0 };
         p.text(bar_x + 2.0, st.top - 5.0, (bar.bar_index + 1).to_string(), 7.0, plain(COLOR_MUTED));
         if let Some(marker) = mb.marker.as_ref().map(|m| m.title.as_str()).filter(|t| !t.trim().is_empty()) {
-            p.text(bar_x + 18.0, st.top - 15.0, take_utf16(marker, 28), 8.0, bold(COLOR_ACCENT));
+            p.text(bar_x + 18.0, st.top - 15.0 - lift, take_utf16(marker, 28), 8.0, bold(COLOR_ACCENT));
         }
-        directions(p, mb, bar_x, bar_end_x, st.top);
+        directions(p, mb, bar_x, bar_end_x, st.top - lift);
         if mb.alternate_ending_mask != 0 {
             let endings: Vec<String> = (1..=30).filter(|i| mb.alternate_ending_mask & (1 << (i - 1)) != 0).map(|i| format!("{i}.")).collect();
             if !endings.is_empty() {
-                let y = st.top - 16.0;
+                let y = st.top - 16.0 - lift;
                 p.line(bar_x, y, bar_x, y + 7.0, COLOR_BARLINE, 0.9);
                 p.line(bar_x, y, (bar_x + 10.0).max(bar_end_x - 3.0), y, COLOR_BARLINE, 0.9);
                 p.text(bar_x + 3.0, y + 7.0, endings.join(", "), 7.5, bold(COLOR_TEXT));
@@ -948,7 +1051,7 @@ fn standard_rest(p: &mut Painter, duration: Duration, cx: f32, mid: f32) {
     }
 }
 
-fn bar_box(bar: &BarLayout<'_>, bar_x: f32, x_scale: f32, strings: i32, st: &Staves) -> BarBox {
+fn bar_box(bar: &BarLayout<'_>, bar_x: f32, (x_scale, rest_bars): (f32, usize), strings: i32, st: &Staves) -> BarBox {
     let beats = bar
         .beats
         .iter()
@@ -967,10 +1070,18 @@ fn bar_box(bar: &BarLayout<'_>, bar_x: f32, x_scale: f32, strings: i32, st: &Sta
         tab_line_spacing: TAB_LINE_SPACING,
         strings,
         beats,
+        rest_bars,
     }
 }
 
-fn tab_bar(p: &mut Painter, bars: &[BarLayout<'_>], index: usize, x_scale: f32, (strings, cues): (i32, bool), st: &Staves) {
+fn tab_bar(
+    p: &mut Painter,
+    bars: &[BarLayout<'_>],
+    index: usize,
+    x_scale: f32,
+    (strings, cues): (i32, bool),
+    (st, mut diagrams): (&Staves, Option<&mut f32>),
+) {
     let bar = &bars[index];
     let origin_x = MARGIN_X + bar.x * x_scale;
     let beamed: std::collections::HashSet<usize> = bar.beam_groups.iter().flat_map(|g| g.start_beat_index..=g.end_beat_index).collect();
@@ -980,11 +1091,30 @@ fn tab_bar(p: &mut Painter, bars: &[BarLayout<'_>], index: usize, x_scale: f32, 
         let center = beat_x + 4.5 * x_scale;
         let chord_or_text =
             beat.chord_name.as_deref().filter(|t| !t.trim().is_empty()).or_else(|| beat.text.as_deref().filter(|t| !t.trim().is_empty()));
-        if let Some(t) = chord_or_text {
+        let name = beat.chord_name.as_deref().filter(|t| !t.trim().is_empty());
+        let diagram = name.zip(diagrams.as_deref_mut()).and_then(|(n, right)| find_chord_diagram(n).map(|shape| (n, shape, right)));
+        let has_diagram = diagram.is_some();
+        if let Some((name, shape, right)) = diagram {
+            if beat_x >= *right + 2.0 {
+                *right = chord_diagram(p, name, shape, beat_x, st.top - 18.0);
+            } else {
+                // The diagram before this one is in the way: the name alone.
+                p.text(beat_x, st.top - 48.0, take_utf16(name, 14), 8.0, bold(COLOR_ACCENT));
+            }
+            if let Some(text) = beat.text.as_deref().filter(|t| !t.trim().is_empty() && *t != name) {
+                p.text(beat_x, st.top - 13.0, take_utf16(text, 14), 8.0, bold(COLOR_TEXT));
+            }
+        } else if let Some(t) = chord_or_text {
             p.text(beat_x, st.top - 13.0, take_utf16(t, 16), 8.0, bold(COLOR_TEXT));
         }
         if let Some(bpm) = beat.automation.and_then(|a| a.tempo_bpm).filter(|&b| b > 0) {
-            let y = if chord_or_text.is_some() { st.top - 22.0 } else { st.top - 13.0 };
+            let y = if has_diagram {
+                st.top - 54.0
+            } else if chord_or_text.is_some() {
+                st.top - 22.0
+            } else {
+                st.top - 13.0
+            };
             p.text(beat_x, y, format!("{bpm} bpm"), 7.2, bold(COLOR_ACCENT));
         }
         let mut right_fingers: Vec<&str> = Vec::new();
@@ -1286,4 +1416,47 @@ fn tuning(track: &Track) -> String {
         .collect();
     let notes = notes.join(" ");
     if track.capo > 0 { format!("Tuning: {notes} (Capo {})", track.capo) } else { format!("Tuning: {notes}") }
+}
+
+/// A chord's fingering on a small grid, its name above, with `x` the left edge and `grid_bottom` the lowest fret wire. Returns
+/// how far right it reaches.
+fn chord_diagram(p: &mut Painter, label: &str, shape: &ChordDiagramShape, x: f32, grid_bottom: f32) -> f32 {
+    let (string_gap, fret_gap) = (3.0, 3.8);
+    let grid_top = grid_bottom - 4.0 * fret_gap;
+    let (left, right) = (x + 1.0, x + 1.0 + 5.0 * string_gap);
+    let marks_y = grid_top - 3.6;
+    let name = take_utf16(label, 14);
+    p.text(x, marks_y - 3.5, name, 8.0, bold(COLOR_ACCENT));
+    for s in 0..6 {
+        let sx = left + fl(s) * string_gap;
+        p.line(sx, grid_top, sx, grid_bottom, COLOR_LINE, 0.8);
+    }
+    for f in 0..5 {
+        let fy = grid_top + fl(f) * fret_gap;
+        let nut = f == 0 && shape.base_fret <= 1;
+        p.line(left, fy, right, fy, if nut { COLOR_TEXT } else { COLOR_LINE }, if nut { 2.2 } else { 0.8 });
+    }
+    let mut reach = right.max(x + estimate_text_width(name, 8.0, true));
+    if shape.base_fret > 1 {
+        let (label, fx) = (format!("{}fr", shape.base_fret), right + 2.0);
+        p.text(fx, grid_top + fret_gap * 0.5 + 2.3, &label, 6.5, plain(COLOR_MUTED));
+        reach = reach.max(fx + estimate_text_width(&label, 6.5, false));
+    }
+    for (i, &fret) in shape.frets.iter().take(6).enumerate() {
+        let sx = left + fl(i32::try_from(i).unwrap_or(0)) * string_gap;
+        match fret {
+            f if f < 0 => {
+                p.line(sx - 1.2, marks_y - 1.2, sx + 1.2, marks_y + 1.2, COLOR_MUTED, 0.9);
+                p.line(sx - 1.2, marks_y + 1.2, sx + 1.2, marks_y - 1.2, COLOR_MUTED, 0.9);
+            }
+            0 => p.ops.push(Op::Circle { cx: sx, cy: marks_y, radius: 1.25, fill: None, stroke: Some(Stroke { color: COLOR_TEXT, width: 0.9 }) }),
+            f => {
+                let fret_row = if shape.base_fret > 1 { f - shape.base_fret + 1 } else { f };
+                if (1..=4).contains(&fret_row) {
+                    p.dot(sx, grid_top + (fl(fret_row) - 0.5) * fret_gap, 1.35, COLOR_TEXT);
+                }
+            }
+        }
+    }
+    reach
 }
