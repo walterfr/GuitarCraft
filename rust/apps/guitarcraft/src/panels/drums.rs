@@ -134,7 +134,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
     });
     match entered {
         Some(midi) => {
-            doc.editor_mut().set_midi_note_on_cursor(midi);
+            doc.editor_mut().toggle_drum_on_cursor(midi);
             Outcome { edited: true, track: None }
         }
         None => Outcome::default(),
@@ -150,7 +150,7 @@ mod tests {
     fn a_pad_enters_its_midi_note_on_a_drum_track() {
         let mut d = Document::new(ScoreEditor::blank_score("t", 120, 1));
         d.editor_mut().add_track("Drums", true, &[], 0);
-        d.editor_mut().set_midi_note_on_cursor(38);
+        d.editor_mut().toggle_drum_on_cursor(38);
         let beat = &d.score().tracks[1].bars[0].voices[0].beats[0];
         assert_eq!((beat.notes[0].string, beat.notes[0].fret), (1, 38));
     }
@@ -164,7 +164,8 @@ mod tests {
         d.editor_mut().add_track("Drums", true, &[], 0);
         assert!(active_beat_drum_notes(&d).is_empty(), "empty drum beat reports no drum notes");
 
-        d.editor_mut().set_midi_note_on_cursor(42);
-        assert_eq!(active_beat_drum_notes(&d), vec![42]);
+        d.editor_mut().toggle_drum_on_cursor(42);
+        d.editor_mut().toggle_drum_on_cursor(36);
+        assert_eq!(active_beat_drum_notes(&d), vec![42, 36]);
     }
 }

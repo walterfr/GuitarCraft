@@ -759,6 +759,64 @@ fn set_midi_note_on_cursor_fretted_and_percussion_with_undo_redo() {
     assert!(beat(&e).is_rest);
 }
 
+fn drum_editor(lines: usize) -> ScoreEditor {
+    let drums = Track {
+        name: "Drums".into(),
+        is_percussion: true,
+        strings: vec![40; lines],
+        channel: 10,
+        bars: vec![bar(0, vec![rest()])],
+        ..Track::default()
+    };
+    editor(Score { master_bars: vec![MasterBar::default()], tracks: vec![drums], ..Score::default() })
+}
+
+#[test]
+fn drums_stack_on_free_lines_and_pads_toggle_them_off() {
+    let mut e = drum_editor(6);
+    e.toggle_drum_on_cursor(42);
+    e.toggle_drum_on_cursor(36);
+    assert_eq!(string_frets(beat(&e)), [(1, 42), (2, 36)]);
+    assert_eq!(e.cursor().string, 2);
+
+    e.set_midi_note_on_cursor(42);
+    assert_eq!(string_frets(beat(&e)), [(1, 42), (2, 36)], "entering a present drum keeps it");
+    e.toggle_drum_on_cursor(42);
+    assert_eq!(string_frets(beat(&e)), [(2, 36)]);
+    e.toggle_drum_on_cursor(36);
+    assert!(beat(&e).is_rest && beat(&e).notes.is_empty());
+
+    assert!(e.undo());
+    assert_eq!(string_frets(beat(&e)), [(2, 36)]);
+    assert!(e.undo());
+    assert_eq!(string_frets(beat(&e)), [(1, 42), (2, 36)]);
+}
+
+#[test]
+fn drum_never_overwrites_when_every_line_is_taken() {
+    let mut e = drum_editor(2);
+    e.toggle_drum_on_cursor(42);
+    e.toggle_drum_on_cursor(38);
+    let before = e.score().clone();
+    e.toggle_drum_on_cursor(36);
+    e.set_midi_note_on_cursor(49);
+    assert_eq!(e.score(), &before);
+
+    let mut bare = drum_editor(0);
+    for midi in 35..42 {
+        bare.toggle_drum_on_cursor(midi);
+    }
+    assert_eq!(beat(&bare).notes.len(), 6, "no strings counts as six lines");
+}
+
+#[test]
+fn toggle_drum_is_ignored_on_pitched_tracks() {
+    let mut e = editor(blank(1));
+    let before = e.score().clone();
+    e.toggle_drum_on_cursor(36);
+    assert_eq!(e.score(), &before);
+}
+
 #[test]
 fn complete_or_reduce_and_arrange_wrappers_are_undoable() {
     use guitarcraft_edit::{beat_ticks, check_bar_durations};

@@ -238,20 +238,7 @@ class ScoreEditor(
         val c = clampCursor(score, cursor)
         val track = score.tracks.getOrNull(c.trackIndex) ?: return
         if (track.isPercussion) {
-            val clampedMidi = midi.coerceIn(0, 127)
-            val targetString = 1
-            editCurrentBeat("Set percussion MIDI $clampedMidi") { beat ->
-                val existingIndex = beat.notes.indexOfFirst { it.string == targetString }
-                val updatedNotes = if (existingIndex >= 0) {
-                    beat.notes.mapIndexed { idx, note ->
-                        if (idx == existingIndex) note.copy(fret = clampedMidi) else note
-                    }
-                } else {
-                    (beat.notes + Note(string = targetString, fret = clampedMidi)).sortedBy { it.string }
-                }
-                beat.copy(notes = updatedNotes, isRest = false, isEmpty = false)
-            }
-            cursor = clampCursor(score, c.copy(string = targetString))
+            enterDrum(midi, toggle = false)
             return
         }
 
@@ -285,6 +272,37 @@ class ScoreEditor(
             beat.copy(notes = updatedNotes, isRest = false, isEmpty = false)
         }
         cursor = clampCursor(score, c.copy(string = targetString))
+    }
+
+    /** Drum pad: switches the drum [midi] on or off in the beat under the cursor (one undo step). */
+    fun toggleDrumOnCursor(midi: Int) {
+        if (score.tracks.getOrNull(clampCursor(score, cursor).trackIndex)?.isPercussion == true) enterDrum(midi, toggle = true)
+    }
+
+    /**
+     * Adds drum [midi] on the first free line (other drums stay) and moves the cursor there; with [toggle] a drum
+     * already in the beat is removed instead, otherwise it stays. Does nothing when every line is taken.
+     */
+    private fun enterDrum(midi: Int, toggle: Boolean) {
+        val c = clampCursor(score, cursor)
+        val track = score.tracks.getOrNull(c.trackIndex) ?: return
+        val drum = midi.coerceIn(0, 127)
+        val notes = currentVoice(score, c)?.beats?.getOrNull(c.beatIndex)?.notes ?: return
+        if (notes.any { it.fret == drum }) {
+            if (toggle) {
+                editCurrentBeat("Remove percussion MIDI $drum") { beat ->
+                    val remaining = beat.notes.filterNot { it.fret == drum }
+                    beat.copy(notes = remaining, isRest = remaining.isEmpty() || beat.isRest)
+                }
+            }
+            return
+        }
+        val lines = track.strings.size.takeIf { it > 0 } ?: 6
+        val free = (1..lines).firstOrNull { line -> notes.none { it.string == line } } ?: return
+        editCurrentBeat("Set percussion MIDI $drum") { beat ->
+            beat.copy(notes = (beat.notes + Note(string = free, fret = drum)).sortedBy { it.string }, isRest = false, isEmpty = false)
+        }
+        cursor = clampCursor(score, c.copy(string = free))
     }
 
     fun shiftNoteToAdjacentString(deltaString: Int): Boolean {

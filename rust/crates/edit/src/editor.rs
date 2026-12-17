@@ -433,15 +433,13 @@ impl ScoreEditor {
         self.apply("Optimize fingering".into(), next);
     }
 
-    /// Enters a pitch: on a drum track the MIDI note itself on string 1; otherwise the string and fret that play it,
+    /// Enters a pitch: on a drum track the drum is added on the first free line (kept if already there); otherwise the string and fret that play it,
     /// preferring the cursor's string, then the lowest fret, then the nearest string.
     pub fn set_midi_note_on_cursor(&mut self, midi: i32) {
         let c = self.clamped();
         let Some(track) = self.score.tracks.get(c.track_index) else { return };
         if track.is_percussion {
-            let midi = midi.clamp(0, 127);
-            self.edit_beat(format!("Set percussion MIDI {midi}"), |beat| set_note(beat, 1, midi));
-            self.cursor = clamp_cursor(&self.score, ScoreCursor { string: 1, ..c });
+            self.enter_drum(midi, false);
             return;
         }
         let max_fret = track.fret_count.max(0);
@@ -454,6 +452,37 @@ impl ScoreEditor {
         let Some((string, fret)) = chosen else { return };
         self.edit_beat(format!("Set MIDI note {midi}"), |beat| set_note(beat, string, fret));
         self.cursor = clamp_cursor(&self.score, ScoreCursor { string, ..c });
+    }
+
+    /// Drum pad: switches drum `midi` on or off in the beat under the cursor (one undo step). Only on drum tracks.
+    pub fn toggle_drum_on_cursor(&mut self, midi: i32) {
+        if self.score.tracks.get(self.clamped().track_index).is_some_and(|t| t.is_percussion) {
+            self.enter_drum(midi, true);
+        }
+    }
+
+    /// Adds drum `midi` on the first free line (other drums stay) and moves the cursor there; with `toggle` a drum
+    /// already in the beat is removed instead, otherwise it stays. Does nothing when every line is taken.
+    fn enter_drum(&mut self, midi: i32, toggle: bool) {
+        let c = self.clamped();
+        let Some(track) = self.score.tracks.get(c.track_index) else { return };
+        let drum = midi.clamp(0, 127);
+        let Some(beat) = voice_at(&self.score, c).and_then(|v| v.beats.get(c.beat_index)) else { return };
+        if beat.notes.iter().any(|n| n.fret == drum) {
+            if toggle {
+                self.edit_beat(format!("Remove percussion MIDI {drum}"), |beat| {
+                    beat.notes.retain(|n| n.fret != drum);
+                    if beat.notes.is_empty() {
+                        beat.is_rest = true;
+                    }
+                });
+            }
+            return;
+        }
+        let lines = if track.strings.is_empty() { 6 } else { i32::try_from(track.strings.len()).unwrap_or(i32::MAX) };
+        let Some(free) = (1..=lines).find(|line| beat.notes.iter().all(|n| n.string != *line)) else { return };
+        self.edit_beat(format!("Set percussion MIDI {drum}"), |beat| set_note(beat, free, drum));
+        self.cursor = clamp_cursor(&self.score, ScoreCursor { string: free, ..c });
     }
 
     /// Moves the cursor's note to the next string up (negative) or down at the same pitch; false when it cannot.

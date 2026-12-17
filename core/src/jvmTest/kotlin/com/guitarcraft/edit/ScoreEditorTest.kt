@@ -985,6 +985,70 @@ class ScoreEditorTest {
         assertTrue(currentBeat(editor).isRest)
     }
 
+    private fun drumEditor(lines: Int = 6): ScoreEditor = ScoreEditor(
+        Score(
+            masterBars = listOf(MasterBar(index = 0)),
+            tracks = listOf(
+                Track(
+                    index = 0,
+                    name = "Drums",
+                    isPercussion = true,
+                    strings = List(lines) { 40 },
+                    channel = 10,
+                    bars = listOf(Bar(masterBarIndex = 0, voices = listOf(Voice(beats = listOf(Beat(isRest = true)))))),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun drumsStackOnFreeLinesAndPadsToggleThemOff() {
+        val editor = drumEditor()
+        editor.toggleDrumOnCursor(42)
+        editor.toggleDrumOnCursor(36)
+        assertEquals(listOf(1 to 42, 2 to 36), currentBeat(editor).notes.map { it.string to it.fret })
+        assertEquals(2, editor.cursor.string)
+
+        // entering a drum that is there keeps it; the pad switches it off
+        editor.setMidiNoteOnCursor(42)
+        assertEquals(listOf(1 to 42, 2 to 36), currentBeat(editor).notes.map { it.string to it.fret })
+        editor.toggleDrumOnCursor(42)
+        assertEquals(listOf(2 to 36), currentBeat(editor).notes.map { it.string to it.fret })
+        editor.toggleDrumOnCursor(36)
+        assertTrue(currentBeat(editor).isRest)
+        assertTrue(currentBeat(editor).notes.isEmpty())
+
+        // one undo step per switch
+        assertTrue(editor.undo())
+        assertEquals(listOf(2 to 36), currentBeat(editor).notes.map { it.string to it.fret })
+        assertTrue(editor.undo())
+        assertEquals(listOf(1 to 42, 2 to 36), currentBeat(editor).notes.map { it.string to it.fret })
+    }
+
+    @Test
+    fun drumNeverOverwritesWhenEveryLineIsTaken() {
+        val editor = drumEditor(lines = 2)
+        editor.toggleDrumOnCursor(42)
+        editor.toggleDrumOnCursor(38)
+        val before = editor.score
+        editor.toggleDrumOnCursor(36)
+        editor.setMidiNoteOnCursor(49)
+        assertEquals(before, editor.score)
+
+        // a track without strings counts as six lines
+        val bare = drumEditor(lines = 0)
+        (0 until 7).forEach { bare.toggleDrumOnCursor(35 + it) }
+        assertEquals(6, currentBeat(bare).notes.size)
+    }
+
+    @Test
+    fun toggleDrumIsIgnoredOnPitchedTracks() {
+        val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 1))
+        val before = editor.score
+        editor.toggleDrumOnCursor(36)
+        assertEquals(before, editor.score)
+    }
+
     @Test
     fun completeOrReduceAndArrangeWrappersAreUndoable() {
         val editor = ScoreEditor(ScoreEditor.createBlankScore(barCount = 1))

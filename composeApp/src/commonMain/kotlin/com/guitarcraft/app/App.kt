@@ -1456,6 +1456,11 @@ fun GuitarCraftApp(
                                                 editor.setMidiNoteOnCursor(midi)
                                                 syncFromEditor(true)
                                             },
+                                            onDrumClick = { midi ->
+                                                if (isPlaying) stopPlayback()
+                                                editor.toggleDrumOnCursor(midi)
+                                                syncFromEditor(true)
+                                            },
                                             onRequestMicPermission = onRequestMicPermission,
                                             onCloseDock = { bottomDock = BottomDock.NONE },
                                             modifier = Modifier.fillMaxWidth().heightIn(max = minOf(265.dp, workspaceHeight * 0.5f)),
@@ -1507,6 +1512,11 @@ fun GuitarCraftApp(
                                                 onMidiClick = { midi ->
                                                     if (isPlaying) stopPlayback()
                                                     editor.setMidiNoteOnCursor(midi)
+                                                    syncFromEditor(true)
+                                                },
+                                                onDrumClick = { midi ->
+                                                    if (isPlaying) stopPlayback()
+                                                    editor.toggleDrumOnCursor(midi)
                                                     syncFromEditor(true)
                                                 },
                                                 onRequestMicPermission = onRequestMicPermission,
@@ -2060,6 +2070,7 @@ private fun DockHost(
     onMixChange: (TrackMixState) -> Unit,
     onFretClick: (string: Int, fret: Int) -> Unit,
     onMidiClick: (midi: Int) -> Unit,
+    onDrumClick: (midi: Int) -> Unit,
     onRequestMicPermission: ((Boolean) -> Unit) -> Unit,
     onCloseDock: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2111,7 +2122,7 @@ private fun DockHost(
             }
             DrumKitPanel(
                 activeDrumMidis = activeDrums,
-                onPadClick = onMidiClick,
+                onPadClick = onDrumClick,
                 onClose = onCloseDock,
                 modifier = modifier,
             )
