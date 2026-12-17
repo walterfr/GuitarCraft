@@ -1,6 +1,6 @@
 //! Editing from the keyboard, the menus and the command palette, all through the engine's command registry.
 
-use crate::i18n::{tr, tr_fmt};
+use crate::i18n::{tr, tr_fmt, tr_message};
 use crate::keymap::{self, KeyAction};
 use craft_ui::contract::{Bind, Props as _, Show as _};
 use craft_ui::menu::{HelpEntry, MenuBar, MenuItem, MenuTitle, SearchIndex, SearchWords, Synonyms};
@@ -29,6 +29,23 @@ struct Field {
     on: bool,
 }
 
+impl Field {
+    /// The parameter's description in the UI language, or its name when there is no translation.
+    fn shown_name(&self) -> String {
+        translated(self.param.description).unwrap_or_else(|| self.param.name.to_owned())
+    }
+}
+
+/// `source` in the UI language, or `None` when it reads the same (English, or no translation).
+fn translated(source: &str) -> Option<String> {
+    Some(tr(source)).filter(|t| t != source)
+}
+
+/// A choice option as shown; the stored value stays the English token. A row `name: option` tells a bend's "half" from a note value's.
+fn option_label(param: &Param, option: &str) -> String {
+    translated(&format!("{}: {option}", param.name)).unwrap_or_else(|| tr(option))
+}
+
 impl Form {
     /// The required parameters only: the optional ones keep the engine's defaults.
     fn new(command: &'static Command) -> Self {
@@ -50,8 +67,12 @@ impl Form {
         let mut map = serde_json::Map::new();
         for f in &self.fields {
             let value = match f.param.kind {
-                ParamKind::Integer { .. } => json!(f.text.trim().parse::<i64>().map_err(|_| format!("{}: enter a whole number", f.param.name))?),
-                ParamKind::Number { .. } => json!(f.text.trim().parse::<f64>().map_err(|_| format!("{}: enter a number", f.param.name))?),
+                ParamKind::Integer { .. } => {
+                    json!(f.text.trim().parse::<i64>().map_err(|_| tr_fmt("{name}: enter a whole number", &[("name", &f.shown_name())]))?)
+                }
+                ParamKind::Number { .. } => {
+                    json!(f.text.trim().parse::<f64>().map_err(|_| tr_fmt("{name}: enter a number", &[("name", &f.shown_name())]))?)
+                }
                 ParamKind::Boolean => json!(f.on),
                 ParamKind::Text | ParamKind::Choice(_) => json!(f.text),
             };
@@ -63,37 +84,43 @@ impl Form {
     /// Draws the window; true when the user pressed OK.
     fn show(&mut self, ctx: &egui::Context) -> Option<bool> {
         let mut result = None;
-        egui::Window::new(self.command.label).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            for f in &mut self.fields {
-                ui.label(f.param.description);
-                match f.param.kind {
-                    ParamKind::Boolean => {
-                        ui.checkbox(&mut f.on, f.param.name);
-                    }
-                    ParamKind::Choice(options) => {
-                        egui::ComboBox::from_id_salt(f.param.name).selected_text(f.text.clone()).show_ui(ui, |ui| {
-                            for option in options {
-                                ui.selectable_value(&mut f.text, (*option).to_owned(), *option);
-                            }
-                        });
-                    }
-                    _ => {
-                        ui.add(egui::TextEdit::singleline(&mut f.text).hint_text(f.param.name));
+        egui::Window::new(tr(self.command.label)).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
+            ctx,
+            |ui| {
+                for f in &mut self.fields {
+                    ui.label(tr(f.param.description));
+                    match f.param.kind {
+                        ParamKind::Boolean => {
+                            let name = f.shown_name();
+                            ui.checkbox(&mut f.on, name);
+                        }
+                        ParamKind::Choice(options) => {
+                            let param = f.param;
+                            egui::ComboBox::from_id_salt(param.name).selected_text(option_label(&param, &f.text)).show_ui(ui, |ui| {
+                                for option in options {
+                                    ui.selectable_value(&mut f.text, (*option).to_owned(), option_label(&param, option));
+                                }
+                            });
+                        }
+                        _ => {
+                            let hint = if translated(f.param.description).is_some() { "" } else { f.param.name };
+                            ui.add(egui::TextEdit::singleline(&mut f.text).hint_text(hint));
+                        }
                     }
                 }
-            }
-            if let Some(error) = &self.error {
-                ui.label(error);
-            }
-            ui.horizontal(|ui| {
-                if ui.button("OK").clicked() {
-                    result = Some(true);
+                if let Some(error) = &self.error {
+                    ui.label(tr_message(error));
                 }
-                if ui.button("Cancel").clicked() {
-                    result = Some(false);
-                }
-            });
-        });
+                ui.horizontal(|ui| {
+                    if ui.button(tr("OK")).clicked() {
+                        result = Some(true);
+                    }
+                    if ui.button(tr("Cancel")).clicked() {
+                        result = Some(false);
+                    }
+                });
+            },
+        );
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             result = Some(false);
         }
@@ -175,10 +202,10 @@ impl Commands {
             .iter()
             .map(|menu| {
                 let picked = &picked;
-                MenuTitle::new(*menu, move |ui| {
+                MenuTitle::new(tr(menu), move |ui| {
                     for cmd in commands().iter().filter(|c| c.menu == *menu) {
                         let enabled = doc.is_some_and(|d| is_enabled(d, cmd.id));
-                        let label = if cmd.params.iter().any(|p| p.required) { format!("{}…", cmd.label) } else { cmd.label.to_owned() };
+                        let label = if cmd.params.iter().any(|p| p.required) { format!("{}…", tr(cmd.label)) } else { tr(cmd.label) };
                         let mut item = MenuItem::new(label).enabled(enabled);
                         if let Some(shortcut) = cmd.shortcut {
                             item = item.shortcut(shortcut);
@@ -191,7 +218,7 @@ impl Commands {
             })
             .collect();
         titles.extend(extra);
-        MenuBar::new("Main menu", titles).show(ui);
+        MenuBar::new(tr("Main menu"), titles).show(ui);
         picked.get()
     }
 
@@ -203,9 +230,9 @@ impl Commands {
             let view = env.view();
             let index = SearchIndex::new(&view, &entries, &Synonyms::of(&view.words::<SearchWords>()));
             let mut open = true;
-            let out: PaletteOutput = CommandPalette::new("Command palette", &entries, &index, Bind::bound(&mut open))
+            let out: PaletteOutput = CommandPalette::new(tr("Command palette"), &entries, &index, Bind::bound(&mut open))
                 .recents(Bind::bound(&mut self.recents))
-                .fallback(WordTemplate::new("Run “{text}” (>bar N, or a chord name)"))
+                .fallback(WordTemplate::new(tr("Run “{text}” (>bar N, or a chord name)")))
                 .show(ui);
             self.palette_open = open && out.closed.is_none();
             if let Some(picked) = out.picked {
@@ -242,7 +269,7 @@ impl Commands {
 
 /// One palette entry per registry command, under its menu.
 pub fn palette_entries() -> Vec<HelpEntry> {
-    commands().iter().map(|c| HelpEntry::new(CommandRef::new(c.id), c.label).with_path([c.menu])).collect()
+    commands().iter().map(|c| HelpEntry::new(CommandRef::new(c.id), tr(c.label)).with_path([tr(c.menu)])).collect()
 }
 
 /// The palette's free-text rows: `>bar 12` jumps to a bar, any other text names a chord for the current beat.
@@ -273,6 +300,32 @@ mod tests {
             assert!(entries.iter().any(|e| e.command().id == c.id), "{} missing from the palette", c.id);
             assert!(MENUS.contains(&c.menu), "{} is in menu {}, which the bar does not show", c.id, c.menu);
         }
+    }
+
+    #[test]
+    fn every_command_label_menu_and_form_text_has_a_pt_br_entry() {
+        let mut missing = Vec::new();
+        let mut need = |text: &str| {
+            if !crate::i18n::has_pt_br(text) {
+                missing.push(text.to_owned());
+            }
+        };
+        for menu in MENUS {
+            need(menu);
+        }
+        for c in commands() {
+            need(c.label);
+            for p in c.params.iter().filter(|p| p.required) {
+                need(p.description);
+                if let ParamKind::Choice(options) = p.kind {
+                    // Single letters are finger names (p i m a c), the same in every language.
+                    options.iter().filter(|o| o.len() > 1).for_each(|o| need(o));
+                }
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "no pt-BR translation: {missing:#?}");
     }
 
     #[test]
