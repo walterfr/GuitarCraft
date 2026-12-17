@@ -163,8 +163,15 @@ impl State {
     fn sync(&mut self) {
         if self.commands.take_dirty() {
             self.problem = self.commands.error.take();
+        }
+        if self.commands.take_edited() {
             // The player holds the sequence built when it started; an edit makes it stale.
             self.stop();
+        }
+        match self.commands.take_place() {
+            Some(commands::EditPlace::Dialog(kind)) => dialogs::open(&mut self.dialogs, kind),
+            Some(commands::EditPlace::Inspector) => self.docks.inspector = true,
+            None => {}
         }
     }
 

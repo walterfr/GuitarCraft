@@ -1,5 +1,6 @@
 //! Editing from the keyboard, the menus and the command palette, all through the engine's command registry.
 
+use crate::dialogs;
 use crate::i18n::{tr, tr_fmt, tr_message};
 use crate::keymap::{self, KeyAction};
 use craft_ui::contract::{Bind, Props as _, Show as _};
@@ -140,6 +141,32 @@ pub struct Commands {
     /// The last command's problem, for the status line; cleared by the next command that works.
     pub error: Option<String>,
     dirty: bool,
+    edited: bool,
+    place: Option<EditPlace>,
+}
+
+/// Where the user sets the many optional values of a command. Run from a menu without them, it would change nothing or
+/// clear what is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditPlace {
+    Dialog(dialogs::Open),
+    Inspector,
+}
+
+fn edit_place(id: &str) -> Option<EditPlace> {
+    Some(match id {
+        "note.set_bend_points" => EditPlace::Dialog(dialogs::Open::BendCurve),
+        "beat.set_tremolo_bar" => EditPlace::Dialog(dialogs::Open::WhammyBar),
+        "beat.set_automation" => EditPlace::Dialog(dialogs::Open::Automation),
+        "note.set_grace" => EditPlace::Dialog(dialogs::Open::GraceNote),
+        "song.update" | "bar.update" | "track.update" | "track.set_fx" => EditPlace::Inspector,
+        _ => return None,
+    })
+}
+
+/// Whether a command only moves the cursor, the selection or the clipboard, so a playing score stays up to date.
+fn keeps_score(id: &str) -> bool {
+    id != "navigate.select_voice" && (id.starts_with("navigate.") || id.starts_with("select.") || matches!(id, "edit.copy" | "bar.copy"))
 }
 
 impl Commands {
@@ -154,6 +181,8 @@ impl Commands {
         if !is_enabled(doc, id) {
             self.error = Some(tr_fmt("{command} is not available here", &[("command", &tr(cmd.label))]));
             self.dirty = true;
+        } else if let Some(place) = edit_place(id) {
+            self.place = Some(place);
         } else if cmd.params.iter().any(|p| p.required) {
             self.form = Some(Form::new(cmd));
         } else {
@@ -165,11 +194,22 @@ impl Commands {
     pub fn exec(&mut self, doc: &mut Document, id: &str, args: &Value) {
         self.error = run(doc, id, args).err();
         self.dirty = true;
+        self.edited |= !keeps_score(id);
     }
 
     /// Whether a command ran since the last call: the score view must be redrawn.
     pub fn take_dirty(&mut self) -> bool {
         std::mem::take(&mut self.dirty)
+    }
+
+    /// Whether a command that may change the score ran since the last call: a playing sequence is stale.
+    pub fn take_edited(&mut self) -> bool {
+        std::mem::take(&mut self.edited)
+    }
+
+    /// Where a picked command is edited, for the app to open.
+    pub fn take_place(&mut self) -> Option<EditPlace> {
+        self.place.take()
     }
 
     /// Applies this frame's key presses. Returns nothing: the keys act on `doc`, the palette and the panel flag.
@@ -205,7 +245,11 @@ impl Commands {
                 MenuTitle::new(tr(menu), move |ui| {
                     for cmd in commands().iter().filter(|c| c.menu == *menu) {
                         let enabled = doc.is_some_and(|d| is_enabled(d, cmd.id));
-                        let label = if cmd.params.iter().any(|p| p.required) { format!("{}…", tr(cmd.label)) } else { tr(cmd.label) };
+                        let label = if edit_place(cmd.id).is_some() || cmd.params.iter().any(|p| p.required) {
+                            format!("{}…", tr(cmd.label))
+                        } else {
+                            tr(cmd.label)
+                        };
                         let mut item = MenuItem::new(label).enabled(enabled);
                         if let Some(shortcut) = cmd.shortcut {
                             item = item.shortcut(shortcut);
@@ -249,6 +293,7 @@ impl Commands {
                         Ok(()) => {
                             self.error = None;
                             self.dirty = true;
+                            self.edited |= !keeps_score(form.command.id);
                         }
                         Err(e) => {
                             form.error = Some(e);
@@ -300,6 +345,31 @@ mod tests {
             assert!(entries.iter().any(|e| e.command().id == c.id), "{} missing from the palette", c.id);
             assert!(MENUS.contains(&c.menu), "{} is in menu {}, which the bar does not show", c.id, c.menu);
         }
+    }
+
+    #[test]
+    fn commands_with_only_optional_values_open_their_editor_and_change_nothing() {
+        for (id, _) in commands().iter().filter_map(|c| Some((c.id, edit_place(c.id)?))) {
+            let mut d = doc();
+            let mut ui = Commands::default();
+            ui.exec(&mut d, "note.set_fret", &json!({ "fret": 5 }));
+            ui.exec(&mut d, "note.set_bend_points", &json!({ "points": "0:0,12:100" }));
+            let before = d.score().clone();
+            let _ = ui.take_edited();
+            ui.dispatch(&mut d, id);
+            assert!(ui.take_place().is_some(), "{id} opens nothing: {:?}", ui.error);
+            assert!(*d.score() == before && !ui.take_edited(), "{id} changed the score");
+        }
+    }
+
+    #[test]
+    fn moving_the_cursor_does_not_mark_the_score_edited() {
+        let (mut d, mut ui) = (doc(), Commands::default());
+        ui.dispatch(&mut d, "navigate.right");
+        ui.dispatch(&mut d, "select.extend_right");
+        assert!(ui.take_dirty() && !ui.take_edited());
+        ui.exec(&mut d, "note.set_fret", &json!({ "fret": 5 }));
+        assert!(ui.take_edited());
     }
 
     #[test]
