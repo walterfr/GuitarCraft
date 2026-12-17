@@ -1,5 +1,6 @@
 //! Studio toolbar, LCD readout, vector icon painter, track switcher chips, and backing-track waveform bar.
 
+use crate::i18n::{tr, tr_fmt, tr_message};
 use crate::panels::{AMBER, DockTab, INK};
 use crate::transport::Transport;
 use craft_ui::buttons::Button;
@@ -77,7 +78,7 @@ pub struct StudioAction {
 /// Formats open string MIDI pitches (stored high-to-low) into a low-to-high tuning badge, or `"Drums"`.
 pub fn tuning_badge(strings: &[i32], is_percussion: bool) -> String {
     if is_percussion {
-        return "Drums".to_owned();
+        return tr("Drums");
     }
     strings.iter().rev().map(|&midi| NOTE_NAMES[midi.rem_euclid(12) as usize]).collect::<Vec<_>>().join(" ")
 }
@@ -91,16 +92,18 @@ pub fn format_lcd_header(title: &str, track_name: &str) -> String {
 
 /// Formats row 2 of the LCD card (`"Bar X/N · Beat Y · V1 · 4/4 · 120 BPM · 00:00 / 00:00"`).
 pub fn format_lcd_status(info: &StudioInfo<'_>, effective_bpm: i32, time_text: &str) -> String {
-    format!(
-        "Bar {}/{} · Beat {} · V{} · {}/{} · {} BPM · {}",
-        info.bar + 1,
-        info.total_bars.max(1),
-        info.beat + 1,
-        info.voice + 1,
-        info.time_sig.0.max(1),
-        info.time_sig.1.max(1),
-        effective_bpm.max(1),
-        time_text
+    tr_fmt(
+        "Bar {bar}/{total} · Beat {beat} · V{voice} · {numerator}/{denominator} · {bpm} BPM · {time}",
+        &[
+            ("bar", &(info.bar + 1).to_string()),
+            ("total", &info.total_bars.max(1).to_string()),
+            ("beat", &(info.beat + 1).to_string()),
+            ("voice", &(info.voice + 1).to_string()),
+            ("numerator", &info.time_sig.0.max(1).to_string()),
+            ("denominator", &info.time_sig.1.max(1).to_string()),
+            ("bpm", &effective_bpm.max(1).to_string()),
+            ("time", time_text),
+        ],
     )
 }
 
@@ -264,13 +267,13 @@ fn show_left_controls(ui: &mut Ui, transport: &mut Transport, score: Option<&Sco
     if let Some(problem) = transport.show_bar(ui, score) {
         action.problem = Some(problem);
     }
-    if icon_button(ui, IconKind::Loop, "Toggle Loop", "Loop current bar", transport.settings.loop_bars.is_some(), true) {
+    if icon_button(ui, IconKind::Loop, &tr("Toggle Loop"), &tr("Loop current bar"), transport.settings.loop_bars.is_some(), true) {
         transport.toggle_loop_at(current_bar);
     }
-    if icon_button(ui, IconKind::Metronome, "Toggle Metronome", "Metronome while playing", transport.settings.metronome, true) {
+    if icon_button(ui, IconKind::Metronome, &tr("Toggle Metronome"), &tr("Metronome while playing"), transport.settings.metronome, true) {
         transport.toggle_metronome();
     }
-    if icon_button(ui, IconKind::CountIn, "Toggle Count-in", "Count-in before playback", transport.settings.count_in, true) {
+    if icon_button(ui, IconKind::CountIn, &tr("Toggle Count-in"), &tr("Count-in before playback"), transport.settings.count_in, true) {
         transport.toggle_count_in();
     }
 }
@@ -300,12 +303,12 @@ fn show_lcd_card(ui: &mut Ui, transport: &Transport, info: Option<&StudioInfo<'_
                 }
             });
             if let Some(problem) = info.and_then(|i| i.problem) {
-                ui.add(Label::new(RichText::new(crate::i18n::tr_message(problem)).small().color(ui.visuals().error_fg_color)).truncate());
+                ui.add(Label::new(RichText::new(tr_message(problem)).small().color(ui.visuals().error_fg_color)).truncate());
             } else if let Some(info) = info {
                 let status = format_lcd_status(info, transport.effective_bpm(info.base_bpm), &transport.time_text());
                 ui.add(Label::new(RichText::new(status).monospace().small().color(ui.visuals().text_color())).truncate());
             } else {
-                ui.add(Label::new(RichText::new("Drop a score (.gp, .gp5, .gpx, .musicxml, …) on the window.").small()).truncate());
+                ui.add(Label::new(RichText::new(tr("Drop a score (.gp, .gp5, .gpx, .musicxml, …) on the window.")).small()).truncate());
             }
         },
     );
@@ -313,40 +316,40 @@ fn show_lcd_card(ui: &mut Ui, transport: &Transport, info: Option<&StudioInfo<'_
 
 fn show_right_toggles(ui: &mut Ui, info: Option<&StudioInfo<'_>>, action: &mut StudioAction) {
     let dock = info.and_then(|i| i.dock);
-    if icon_button(ui, IconKind::Palette, "Toggle Palette", "Editing palette (F2)", info.is_some_and(|i| i.palette_open), true) {
+    if icon_button(ui, IconKind::Palette, &tr("Toggle Palette"), &tr("Editing palette (F2)"), info.is_some_and(|i| i.palette_open), true) {
         action.toggle_palette = true;
     }
-    if icon_button(ui, IconKind::Inspector, "Toggle Inspector", "Inspector (F5)", info.is_some_and(|i| i.inspector_open), true) {
+    if icon_button(ui, IconKind::Inspector, &tr("Toggle Inspector"), &tr("Inspector (F5)"), info.is_some_and(|i| i.inspector_open), true) {
         action.toggle_inspector = true;
     }
     let docks = [
-        (IconKind::Fretboard, "Toggle Fretboard", "Fretboard (F9)", DockTab::Fretboard),
-        (IconKind::Piano, "Toggle Piano", "Piano keyboard", DockTab::Piano),
-        (IconKind::Drums, "Toggle Drum pads", "Drum pads", DockTab::Drums),
-        (IconKind::Global, "Toggle Global view", "Global view (F8)", DockTab::Global),
-        (IconKind::Mixer, "Toggle Mixer", "Track mixer", DockTab::Mixer),
+        (IconKind::Fretboard, tr("Toggle Fretboard"), tr("Fretboard (F9)"), DockTab::Fretboard),
+        (IconKind::Piano, tr("Toggle Piano"), tr("Piano keyboard"), DockTab::Piano),
+        (IconKind::Drums, tr("Toggle Drum pads"), tr("Drum pads"), DockTab::Drums),
+        (IconKind::Global, tr("Toggle Global view"), tr("Global view (F8)"), DockTab::Global),
+        (IconKind::Mixer, tr("Toggle Mixer"), tr("Track mixer"), DockTab::Mixer),
     ];
     for (kind, label, tip, tab) in docks {
-        if icon_button(ui, kind, label, tip, dock == Some(tab), true) {
+        if icon_button(ui, kind, &label, &tip, dock == Some(tab), true) {
             action.toggle_dock = Some(tab);
         }
     }
-    if icon_button(ui, IconKind::Tools, "Toggle Tools", "Audio tools & metronome", info.is_some_and(|i| i.tools_open), true) {
+    if icon_button(ui, IconKind::Tools, &tr("Toggle Tools"), &tr("Audio tools & metronome"), info.is_some_and(|i| i.tools_open), true) {
         action.toggle_tools = true;
     }
-    if icon_button(ui, IconKind::Search, "Open Command Palette", "Command palette (Ctrl+E)", false, false) {
+    if icon_button(ui, IconKind::Search, &tr("Open Command Palette"), &tr("Command palette (Ctrl+E)"), false, false) {
         action.open_command_palette = true;
     }
-    if icon_button(ui, IconKind::Paper, "Toggle Paper Theme", "Toggle dark/light paper", info.is_some_and(|i| i.dark_paper), true) {
+    if icon_button(ui, IconKind::Paper, &tr("Toggle Paper Theme"), &tr("Toggle dark/light paper"), info.is_some_and(|i| i.dark_paper), true) {
         action.toggle_paper = true;
     }
-    if icon_button(ui, IconKind::ZoomOut, "Zoom out", "Zoom out", false, false) {
+    if icon_button(ui, IconKind::ZoomOut, &tr("Zoom out"), &tr("Zoom out"), false, false) {
         action.zoom_delta = -1;
     }
     if let Some(info) = info {
         ui.label(RichText::new(format!("{:.0}%", info.zoom * 100.0)).monospace().small());
     }
-    if icon_button(ui, IconKind::ZoomIn, "Zoom in", "Zoom in", false, false) {
+    if icon_button(ui, IconKind::ZoomIn, &tr("Zoom in"), &tr("Zoom in"), false, false) {
         action.zoom_delta = 1;
     }
 }
@@ -406,8 +409,11 @@ fn track_chip(ui: &mut Ui, label: &str, active: bool) -> bool {
 fn paint_waveform(ui: &mut Ui, name: &str, peaks: &[f32], fraction: Option<f32>) -> Option<f32> {
     let width = ui.available_width().max(120.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, WAVEFORM_HEIGHT), Sense::click_and_drag());
-    let at = fraction.map_or_else(String::new, |f| format!(", at {:.0}%", f * 100.0));
-    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("Backing track waveform for {name}{at}")));
+    let label = match fraction {
+        Some(f) => tr_fmt("Backing track waveform for {name}, at {percent}%", &[("name", name), ("percent", &format!("{:.0}", f * 100.0))]),
+        None => tr_fmt("Backing track waveform for {name}", &[("name", name)]),
+    };
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, label.clone()));
     let visuals = ui.visuals();
     let painter = ui.painter_at(rect);
     painter.rect(rect, CornerRadius::same(4), visuals.extreme_bg_color, visuals.widgets.noninteractive.bg_stroke, StrokeKind::Inside);
@@ -448,7 +454,8 @@ fn show_waveform_bar(ui: &mut Ui, score: &Score, transport: &mut Transport, acti
         return;
     };
     ui.horizontal(|ui| {
-        let display_name = if name.trim().is_empty() { "Backing Track" } else { name.trim() };
+        let fallback_name = tr("Backing Track");
+        let display_name = if name.trim().is_empty() { fallback_name.as_str() } else { name.trim() };
         ui.add_sized([130.0, 20.0], Label::new(RichText::new(display_name).small()).truncate());
         let seek_frac = {
             let Some(b) = transport.backing_state() else { return };
@@ -494,12 +501,16 @@ pub fn show_track_and_waveform_bar(ui: &mut Ui, score: &Score, active_track: usi
         ui.horizontal(|ui| {
             for (i, track) in score.tracks.iter().enumerate() {
                 let raw = track.name.trim();
-                let label = if raw.is_empty() { format!("{}. Track {}", i + 1, i + 1) } else { format!("{}. {}", i + 1, raw) };
+                let label = if raw.is_empty() {
+                    format!("{}. {}", i + 1, tr_fmt("Track {number}", &[("number", &(i + 1).to_string())]))
+                } else {
+                    format!("{}. {raw}", i + 1)
+                };
                 if track_chip(ui, &label, i == active_track) {
                     action.select_track = Some(i);
                 }
             }
-            if Button::new("+ Track").show(ui).clicked() {
+            if Button::new(tr("+ Track")).show(ui).clicked() {
                 action.add_track = true;
             }
         });
@@ -516,6 +527,7 @@ mod tests {
 
     #[test]
     fn tuning_badge_formats_standard_six_string_and_percussion() {
+        crate::i18n::set_thread_language(Some(crate::i18n::LanguageChoice::En));
         assert_eq!(tuning_badge(&[64, 59, 55, 50, 45, 40], false), "E A D G B E");
         assert_eq!(tuning_badge(&[64, 59, 55, 50, 45, 38], false), "D A D G B E");
         assert_eq!(tuning_badge(&[], true), "Drums");
@@ -524,6 +536,7 @@ mod tests {
 
     #[test]
     fn lcd_formatting_helpers_include_title_track_and_cursor_fields() {
+        crate::i18n::set_thread_language(Some(crate::i18n::LanguageChoice::En));
         assert_eq!(format_lcd_header("", ""), "GuitarCraft");
         assert_eq!(format_lcd_header("Sample", ""), "Sample");
         assert_eq!(format_lcd_header("Sample", "Lead Guitar"), "Sample · Lead Guitar");

@@ -507,7 +507,7 @@ fn tools_panel(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         if let Some(open) = &state.open {
             let bars = i32::try_from(open.doc.score().master_bars.len()).unwrap_or(i32::MAX);
-            ui.collapsing("Transport", |ui| state.transport.show_panel(ui, bars));
+            ui.collapsing(state.tr("Transport"), |ui| state.transport.show_panel(ui, bars));
         }
         state.tools.show(ui, &mut state.transport);
     });
@@ -589,7 +589,7 @@ impl ShellApp for App {
             self.state.sync();
         }
         let title = self.state.window_title(TITLE);
-        let dropped = DropVeil::new("Drop a score, SoundFont (.sf2), or backing track")
+        let dropped = DropVeil::new(self.state.tr("Drop a score, SoundFont (.sf2), or backing track"))
             .show_with_files(ui, |ui, _| {
                 AppShell::new(WindowKey::main())
                     .window_title(title.clone())
@@ -597,14 +597,18 @@ impl ShellApp for App {
                     .top(Slot::new("studio").size(SlotSize::Content), |_| None, studio_options_bar)
                     .top(Slot::new("tracks").visible(self.state.open.is_some()).size(SlotSize::Content), |_| None, track_strip_slot)
                     .start(Slot::new("palette").visible(self.state.commands.panel_open).size(SlotSize::Content), |_| None, palette_slot)
-                    .bottom(Slot::new("dock").size(SlotSize::Content).label("Panels").visible(self.state.docks.dock.is_some()), |_| None, dock_slot)
+                    .bottom(
+                        Slot::new("dock").size(SlotSize::Content).label(self.state.tr("Panels")).visible(self.state.docks.dock.is_some()),
+                        |_| None,
+                        dock_slot,
+                    )
                     .end(
-                        Slot::new("inspector").size(SlotSize::Content).label("Inspector").visible(self.state.docks.inspector),
+                        Slot::new("inspector").size(SlotSize::Content).label(self.state.tr("Inspector")).visible(self.state.docks.inspector),
                         |_| None,
                         inspector_slot,
                     )
                     .bottom(Slot::new("tools").visible(self.state.tools_open).size(SlotSize::Content), |_| None, tools_panel)
-                    .body_label("Score")
+                    .body_label(self.state.tr("Score"))
                     .body(body)
                     .show(ui, &mut self.state);
             })

@@ -3,6 +3,7 @@
 //! Every file dialog and message box goes through `craft-dialogs`: a request is queued with its continuation ([`Then`]),
 //! shown at the end of the frame and answered on a later one, so nothing blocks the event loop.
 
+use crate::i18n::tr_fmt;
 use crate::settings::Prefs;
 use crate::{Open, State};
 use craft_dialogs::{Answer, Dialogs, FileDialog, Message, MessageButtons, MessageLevel, MessageResult, Wake};
@@ -271,9 +272,9 @@ impl State {
             let name = self.open.as_ref().map_or_else(String::new, |o| o.name.clone());
             let message = Message {
                 level: MessageLevel::Warning,
-                title: "Unsaved changes".to_owned(),
-                description: format!("Save the changes to {name} before continuing?"),
-                buttons: MessageButtons::YesNoCancelCustom("Save".to_owned(), "Don't save".to_owned(), "Cancel".to_owned()),
+                title: self.tr("Unsaved changes"),
+                description: tr_fmt("Save the changes to {name} before continuing?", &[("name", &name)]),
+                buttons: MessageButtons::YesNoCancelCustom(self.tr("Save"), self.tr("Don't save"), self.tr("Cancel")),
             };
             self.files.dialogs.ask_message(message, Then::Guard(action));
         } else {
@@ -285,14 +286,15 @@ impl State {
         match action {
             Action::New => {
                 self.stop();
-                let doc = Document::new(ScoreEditor::blank_score("Untitled", 120, 4));
+                let untitled = self.tr("Untitled");
+                let doc = Document::new(ScoreEditor::blank_score(&untitled, 120, 4));
                 let view = crate::score_view::ScoreView::new(doc.score(), 0);
-                self.open = Some(Open { name: "Untitled.gp".to_owned(), path: None, doc, track: 0, view });
+                self.open = Some(Open { name: format!("{untitled}.{SAVE_EXTENSION}"), path: None, doc, track: 0, view });
                 self.problem = None;
             }
             Action::Open => {
                 let dir = self.files.prefs().recent.first().and_then(|p| p.parent()).map(Path::to_path_buf);
-                let mut dialog = FileDialog::open().title("Open score").filter("Scores", IMPORT_EXTENSIONS);
+                let mut dialog = FileDialog::open().title(self.tr("Open score")).filter(self.tr("Scores"), IMPORT_EXTENSIONS);
                 dialog.directory = dir;
                 self.files.dialogs.ask(dialog, Then::Open);
             }
@@ -330,8 +332,8 @@ impl State {
     fn save_as(&mut self, then: Option<Action>) {
         let Some(open) = &self.open else { return };
         let stem = Path::new(&open.name).file_stem().map_or_else(|| "score".to_owned(), |s| s.to_string_lossy().into_owned());
-        let mut dialog =
-            FileDialog::save().title("Save score").filter("GuitarCraft score", &[SAVE_EXTENSION]).file_name(format!("{stem}.{SAVE_EXTENSION}"));
+        let (title, filter) = (self.tr("Save score"), self.tr("GuitarCraft score"));
+        let mut dialog = FileDialog::save().title(title).filter(filter, &[SAVE_EXTENSION]).file_name(format!("{stem}.{SAVE_EXTENSION}"));
         dialog.directory = open.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         self.files.dialogs.ask(dialog, Then::SaveAs(then));
     }
@@ -357,7 +359,7 @@ impl State {
     fn export_as(&mut self) {
         let Some(open) = &self.open else { return };
         let stem = Path::new(&open.name).file_stem().map_or_else(|| "score".to_owned(), |s| s.to_string_lossy().into_owned());
-        let mut dialog = FileDialog::save().title("Export score").file_name(format!("{stem}.{}", EXPORT_EXTENSIONS[0]));
+        let mut dialog = FileDialog::save().title(self.tr("Export score")).file_name(format!("{stem}.{}", EXPORT_EXTENSIONS[0]));
         for ext in EXPORT_EXTENSIONS {
             dialog = dialog.filter(format!(".{ext}"), &[ext]);
         }
@@ -393,7 +395,8 @@ impl State {
             Cmd::Export => self.export_as(),
             Cmd::Print => self.files.print_requested = true,
             Cmd::SoundFont => {
-                self.files.dialogs.ask(FileDialog::open().title("Choose SoundFont").filter("SoundFont", SOUNDFONT_EXTENSIONS), Then::SoundFont)
+                let dialog = FileDialog::open().title(self.tr("Choose SoundFont")).filter(self.tr("SoundFont"), SOUNDFONT_EXTENSIONS);
+                self.files.dialogs.ask(dialog, Then::SoundFont)
             }
             Cmd::DefaultSound => {
                 self.change_prefs(|p| p.soundfont = None);
@@ -431,9 +434,9 @@ impl State {
     fn guard_answer(&mut self, action: Action, result: &MessageResult) {
         match result {
             MessageResult::Yes => self.save(Some(action)),
-            MessageResult::Custom(label) if label == "Save" => self.save(Some(action)),
+            MessageResult::Custom(label) if *label == self.tr("Save") => self.save(Some(action)),
             MessageResult::No => self.perform(action),
-            MessageResult::Custom(label) if label == "Don't save" => self.perform(action),
+            MessageResult::Custom(label) if *label == self.tr("Don't save") => self.perform(action),
             _ => {}
         }
     }
@@ -467,31 +470,32 @@ impl State {
 
     /// The "File" menu button of the options bar.
     pub fn file_menu(&mut self, ui: &mut Ui) {
-        let opener = Button::new("File").show(ui);
+        let opener = Button::new(self.tr("File")).show(ui);
         let open = self.open.is_some();
+        let with_key = |label: &str, key: &str| format!("{} ({key})", self.tr(label));
         let mut entries = vec![
-            Entry::new(Cmd::New, "New (Ctrl+N)"),
-            Entry::new(Cmd::Open, "Open… (Ctrl+O)"),
-            Entry::new(Cmd::Save, "Save (Ctrl+S)").enabled(open),
-            Entry::new(Cmd::SaveAs, "Save As… (Ctrl+Shift+S)").enabled(open),
-            Entry::new(Cmd::Export, "Export…").enabled(open),
-            Entry::new(Cmd::Print, "Print… (Ctrl+P)").enabled(open),
+            Entry::new(Cmd::New, with_key("New", "Ctrl+N")),
+            Entry::new(Cmd::Open, with_key("Open…", "Ctrl+O")),
+            Entry::new(Cmd::Save, with_key("Save", "Ctrl+S")).enabled(open),
+            Entry::new(Cmd::SaveAs, with_key("Save As…", "Ctrl+Shift+S")).enabled(open),
+            Entry::new(Cmd::Export, self.tr("Export…")).enabled(open),
+            Entry::new(Cmd::Print, with_key("Print…", "Ctrl+P")).enabled(open),
             Entry::separator(),
         ];
         let recent = &self.files.prefs().recent;
-        entries.push(Entry::heading("Recent files"));
+        entries.push(Entry::heading(self.tr("Recent files")));
         if recent.is_empty() {
-            entries.push(Entry::new(Cmd::ClearRecent, "No recent files").enabled(false));
+            entries.push(Entry::new(Cmd::ClearRecent, self.tr("No recent files")).enabled(false));
         }
         for (i, path) in recent.iter().enumerate() {
             let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
             entries.push(Entry::new(Cmd::Recent(i), name));
         }
-        entries.push(Entry::new(Cmd::ClearRecent, "Clear recent files").enabled(!recent.is_empty()));
+        entries.push(Entry::new(Cmd::ClearRecent, self.tr("Clear recent files")).enabled(!recent.is_empty()));
         entries.push(Entry::separator());
-        entries.push(Entry::new(Cmd::SoundFont, "Choose SoundFont…"));
-        entries.push(Entry::new(Cmd::DefaultSound, "Use the built-in sound").enabled(self.files.prefs().soundfont.is_some()));
-        if let Some(cmd) = Menu::new("File").values().opened_by(&opener, Trigger::Press).pick(ui, &entries).picked {
+        entries.push(Entry::new(Cmd::SoundFont, self.tr("Choose SoundFont…")));
+        entries.push(Entry::new(Cmd::DefaultSound, self.tr("Use the built-in sound")).enabled(self.files.prefs().soundfont.is_some()));
+        if let Some(cmd) = Menu::new(self.tr("File")).values().opened_by(&opener, Trigger::Press).pick(ui, &entries).picked {
             self.run(cmd);
         }
     }

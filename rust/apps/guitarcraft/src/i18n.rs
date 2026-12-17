@@ -133,6 +133,13 @@ pub fn host() -> Arc<Host> {
     })
 }
 
+/// Whether the pt-BR catalog has a plain row for `source`.
+#[cfg(test)]
+pub(crate) fn has_pt_br(source: &str) -> bool {
+    let i18n = engine();
+    i18n.get(resolve_lang(LanguageChoice::PtBr, i18n), "", source).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

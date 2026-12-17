@@ -266,6 +266,259 @@
 
 	{command} is not available here	{command} não está disponível aqui
 
+	Main menu	Menu principal
+	Command palette	Paleta de comandos
+	Run “{text}” (>bar N, or a chord name)	Executar “{text}” (>bar N ou o nome de um acorde)
+	{name}: enter a whole number	{name}: digite um número inteiro
+	{name}: enter a number	{name}: digite um número
+	{problem}; playing with the built-in sound	{problem}; tocando com o som integrado
+	Drums	Bateria
+	Bar {bar}/{total} · Beat {beat} · V{voice} · {numerator}/{denominator} · {bpm} BPM · {time}	Compasso {bar}/{total} · Tempo {beat} · V{voice} · {numerator}/{denominator} · {bpm} BPM · {time}
+	Toggle Loop	Alternar repetição
+	Toggle Metronome	Alternar metrônomo
+	Toggle Count-in	Alternar contagem inicial
+	Drop a score (.gp, .gp5, .gpx, .musicxml, …) on the window.	Solte uma partitura (.gp, .gp5, .gpx, .musicxml, …) na janela.
+	Editing palette (F2)	Paleta de edição (F2)
+	Inspector (F5)	Inspetor (F5)
+	Fretboard (F9)	Braço (F9)
+	Piano keyboard	Teclado de piano
+	Global view (F8)	Visão geral (F8)
+	Track mixer	Mixer de faixas
+	Audio tools & metronome	Ferramentas de áudio e metrônomo
+	Command palette (Ctrl+E)	Paleta de comandos (Ctrl+E)
+	Toggle dark/light paper	Alternar papel escuro/claro
+	Backing track waveform for {name}, at {percent}%	Forma de onda da backing track de {name}, em {percent}%
+	Backing track waveform for {name}	Forma de onda da backing track de {name}
+	Backing Track	Backing track
+	Track {number}	Faixa {number}
+	Panels	Painéis
+	Score	Partitura
+	Transport	Transporte
+	Unsaved changes	Alterações não salvas
+	Save the changes to {name} before continuing?	Salvar as alterações em {name} antes de continuar?
+	Don't save	Não salvar
+	Untitled	Sem título
+	Open score	Abrir partitura
+	Scores	Partituras
+	Save score	Salvar partitura
+	GuitarCraft score	Partitura do GuitarCraft
+	Export score	Exportar partitura
+	Choose SoundFont	Escolher SoundFont
+
+	Previous beat	Tempo anterior
+	Next beat	Próximo tempo
+	String up	Corda acima
+	String down	Corda abaixo
+	Go to position	Ir para a posição
+	Select track	Selecionar faixa
+	Select voice	Selecionar voz
+	Previous section	Seção anterior
+	Next section	Próxima seção
+	Extend selection left	Estender seleção para a esquerda
+	Extend selection right	Estender seleção para a direita
+	Extend selection to beat	Estender seleção até o tempo
+	Clear selection	Limpar seleção
+	Set fret	Definir casa
+	Enter pitch	Inserir altura
+	Delete note	Excluir nota
+	Note to string above (same pitch)	Nota para a corda acima (mesma altura)
+	Note to string below (same pitch)	Nota para a corda abaixo (mesma altura)
+	Forced accidental	Acidente forçado
+	Bend	Bend
+	Tremolo picking	Palhetada tremolo
+	Bend shape	Formato do bend
+	Slide type	Tipo de slide
+	Harmonic	Harmônico
+	Remove grace note	Remover apojatura
+	Left-hand finger	Dedo da mão esquerda
+	Right-hand finger	Dedo da mão direita
+	Shorter note value	Valor de nota menor
+	Longer note value	Valor de nota maior
+	Tuplet	Quiáltera
+	Remove tuplet	Remover quiáltera
+	Insert beat after	Inserir tempo depois
+	Delete beat	Excluir tempo
+	Chord name	Nome do acorde
+	Dynamic	Dinâmica
+	Tempo / volume / pan change	Alteração de andamento / volume / pan
+	Remove tempo / volume / pan change	Remover alteração de andamento / volume / pan
+	Tremolo bar curve	Curva da alavanca
+	Pick stroke	Direção da palhetada
+	Brush stroke	Rasgueado
+	Tapping	Tapping
+	Song properties	Propriedades da música
+	Transpose song	Transpor música
+	New track	Nova faixa
+	Duplicate track	Duplicar faixa
+	Move track up	Mover faixa para cima
+	Move track down	Mover faixa para baixo
+	Track properties	Propriedades da faixa
+	Track effects	Efeitos da faixa
+	Grand staff	Pauta dupla
+	Transpose track	Transpor faixa
+	Optimize fingering	Otimizar digitação
+	Add bar at end	Adicionar compasso no final
+	Delete bar	Excluir compasso
+	Bar properties	Propriedades do compasso
+	Pickup bar	Anacruse
+	Bar width	Largura do compasso
+	Default bar width	Largura padrão do compasso
+	Direction	Direção
+	Complete / reduce rests	Completar / reduzir pausas
+	Rearrange bars	Reorganizar compassos
+	Copy	Copiar
+	Cut	Recortar
+	Paste	Colar
+	Delete selection	Excluir seleção
+	Transpose selection	Transpor seleção
+
+	Bar number, 1 = first bar	Número do compasso, 1 = primeiro compasso
+	Barline style	Estilo da barra de compasso
+	Beat number in the bar	Número do tempo no compasso
+	Brush direction	Direção do rasgueado
+	Finger, none removes it	Dedo, nenhum remove
+	Fret of the grace note	Casa da apojatura
+	Fret, 0 = open string	Casa, 0 = corda solta
+	Harmonic type, none removes it	Tipo de harmônico, nenhum remove
+	In the time of this many	No tempo de quantas
+	Jump or coda sign	Sinal de salto ou coda
+	MIDI note number	Número da nota MIDI
+	MIDI velocity	Velocity MIDI
+	Notes played	Notas tocadas
+	One bar:text per line (bar is 1-based). Empty clears all lyrics	Um compasso:texto por linha (o compasso começa em 1). Vazio apaga toda a letra
+	Semitones to move, negative is down	Semitons a mover, negativo desce
+	Slide type, none removes it	Tipo de slide, nenhum remove
+	Stroke direction	Direção da palhetada
+	Track number, 1 = first track	Número da faixa, 1 = primeira faixa
+	Treble and bass staves	Pautas de sol e de fá
+	Voice 1-4	Voz 1-4
+	Width relative to the default, 1 = default	Largura relativa à padrão, 1 = padrão
+
+	whole	Semibreve
+	half	Mínima
+	quarter	Semínima
+	eighth	Colcheia
+	sixteenth	Semicolcheia
+	thirty_second	Fusa
+	sixty_fourth	Semifusa
+	none	Nenhum
+	preset: quarter	1/4 de tom
+	preset: half	1/2 tom
+	full	1 tom
+	full_release	1 tom e volta
+	pre_bend	Pré-bend
+	one_and_half	1,5 tom
+	shift	Shift
+	legato	Legato
+	out_down	Saída para baixo
+	out_up	Saída para cima
+	in_below	Entrada por baixo
+	in_above	Entrada por cima
+	natural	Natural
+	artificial	Artificial
+	tapped	Tapping
+	pinch	De palheta
+	semi	Semi
+	thumb	Polegar
+	index	Indicador
+	middle	Médio
+	ring	Anelar
+	pinky	Mindinho
+	up	Para cima
+	down	Para baixo
+	segno	Segno
+	coda	Coda
+	to_coda	Para a coda
+	dc	D.C.
+	dc_al_fine	D.C. al fine
+	ds	D.S.
+	ds_al_coda	D.S. al coda
+	ds_al_fine	D.S. al fine
+	fine	Fine
+	normal	Normal
+	double	Duplo
+	final	Final
+	dashed	Tracejado
+	invisible	Invisível
+
+@msg	Missing or invalid '{name}'	Argumento '{name}' ausente ou inválido
+@msg	to_bar is before from_bar	to_bar vem antes de from_bar
+@msg	'{name}' must be an integer	'{name}' deve ser um número inteiro
+@msg	'{name}' must be a number	'{name}' deve ser um número
+@msg	'{name}' must be true or false	'{name}' deve ser verdadeiro ou falso
+@msg	'{name}' must be text	'{name}' deve ser um texto
+@msg	'{name}' must be between {min} and {max}	'{name}' deve estar entre {min} e {max}
+@msg	'{name}' must be one of {options}	'{name}' deve ser um destes: {options}
+@msg	'{name}' must be a power of two	'{name}' deve ser uma potência de dois
+@msg	Arguments must be a JSON object	Os argumentos devem ser um objeto JSON
+@msg	Unknown argument '{unknown}' for {id}	Argumento desconhecido '{unknown}' para {id}
+@msg	Missing argument '{name}' for {id}	Argumento '{name}' ausente para {id}
+@msg	At most 64 points	No máximo 64 pontos
+@msg	Bad point '{point}': use position:value	Ponto '{point}' inválido: use posição:valor
+@msg	Point '{point}' is out of range (position 0-100, value {min}..{max})	Ponto '{point}' fora do intervalo (posição 0-100, valor {min}..{max})
+@msg	Bad string pitch '{pitch}': use 0-127	Altura de corda '{pitch}' inválida: use 0-127
+@msg	At most 10 strings	No máximo 10 cordas
+@msg	Bad lyrics line '{line}': use bar:text	Linha de letra '{line}' inválida: use compasso:texto
+@msg	Bad bar number in '{line}'	Número de compasso inválido em '{line}'
+@msg	Unknown command '{id}'	Comando desconhecido '{id}'
+@msg	Command '{id}' is not implemented	O comando '{id}' não foi implementado
+@msg	No section before this bar	Nenhuma seção antes deste compasso
+@msg	No section after this bar	Nenhuma seção depois deste compasso
+@msg	The note cannot move to the string above	A nota não pode ir para a corda acima
+@msg	The note cannot move to the string below	A nota não pode ir para a corda abaixo
+@msg	Give at least one of tempo, volume or balance (beat.clear_automation removes the change)	Informe ao menos um entre tempo, volume ou balance (beat.clear_automation remove a alteração)
+@msg	A score needs at least one track	Uma partitura precisa de pelo menos uma faixa
+@msg	The track is already first	A faixa já é a primeira
+@msg	The track is already last	A faixa já é a última
+@msg	A score needs at least one bar	Uma partitura precisa de pelo menos um compasso
+@msg	There is no bar to copy	Não há compasso para copiar
+@msg	Copy a bar first	Copie um compasso primeiro
+@msg	Nothing to undo	Nada para desfazer
+@msg	Nothing to redo	Nada para refazer
+@msg	Copy something first	Copie algo primeiro
+@msg	Unsupported output extension '.{extension}' (use .gp .musicxml .mid .wav .txt .svg .pdf .png)	Extensão de saída '.{extension}' não suportada (use .gp .musicxml .mid .wav .txt .svg .pdf .png)
+@msg	unexpected end of file at offset {offset} (needed {needed} bytes)	fim de arquivo inesperado no deslocamento {offset} (eram necessários {needed} bytes)
+@msg	unsupported file header: {header}	cabeçalho de arquivo não suportado: {header}
+@msg	corrupt file: {what}	arquivo corrompido: {what}
+@msg	the score is too large	a partitura é grande demais
+@msg	unsupported score: {what}	partitura não suportada: {what}
+@msg	file too small ({size} bytes)	arquivo pequeno demais ({size} bytes)
+@msg	Guitar Pro version header {header}	cabeçalho de versão do Guitar Pro {header}
+@msg	unknown format (magic: {magic})	formato desconhecido (assinatura: {magic})
+@msg	expected <score-partwise>, got <{name}>	esperado <score-partwise>, encontrado <{name}>
+@msg	unreadable container.xml	container.xml ilegível
+@msg	unreadable MusicXML entry	entrada MusicXML ilegível
+@msg	no MusicXML rootfile in .mxl archive (tried {tried})	nenhum rootfile MusicXML no arquivo .mxl (tentados: {tried})
+@msg	non-zero trailer	trailer diferente de zero
+@msg	index out of range	índice fora do intervalo
+@msg	no score.gpif in the .gp archive	nenhum score.gpif no arquivo .gp
+@msg	unreadable score.gpif	score.gpif ilegível
+@msg	not a GPIF document	não é um documento GPIF
+@msg	not a .gpx container	não é um contêiner .gpx
+@msg	overlapping .gpx directories	diretórios .gpx sobrepostos
+@msg	incomplete score.gpif	score.gpif incompleto
+@msg	no score.gpif in the .gpx container	nenhum score.gpif no contêiner .gpx
+@msg	no BCFZ length	comprimento BCFZ ausente
+@msg	BCFZ back-reference out of range	referência BCFZ fora do intervalo
+@msg	negative count	contagem negativa
+@msg	expected a JSON object or array	esperado um objeto ou array JSON
+@msg	no tracks in JSON tab	nenhuma faixa na tablatura JSON
+@msg	JSON tab object without 'tracks', 'parts', 'measures' or 'bars'	objeto de tablatura JSON sem 'tracks', 'parts', 'measures' ou 'bars'
+@msg	JSON tab array is empty or holds no objects	array de tablatura JSON vazio ou sem objetos
+@msg	unrecognized top-level JSON tab array	array de tablatura JSON de nível superior não reconhecido
+@msg	Cannot open {name}: {e}	Não foi possível abrir {name}: {e}
+@msg	Cannot read {name}: {e}	Não foi possível ler {name}: {e}
+@msg	{name}: the file has no content	{name}: o arquivo está vazio
+@msg	{name}: SoundFont must be dropped from a local file path	{name}: o SoundFont precisa ser solto a partir de um arquivo local
+@msg	Cannot save settings: {e}	Não foi possível salvar as configurações: {e}
+@msg	Cannot read SoundFont {name}: {e}	Não foi possível ler o SoundFont {name}: {e}
+@msg	Cannot use SoundFont {name}: {e}	Não foi possível usar o SoundFont {name}: {e}
+@msg	Cannot write {path}: {e}	Não foi possível gravar {path}: {e}
+@msg	Unsupported file {name}. Supported formats: scores (.gp3, .gp4, .gp5, .gpx, .gp, .musicxml, .xml, .mxl, .json), SoundFonts (.sf2), or backing tracks (.wav, .flac, .ogg, .mp3, .aiff, .aif).	Arquivo {name} não suportado. Formatos aceitos: partituras (.gp3, .gp4, .gp5, .gpx, .gp, .musicxml, .xml, .mxl, .json), SoundFonts (.sf2) ou backing tracks (.wav, .flac, .ogg, .mp3, .aiff, .aif).
+@msg	Cannot export {path}: use one of .{list}	Não foi possível exportar {path}: use uma destas extensões: .{list}
+@msg	Exported {path}	Exportado: {path}
+@msg	Dialog unavailable: {why}	Caixa de diálogo indisponível: {why}
+
 # ---- end: menus, commands, toolbar and files ----
 
 # ---- score view and panels ----
