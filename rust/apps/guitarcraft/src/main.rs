@@ -165,8 +165,7 @@ impl State {
             self.problem = self.commands.error.take();
         }
         if self.commands.take_edited() {
-            // The player holds the sequence built when it started; an edit makes it stale.
-            self.stop();
+            self.interrupt();
         }
         match self.commands.take_place() {
             Some(commands::EditPlace::Dialog(kind)) => dialogs::open(&mut self.dialogs, kind),
@@ -180,7 +179,7 @@ impl State {
         if let Some(track) = out.track {
             self.set_track(track);
         } else if out.edited {
-            self.stop();
+            self.interrupt();
         }
     }
 
@@ -194,6 +193,11 @@ impl State {
 
     fn stop(&mut self) {
         self.transport.stop();
+    }
+
+    /// The player holds the sequence built when it started; an edit makes it stale. Play then continues from the same place.
+    fn interrupt(&mut self) {
+        self.transport.interrupt();
     }
 
     fn run_view(&mut self, cmd: ViewCmd) {
@@ -453,14 +457,26 @@ fn view_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTit
     })
 }
 
+/// Enters full screen, or leaves it.
+fn toggle_fullscreen(ctx: &egui::Context) {
+    let on = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!on));
+}
+
 fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let picked = Cell::new(None);
+    let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
+    let fullscreen_picked = Cell::new(false);
     let has = state.open.is_some();
     let active_lang = state.language_choice();
     let view = view_menu(state, &picked);
     let window = MenuTitle::new(state.tr("Window"), |ui| {
         for kind in dialogs::Open::ALL {
             menu_item(ui, &picked, state.tr(kind.label()), dialog_shortcut(kind), has, ViewCmd::Dialog(kind));
+        }
+        let label = state.tr(if fullscreen { "Exit full screen" } else { "Full screen" });
+        if MenuItem::new(label).shortcut("F11").show(ui).ran {
+            fullscreen_picked.set(true);
         }
     });
     let language = MenuTitle::new(state.tr("Language"), |ui| {
@@ -479,6 +495,9 @@ fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     }
     if let Some(cmd) = picked.get() {
         state.run_view(cmd);
+    }
+    if fullscreen_picked.get() {
+        toggle_fullscreen(ui.ctx());
     }
 }
 
@@ -551,6 +570,9 @@ fn tools_panel(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
         }
         state.tools.show(ui, &mut state.transport);
     });
+    if state.tools.take_pick_backing() {
+        state.pick_backing();
+    }
 }
 
 fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
@@ -559,21 +581,17 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
         state.problem = outcome.problem;
     }
     if outcome.changed {
-        state.stop();
+        state.interrupt();
     }
     let playback = state.playback_position();
     let loop_bars = state.transport.settings.loop_bars;
     let Some(open) = &mut state.open else { return };
-    let before = open.doc.editor().cursor().bar_index;
     open.view.set_dark(state.files.prefs().dark_paper);
     let switched_track = open.view.show(ui, open.doc.editor_mut(), playback, loop_bars);
-    let after = open.doc.editor().cursor().bar_index;
-    // A click on another bar while playing moves the playhead there.
-    if after != before
-        && state.transport.active()
-        && let Err(e) = state.transport.seek_bar(open.doc.score(), i32::try_from(after).unwrap_or(i32::MAX))
-    {
-        state.problem = Some(e);
+    // A click on a beat moves the playhead there, or where the next Play starts (Kotlin `onCellTap`: only with the palette closed).
+    if open.view.tapped() && (!state.commands.panel_open || state.transport.active()) {
+        let c = open.doc.editor().cursor();
+        state.transport.seek(i32::try_from(c.bar_index).unwrap_or(i32::MAX), i32::try_from(c.beat_index).unwrap_or(i32::MAX));
     }
     if let Some(track) = switched_track {
         state.set_track(track);
@@ -600,6 +618,9 @@ impl ShellApp for App {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         self.state.docks.handle_keys(ui);
+        if ui.input(|i| keymap::fullscreen_pressed(&i.events)) {
+            toggle_fullscreen(ui.ctx());
+        }
         if self.state.docks.take_mix_changed() {
             let mix = self.state.docks.mix_state();
             self.state.transport.set_mix(mix);
@@ -702,6 +723,20 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toggling_full_screen_enters_it_and_leaves_it() {
+        let sent = |fullscreen: Option<bool>| {
+            let mut raw = egui::RawInput::default();
+            raw.viewports.insert(egui::ViewportId::ROOT, egui::ViewportInfo { fullscreen, ..Default::default() });
+            let mut out = egui::Context::default().run_ui(raw, |ui| toggle_fullscreen(ui.ctx()));
+            out.textures_delta.clear();
+            let commands = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.commands.clone()).unwrap_or_default();
+            commands.into_iter().filter(|c| matches!(c, egui::ViewportCommand::Fullscreen(_))).collect::<Vec<_>>()
+        };
+        assert_eq!(sent(Some(false)), [egui::ViewportCommand::Fullscreen(true)]);
+        assert_eq!(sent(Some(true)), [egui::ViewportCommand::Fullscreen(false)]);
+    }
 
     #[test]
     fn view_menu_loops_the_selected_bars_and_stops_looping() {

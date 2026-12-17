@@ -17,6 +17,8 @@ use std::time::Instant;
 const PEAK_BUCKETS: usize = 600;
 const TAP_RESET_S: f64 = 2.0;
 const TAP_KEEP: usize = 6;
+/// The beats-per-bar choices of the Kotlin tools panel (`BEATS_PER_BAR_OPTIONS`).
+const BEATS_PER_BAR: [u32; 4] = [2, 3, 4, 6];
 
 /// Tap tempo: the mean of the last intervals between taps; a pause longer than two seconds starts over.
 #[derive(Default)]
@@ -64,6 +66,8 @@ pub fn cents_zone(cents_off: f32) -> CentsZone {
 pub struct Tools {
     backing_path: String,
     backing_problem: Option<String>,
+    /// The Browse button was pressed; the app opens the file dialog, which it owns.
+    pick_backing: bool,
     tuner: Option<AudioIn>,
     tuner_problem: Option<String>,
     tuning: usize,
@@ -71,11 +75,23 @@ pub struct Tools {
     reading: Option<TunerReading>,
     metronome: Option<Audio>,
     metronome_bpm: Option<f64>,
+    metronome_beats: Option<u32>,
     tap: TapTempo,
     started: Option<Instant>,
 }
 
 type Audio = (AudioOut, Arc<Mutex<Player>>);
+
+/// A player clicking `beats` beats a bar at `bpm`, playing.
+fn click_player(rate: u32, bpm: f64, beats: u32) -> Player {
+    let mut player = Player::new(Box::new(PluckSynth::new(rate)), rate);
+    player.load(click_sequence(beats));
+    player.set_loop_range(Some(0), Some(0));
+    player.set_metronome_enabled(true);
+    player.set_tempo_scale((bpm / 120.0) as f32);
+    player.play();
+    player
+}
 
 /// Per-bucket peaks of the louder channel.
 fn peaks(track: &BackingTrack, buckets: usize) -> Vec<f32> {
@@ -104,6 +120,11 @@ impl Tools {
         self.started.get_or_insert_with(Instant::now).elapsed().as_secs_f64()
     }
 
+    /// Whether Browse was pressed since the last call.
+    pub fn take_pick_backing(&mut self) -> bool {
+        std::mem::take(&mut self.pick_backing)
+    }
+
     pub fn show(&mut self, ui: &mut Ui, transport: &mut Transport) {
         ui.collapsing(tr("Backing track"), |ui| self.backing(ui, transport));
         ui.collapsing(tr("Tuner"), |ui| self.tuner(ui));
@@ -125,6 +146,9 @@ impl Tools {
                     }
                     Err(e) => self.backing_problem = Some(e),
                 }
+            }
+            if Button::new(tr("Browse…")).show(ui).clicked() {
+                self.pick_backing = true;
             }
             if Button::new(tr("Remove")).enabled(transport.settings.backing.is_some()).show(ui).clicked() {
                 transport.settings.backing = None;
@@ -224,26 +248,32 @@ impl Tools {
         let before = *bpm;
         SliderField::new(tr("Tempo (bpm)"), Bind::bound(bpm), 30.0..=240.0).step(1.0).show(ui);
         let bpm = *bpm;
-        let running = self.metronome.is_some();
+        let beats = *self.metronome_beats.get_or_insert(4);
+        let mut chosen = beats;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("Beats per bar"));
+            for n in BEATS_PER_BAR {
+                let mut selected = beats == n;
+                let label = tr_fmt("{n} beats", &[("n", &n.to_string())]);
+                if ToggleButton::new(label, Bind::bound(&mut selected)).id_salt(("beats", n)).show(ui).clicks > 0 {
+                    chosen = n;
+                }
+            }
+        });
+        self.metronome_beats = Some(chosen);
+        let mut running = self.metronome.is_some();
         let mut problem = None;
         ui.horizontal(|ui| {
             if Button::new(if running { tr("Stop metronome") } else { tr("Start metronome") }).show(ui).clicked() {
                 if running {
                     self.metronome = None;
                 } else {
-                    match AudioOut::start(|rate| {
-                        let mut player = Player::new(Box::new(PluckSynth::new(rate)), rate);
-                        player.load(click_sequence());
-                        player.set_loop_range(Some(0), Some(0));
-                        player.set_metronome_enabled(true);
-                        player.set_tempo_scale((bpm / 120.0) as f32);
-                        player.play();
-                        Ok(player)
-                    }) {
+                    match AudioOut::start(|rate| Ok(click_player(rate, bpm, chosen))) {
                         Ok(audio) => self.metronome = Some(audio),
                         Err(e) => problem = Some(e),
                     }
                 }
+                running = self.metronome.is_some();
             }
             if Button::new(tr("Tap tempo")).show(ui).clicked() {
                 let now = self.now_s();
@@ -252,6 +282,19 @@ impl Tools {
                 }
             }
         });
+        // A bar of another length is another sequence: start the click again.
+        if running && chosen != beats {
+            self.metronome = None;
+            match AudioOut::start(|rate| Ok(click_player(rate, bpm, chosen))) {
+                Ok(audio) => self.metronome = Some(audio),
+                Err(e) => problem = Some(e),
+            }
+        }
+        let lit = self.metronome.as_ref().and_then(|(_, p)| p.lock().ok().map(|p| p.current_position().1));
+        beat_lights(ui, chosen, lit);
+        if lit.is_some() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        }
         if let Some(problem) = problem {
             ui.colored_label(ui.visuals().error_fg_color, tr_message(&problem));
         }
@@ -262,6 +305,28 @@ impl Tools {
         {
             p.set_tempo_scale((bpm / 120.0) as f32);
         }
+    }
+}
+
+/// One light per beat. The sounding beat is larger and filled; the first beat has a heavier ring, so neither colour nor size alone carries it.
+fn beat_lights(ui: &mut Ui, beats: u32, lit: Option<i32>) {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(40.0 * beats as f32), 34.0), Sense::hover());
+    let name = match lit {
+        Some(i) => tr_fmt("Beat {beat} of {total}", &[("beat", &(i + 1).to_string()), ("total", &beats.to_string())]),
+        None => tr_fmt("{total} beats per bar", &[("total", &beats.to_string())]),
+    };
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+    let v = ui.visuals();
+    let (text, fill) = (v.text_color(), AMBER);
+    let p = ui.painter();
+    let step = rect.width() / beats as f32;
+    for b in 0..beats {
+        let on = lit == Some(b as i32);
+        let center = Pos2::new(rect.left() + (b as f32 + 0.5) * step, rect.center().y);
+        let radius = if on { 13.0 } else { 9.0 };
+        let ring = Stroke::new(if b == 0 { 3.0 } else { 1.0 }, text);
+        p.circle(center, radius, if on { fill } else { Color32::TRANSPARENT }, ring);
+        p.text(center, Align2::CENTER_CENTER, (b + 1).to_string(), FontId::proportional(10.0), if on { INK } else { text });
     }
 }
 
@@ -371,6 +436,30 @@ fn waveform(ui: &mut Ui, peaks: &[f32], fraction: Option<f32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_metronome_clicks_every_beat_of_a_bar_of_the_chosen_length() {
+        for beats in [2_u32, 3, 4, 6] {
+            let rate = 8000;
+            let mut player = click_player(rate, 240.0, beats);
+            // 240 bpm at a 120 bpm sequence is twice the speed: a beat lasts 0.25 s.
+            let (mut l, mut r) = (vec![0.0; 500], vec![0.0; 500]);
+            let mut seen = Vec::new();
+            let mut clicks = 0;
+            for _ in 0..(rate as usize * 3 / 500) {
+                player.render(&mut l, &mut r);
+                clicks += l.iter().filter(|s| s.abs() > 0.05).count().min(1);
+                let beat = player.current_position().1;
+                if seen.last() != Some(&beat) {
+                    seen.push(beat);
+                }
+            }
+            assert!(seen.len() > beats as usize, "{beats} beats: the loop wraps, {seen:?}");
+            assert!(seen.iter().all(|b| (0..beats as i32).contains(b)), "{beats} beats: {seen:?}");
+            assert_eq!(seen[..beats as usize], (0..beats as i32).collect::<Vec<_>>()[..], "beats light in order");
+            assert!(clicks > 0, "it clicks");
+        }
+    }
 
     #[test]
     fn tap_tempo_averages_the_intervals_and_restarts_after_a_pause() {

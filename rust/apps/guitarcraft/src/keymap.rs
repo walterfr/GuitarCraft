@@ -83,6 +83,11 @@ fn plain(key: Key, has_selection: bool) -> Option<KeyAction> {
     Some(Command(id))
 }
 
+/// Whether F11 (full screen) was pressed. Nothing else counts, so keys typed into a text field never toggle it.
+pub fn fullscreen_pressed(events: &[Event]) -> bool {
+    events.iter().any(|e| matches!(e, Event::Key { key: Key::F11, pressed: true, modifiers, .. } if *modifiers == Modifiers::NONE))
+}
+
 /// The actions of this frame's `events`, in order. While a text field has focus (`typing`) only the palette and panel keys act, so typing
 /// never edits the score. The platform may report Ctrl+C/X/V as clipboard events instead of keys; both ways give the same action once.
 pub fn actions(events: &[Event], mods: Modifiers, typing: bool, has_selection: bool) -> Vec<KeyAction> {
@@ -159,6 +164,13 @@ mod tests {
         assert_eq!(map(Key::Delete, NONE, false), Some(KeyAction::Command("note.delete")));
         assert_eq!(map(Key::Num7, NONE, false), Some(KeyAction::Digit(7)));
         assert_eq!(map(Key::E, CTRL, false), Some(KeyAction::Palette));
+    }
+
+    #[test]
+    fn only_a_bare_f11_press_asks_for_full_screen() {
+        assert!(fullscreen_pressed(&[press(Key::F11, NONE)]));
+        assert!(!fullscreen_pressed(&[press(Key::F11, CTRL), press(Key::F10, NONE), Event::Text("x".into())]));
+        assert!(!fullscreen_pressed(&[Event::Key { key: Key::F11, physical_key: None, pressed: false, repeat: false, modifiers: NONE }]));
     }
 
     #[test]

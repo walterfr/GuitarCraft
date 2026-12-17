@@ -162,6 +162,8 @@ pub struct ScoreView {
     drag_bar: Option<BarDrag>,
     /// Whether the mouse is dragging a beat selection.
     selecting: bool,
+    /// Whether the last frame had a plain click on a beat.
+    tapped: bool,
     /// Where the pages were drawn last, in screen points.
     page_rects: Vec<Rect>,
     /// The score the pages were drawn from: they are drawn again only when it, the track or the options change.
@@ -188,6 +190,7 @@ impl ScoreView {
             design_mode: false,
             drag_bar: None,
             selecting: false,
+            tapped: false,
             page_rects: Vec::new(),
             snapshot: score.clone(),
             seen_cursor: None,
@@ -255,6 +258,11 @@ impl ScoreView {
     /// Whether runs of empty bars are drawn as one bar with their count (one track only).
     pub fn multirests(&self) -> bool {
         self.multirests
+    }
+
+    /// Whether the last frame had a plain click on a beat: not a drag, not a Shift-click.
+    pub fn tapped(&self) -> bool {
+        self.tapped
     }
 
     pub fn toggle_multirests(&mut self) {
@@ -394,6 +402,7 @@ impl ScoreView {
             let pointer = ui.input(|i| i.pointer.latest_pos()).filter(|_| self.selecting);
             click = pointer.and_then(|pos| self.drag_target(&drag.pages, pos));
         }
+        self.tapped = !self.selecting && click.as_ref().is_some_and(|c| c.pointing == Pointing::Place);
         self.drag_bar = drag.active;
         self.page_rects = drag.pages;
         self.seen_playback = playback;
@@ -1119,13 +1128,16 @@ mod tests {
         frame(&mut harness, &mut view, &mut editor, vec![button(to, true)]);
         frame(&mut harness, &mut view, &mut editor, vec![button(to, false)]);
         assert!(editor.selection().is_none());
+        assert!(view.tapped(), "a click asks playback to go there");
         assert_eq!((editor.cursor().bar_index, editor.cursor().beat_index), (2, 1));
 
         // Press on one beat, drag to another.
         frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(from)]);
         frame(&mut harness, &mut view, &mut editor, vec![button(from, true)]);
         frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(from + Vec2::new(12.0, 0.0))]);
+        assert!(!view.tapped(), "a drag does not move playback");
         frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(to)]);
+        assert!(!view.tapped());
         frame(&mut harness, &mut view, &mut editor, Vec::new());
         frame(&mut harness, &mut view, &mut editor, vec![button(to, false)]);
         let selection = editor.selection().expect("the drag selects");

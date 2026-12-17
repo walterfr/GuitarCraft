@@ -30,8 +30,15 @@ impl SavedTuning {
 
 /// Reads the saved tunings one by one, dropping each that is malformed or out of range instead of failing the whole file.
 fn lenient_tunings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedTuning>, D::Error> {
-    let raw = Vec::<serde_json::Value>::deserialize(d)?;
-    Ok(raw.into_iter().filter_map(|v| serde_json::from_value::<SavedTuning>(v).ok()).filter(SavedTuning::is_usable).collect())
+    let raw = serde_json::Value::deserialize(d)?;
+    Ok(raw
+        .as_array()
+        .into_iter()
+        .flatten()
+        .cloned()
+        .filter_map(|v| serde_json::from_value::<SavedTuning>(v).ok())
+        .filter(SavedTuning::is_usable)
+        .collect())
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -135,5 +142,7 @@ mod tests {
             {"name":"none","strings":[]},{"name":"junk","strings":"x"},7,{"name":"long","strings":[1,2,3,4,5,6,7,8,9,10,11]}]}"#;
         let prefs: Prefs = serde_json::from_str(json).unwrap_or_default();
         assert_eq!(prefs.custom_tunings, vec![SavedTuning { name: "ok".to_owned(), strings: vec![64, 59] }]);
+        let prefs: Prefs = serde_json::from_str(r#"{"custom_tunings":null,"dark_paper":true}"#).unwrap_or_default();
+        assert!(prefs.dark_paper && prefs.custom_tunings.is_empty(), "the other preferences survive");
     }
 }

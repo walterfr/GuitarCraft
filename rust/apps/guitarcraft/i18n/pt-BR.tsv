@@ -88,6 +88,8 @@
 	Hide panels	Ocultar painéis
 	Show tools	Mostrar ferramentas
 	Hide tools	Ocultar ferramentas
+	Full screen	Tela cheia
+	Exit full screen	Sair da tela cheia
 	Recent files	Arquivos recentes
 	No recent files	Nenhum arquivo recente
 	Clear recent files	Limpar arquivos recentes
@@ -259,8 +261,14 @@
 	Tuner off.	Afinador desligado.
 	Start metronome	Iniciar metrônomo
 	Stop metronome	Parar metrônomo
+	{n} beats	{n} tempos
+	Beat {beat} of {total}	Tempo {beat} de {total}
+	{total} beats per bar	{total} tempos por compasso
 	Audio file path (WAV, MP3, OGG, FLAC, …)	Caminho do arquivo de áudio (WAV, MP3, OGG, FLAC, …)
 	Load	Carregar
+	Browse…	Procurar…
+	Choose backing track	Escolher backing track
+	Audio files	Arquivos de áudio
 	Remove	Remover
 	No backing track loaded.	Nenhuma backing track carregada.
 	Backing volume	Volume da backing
