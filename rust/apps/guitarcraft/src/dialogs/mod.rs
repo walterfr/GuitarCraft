@@ -318,13 +318,12 @@ mod tests {
         let missing: Vec<_> = table_texts().into_iter().filter(|t| !rows.iter().any(|r| r.context.is_empty() && r.source == *t)).collect();
         assert!(missing.is_empty(), "no pt-BR row for {missing:?}");
         // Words that differ between the languages really come out translated.
-        assert_eq!(tr_for(LanguageChoice::PtBr, "Dorian"), "dórico");
+        assert_eq!(tr_for(LanguageChoice::PtBr, "Dorian"), "Dórico");
         assert_eq!(tr_for(LanguageChoice::En, "Dorian"), "Dorian");
     }
 
     #[test]
     fn decimals_follow_the_language() {
-        let _ = LanguageChoice::En;
         crate::i18n::set_thread_language(Some(LanguageChoice::PtBr));
         assert_eq!((decimal("-0.25"), decimal("3")), ("-0,25".to_owned(), "3".to_owned()));
         crate::i18n::set_thread_language(Some(LanguageChoice::En));

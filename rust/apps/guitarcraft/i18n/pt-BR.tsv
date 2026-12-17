@@ -576,7 +576,6 @@
 	Fretboard: click a fret to enter that note	Braço: clique em uma casa para inserir essa nota
 	Piano: click a key to enter its pitch.	Piano: clique em uma tecla para inserir a altura.
 	MIDI pitch	Altura MIDI
-	Enter pitch	Inserir altura
 	Piano keyboard: click a key to enter its pitch	Teclado de piano: clique em uma tecla para inserir a altura
 	Drum pads enter notes on a drum track: pick a track made for drums.	Os pads inserem notas em uma faixa de bateria: escolha uma faixa de bateria.
 	{track}, bar {bar}, has notes	{track}, compasso {bar}, com notas
@@ -640,9 +639,9 @@
 	Acoustic Snare	Caixa acústica
 	Hand Clap	Palmas
 	Electric Snare	Caixa elétrica
-	Low Floor Tom	Tom de chão grave
+	Low Floor Tom	Surdo grave
 	Closed Hi-Hat	Chimbal fechado
-	High Floor Tom	Tom de chão agudo
+	High Floor Tom	Surdo agudo
 	Pedal Hi-Hat	Chimbal de pedal
 	Low Tom	Tom grave
 	Open Hi-Hat	Chimbal aberto
@@ -679,11 +678,11 @@
 	Track {track} · Bar {bar} · Voice {voice}: {actual} of {expected} beats ({diff} beats, {kind})	Faixa {track} · Compasso {bar} · Voz {voice}: {actual} de {expected} tempos ({diff} tempos, {kind})
 	{whole}.{frac}	{whole},{frac}
 	Clear	Limpar
-	1/2	1/2 tom
+	1/2	1/2
 	Full	1 tom
 	Full and release	1 tom e volta
 	Pre-bend and release	Pré-bend e volta
-	1 1/2	1 1/2 tom
+	1 1/2	1 1/2
 	Dip (-1)	Dip (-1)
 	Dive (-3)	Dive (-3)
 	Dive bomb (-6)	Dive bomb (-6)
@@ -697,7 +696,6 @@
 	Value (1/100 tone)	Valor (1/100 de tom)
 	Remove point	Remover ponto
 	Add point	Adicionar ponto
-	Remove grace note	Remover apojatura
 	Fret (0-{max})	Casa (0-{max})
 	Length	Duração
 	Position	Posição
@@ -712,18 +710,6 @@
 	Add line	Adicionar linha
 	No scale found for the notes of this track.	Nenhuma escala encontrada para as notas desta faixa.
 	{root} {scale}: {matched} of {total} notes, {percent}%	{root} {scale}: {matched} de {total} notas, {percent}%
-	Major	maior
-	Natural Minor	menor natural
-	Minor Pentatonic	pentatônica menor
-	Major Pentatonic	pentatônica maior
-	Blues	blues
-	Dorian	dórico
-	Phrygian	frígio
-	Lydian	lídio
-	Mixolydian	mixolídio
-	Harmonic Minor	menor harmônica
-	Melodic Minor	menor melódica
-	Locrian	lócrio
 	Save section	Salvar seção
 	Remove section	Remover seção
 	Filter sections	Filtrar seções
@@ -738,7 +724,6 @@
 	In use: {path}	Em uso: {path}
 	In use: the built-in sound	Em uso: o som integrado
 	A SoundFont is a file of recorded instruments. Download a free General MIDI .sf2 with a licence that allows it, choose it here, and the playback uses it. The choice is remembered.	Uma SoundFont é um arquivo de instrumentos gravados. Baixe um .sf2 General MIDI gratuito com uma licença que permita isso, escolha-o aqui e a reprodução passa a usá-lo. A escolha fica salva.
-	Chord {name}	Acorde {name}
 	Use chord	Usar acorde
 	Remove chord	Remover acorde
 	Chosen: {name}	Escolhido: {name}
@@ -755,7 +740,6 @@
 
 # printing
 	Print	Imprimir
-	Untitled	Sem título
 	Paper size	Tamanho do papel
 	Standard notation	Notação padrão
 	Sending print job…	Enviando trabalho de impressão…
@@ -785,10 +769,7 @@
 	{name} · plays at its own speed, so it stays in step with the score at 100 % tempo	{name} · toca na própria velocidade, então fica em sincronia com a partitura com o andamento a 100 %
 	Tempo (bpm)	Andamento (bpm)
 	Standard E	Padrão E
-	Drop D	Drop D
 	Half-Step Down Eb	Meio tom abaixo Eb
-	DADGAD	DADGAD
-	4-String Bass	Baixo de 4 cordas
 	Tempo {pct}%	Andamento {pct}%
 	Tempo (%)	Andamento (%)
 	Loop from bar	Repetir do compasso
@@ -800,7 +781,6 @@
 	Step (%)	Passo (%)
 	Every N loops	A cada N repetições
 	Maximum (%)	Máximo (%)
-@msg	Cannot read {name}: {e}	Não foi possível ler {name}: {e}
 @msg	{name} has no audio	{name} não tem áudio
 @msg	No audio output device	Nenhum dispositivo de saída de áudio
 @msg	Cannot read the audio output's format: {e}	Não foi possível ler o formato da saída de áudio: {e}

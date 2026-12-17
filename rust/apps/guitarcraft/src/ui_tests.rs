@@ -430,3 +430,12 @@ fn toolbar_opens_the_fretboard_and_piano_at_any_width_with_or_without_a_score() 
         }
     }
 }
+
+#[test]
+fn the_portuguese_palette_translates_its_toggles_and_keeps_the_note_values() {
+    let (app, mut fixture) = window(true);
+    app.borrow_mut().state.lang_override = Some(crate::i18n::LanguageChoice::PtBr);
+    press(&mut fixture, Key::F2, Modifiers::NONE);
+    assert!(fixture.by_label("Acidente").is_some() && fixture.by_label("Accidental").is_none());
+    assert!(fixture.by_label("1/2").is_some(), "a half note is not a half-tone bend");
+}

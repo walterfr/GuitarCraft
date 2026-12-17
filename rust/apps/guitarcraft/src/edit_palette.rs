@@ -122,7 +122,7 @@ fn dynamic_label(dynamic: i32) -> &'static str {
 /// One toggle button showing `on`; true when it was clicked.
 fn toggle(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, label: &str, on: bool, enabled: bool) -> bool {
     let mut value = on;
-    ToggleButton::new(label.to_owned(), Bind::bound(&mut value)).id_salt(salt).enabled(enabled).show(ui).clicks > 0
+    ToggleButton::new(crate::i18n::tr(label), Bind::bound(&mut value)).id_salt(salt).enabled(enabled).show(ui).clicks > 0
 }
 
 fn action_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
@@ -135,11 +135,7 @@ fn group(ui: &mut Ui, scope: &str, heading: &str, buttons: &[(&str, bool, bool)]
         ui.label(crate::i18n::tr(heading));
     }
     ui.horizontal_wrapped(|ui| {
-        buttons
-            .iter()
-            .enumerate()
-            .filter_map(|(i, (label, on, enabled))| toggle(ui, (scope, heading, i), &crate::i18n::tr(label), *on, *enabled).then_some(i))
-            .last()
+        buttons.iter().enumerate().filter_map(|(i, (label, on, enabled))| toggle(ui, (scope, heading, i), label, *on, *enabled).then_some(i)).last()
     })
     .inner
 }

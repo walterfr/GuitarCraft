@@ -35,8 +35,8 @@ impl Body for ScaleFinder {
                 ui.label(tr_fmt(
                     "{root} {scale}: {matched} of {total} notes, {percent}%",
                     &[
-                        ("root", &m.root_name),
-                        ("scale", &tr(&m.scale_name)),
+                        ("root", m.root_name),
+                        ("scale", &tr(m.scale_name)),
                         ("matched", &m.matched_notes.to_string()),
                         ("total", &m.total_notes.to_string()),
                         ("percent", &percent.to_string()),
