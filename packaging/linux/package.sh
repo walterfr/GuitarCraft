@@ -117,7 +117,7 @@ while IFS= read -r -d '' icon_file; do
   install -Dm644 "$icon_file" "$STAGE/usr/share/icons/hicolor/$rel"
 done < <(find "$REPO_ROOT/assets/app-icon/hicolor" -type f \( -name '*.png' -o -name '*.svg' \) -print0)
 
-for doc in NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md README.md; do
+for doc in NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md THIRD_PARTY_NOTICES.md README.md licenses/MPL-2.0.txt; do
   install -Dm644 "$REPO_ROOT/$doc" "$STAGE/usr/share/doc/guitarcraft/$doc"
 done
 

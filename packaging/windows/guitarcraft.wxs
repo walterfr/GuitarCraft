@@ -27,7 +27,9 @@
     </UI>
 
     <StandardDirectory Id="ProgramFiles6432Folder">
-      <Directory Id="INSTALLFOLDER" Name="GuitarCraft" />
+      <Directory Id="INSTALLFOLDER" Name="GuitarCraft">
+        <Directory Id="LICENSESFOLDER" Name="licenses" />
+      </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
 
@@ -83,6 +85,14 @@
 
       <Component Id="LegalAttribution" Guid="E5F60718-92A3-4BCD-EF01-456789000007">
         <File Id="AttributionFile" Source="$(var.BinDir)\ATTRIBUTION.md" KeyPath="yes" />
+      </Component>
+
+      <Component Id="LegalThirdParty" Guid="1B7B1733-226A-4B5E-B39B-373886F311E0">
+        <File Id="ThirdPartyFile" Source="$(var.BinDir)\THIRD_PARTY_NOTICES.md" KeyPath="yes" />
+      </Component>
+
+      <Component Id="LegalLicenseMpl" Directory="LICENSESFOLDER" Guid="060B4824-423C-496A-B740-6973209CAE23">
+        <File Id="LicenseMplFile" Source="$(var.BinDir)\licenses\MPL-2.0.txt" KeyPath="yes" />
       </Component>
     </ComponentGroup>
 

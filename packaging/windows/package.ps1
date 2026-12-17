@@ -148,7 +148,7 @@ Write-Host "Verifying PE headers in $BinSourceDir..."
 Assert-PeBinary -Path $GuiExeSrc -ExpectedMachine $ExpectedMachine -ExpectedSubsystem 2
 Assert-PeBinary -Path $CliExeSrc -ExpectedMachine $ExpectedMachine -ExpectedSubsystem 3
 
-$LegalFiles = @('NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE', 'ATTRIBUTION.md')
+$LegalFiles = @('NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE', 'ATTRIBUTION.md', 'THIRD_PARTY_NOTICES.md', 'licenses\MPL-2.0.txt')
 foreach ($f in $LegalFiles) {
     $p = Join-Path $Root $f
     if (-not (Test-Path -LiteralPath $p)) {
@@ -169,7 +169,9 @@ New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 Copy-Item -LiteralPath $GuiExeSrc -Destination $StageDir -Force
 Copy-Item -LiteralPath $CliExeSrc -Destination $StageDir -Force
 foreach ($f in $LegalFiles) {
-    Copy-Item -LiteralPath (Join-Path $Root $f) -Destination $StageDir -Force
+    $dest = Join-Path $StageDir $f
+    New-Item -ItemType Directory -Force -Path (Split-Path $dest -Parent) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Root $f) -Destination $dest -Force
 }
 
 $wixCmd = Get-Command wix -ErrorAction SilentlyContinue
@@ -214,7 +216,9 @@ Copy-Item -LiteralPath $CliExeSrc -Destination $PortableDir -Force
 New-Item -ItemType File -Path (Join-Path $PortableDir 'portable.txt') -Force | Out-Null
 Copy-Item -LiteralPath $ReadmePath -Destination $PortableDir -Force
 foreach ($f in $LegalFiles) {
-    Copy-Item -LiteralPath (Join-Path $Root $f) -Destination $PortableDir -Force
+    $dest = Join-Path $PortableDir $f
+    New-Item -ItemType Directory -Force -Path (Split-Path $dest -Parent) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Root $f) -Destination $dest -Force
 }
 
 $ZipPath = Join-Path $Dist "$PortableName.zip"
