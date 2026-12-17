@@ -3,10 +3,11 @@ GuitarCraft — Third-Party Notices
 GuitarCraft application code is dual-licensed under the MIT License or the Apache
 License 2.0, at your option; see LICENSE-MIT and LICENSE-APACHE.
 
-This product includes the Bravura music-notation font, copyright © Steinberg Media
+The Kotlin desktop and Android apps include the Bravura music-notation font, copyright © Steinberg Media
 Technologies GmbH, with Reserved Font Name “Bravura”. Bravura is distributed under
 the SIL Open Font License 1.1; see licenses/Bravura-OFL-1.1.txt and
-https://github.com/steinbergmedia/bravura/blob/master/LICENSE.txt.
+https://github.com/steinbergmedia/bravura/blob/master/LICENSE.txt. The Rust desktop app
+does not bundle Bravura.
 
 This product uses Kotlin Standard Library (JetBrains), Compose Multiplatform
 (JetBrains), and AndroidX Activity Compose (Google), distributed under the Apache
@@ -17,3 +18,7 @@ information are documented in THIRD_PARTY_NOTICES.md.
 The app icon and store illustrations are original GuitarCraft artwork under MIT OR Apache-2.0;
 see ATTRIBUTION.md and assets/app-icon/LICENSE.txt. No third-party song tabs or
 soundfonts are bundled.
+
+The Rust desktop app and CLI link unmodified MPL-2.0 libraries (the Symphonia audio
+decoders and option-ext). Their licence is in licenses/MPL-2.0.txt; names, versions,
+copyright and where to get their source code are in THIRD_PARTY_NOTICES.md.
