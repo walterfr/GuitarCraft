@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use std::{env, fs, io};
 
 use craft_mcp_server::{Info, Server};
-use guitarcraft_engine::{Document, export};
+use guitarcraft_engine::{Document, ExportOptions, export};
 use path_policy::PathPolicy;
 use steps::{command_list, run_steps, steps_from_words};
 use tools::{AutomationTools, score_info};
@@ -20,7 +20,7 @@ use tools::{AutomationTools, score_info};
 const USAGE: &str = "Usage: guitarcraft-cli mcp --automation-read-root <dir> --automation-write-root <dir>
        guitarcraft-cli dump-score <file>
        guitarcraft-cli info <file>
-       guitarcraft-cli convert <input> <output>
+       guitarcraft-cli convert <input> <output> [--track <n>] [--tabs-only] [--tempo <factor>]
        guitarcraft-cli commands
        guitarcraft-cli edit <input> <output> <command> [name=value]... [-- <command> [name=value]...]...
        guitarcraft-cli play <file> [<soundfont.sf2>]
@@ -30,6 +30,8 @@ mcp: starts an MCP server on stdio. Both roots are required; no file outside the
 dump-score: prints the parsed score as canonical JSON.
 info: prints title, artist, tempo and the tracks as JSON.
 convert: writes the score in the format of the output extension (.gp .musicxml .mid .wav .txt .svg .pdf .png).
+         --track (1-based, .txt .svg .pdf .png) picks the track, default 1; --tabs-only leaves out standard notation (.svg .pdf .png);
+         --tempo is the .wav speed factor, 1 = written tempo. An unknown track or a tempo that is not positive is an error.
 commands: prints every editing command with its parameters as JSON.
 edit: runs editing commands in order, at the cursor (start of the first bar; navigate.go_to moves it), then writes like convert.
 play: plays the score on the default audio output (a SoundFont if given, else the plucked-string synth), then prints
@@ -50,7 +52,9 @@ fn run(args: &[String], stdin: impl BufRead, mut stdout: impl Write, mut stderr:
     let outcome = match args.as_slice() {
         ["dump-score", file] => open(file).and_then(|doc| guitarcraft_model::dump_score(doc.score()).map_err(|e| e.to_string())),
         ["info", file] => open(file).and_then(|doc| score_info(doc.score()).map(|json| json + "\n")),
-        ["convert", input, output] => open(input).and_then(|doc| convert(&doc, output)),
+        ["convert", input, output, flags @ ..] if flags.first().is_none_or(|f| f.starts_with("--")) => {
+            convert_options(flags).and_then(|o| open(input).and_then(|doc| convert(&doc, output, &o)))
+        }
         ["commands"] => serde_json::to_string_pretty(&command_list()).map(|json| json + "\n").map_err(|e| e.to_string()),
         ["edit", input, output, words @ ..] if !words.is_empty() => edit(input, output, words),
         ["play", file] => open(file).and_then(|doc| play::play(&doc, None)),
@@ -83,18 +87,44 @@ fn open(file: &str) -> Result<Document, String> {
     Document::from_bytes(&bytes).map_err(|e| format!("Cannot read {file}: {e}"))
 }
 
-fn convert(doc: &Document, output: &str) -> Result<String, String> {
+fn convert(doc: &Document, output: &str, options: &ExportOptions) -> Result<String, String> {
     let extension = Path::new(output).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let bytes = export(doc.score(), &extension)?;
+    let bytes = export(doc.score(), &extension, options)?;
     fs::write(output, bytes).map_err(|e| format!("Cannot write {output}: {e}"))?;
     Ok(format!("Wrote {output}\n"))
+}
+
+fn convert_options(flags: &[&str]) -> Result<ExportOptions, String> {
+    let mut options = ExportOptions::default();
+    let mut rest = flags.iter();
+    while let Some(&flag) = rest.next() {
+        match flag {
+            "--tabs-only" => options.standard_notation = false,
+            "--track" | "--tempo" => {
+                let value = rest.next().ok_or_else(|| format!("{flag} needs a value"))?;
+                if flag == "--track" {
+                    let track: usize =
+                        value.parse().ok().filter(|t| *t >= 1).ok_or_else(|| format!("--track must be an integer of 1 or more, got {value}"))?;
+                    options.track = track - 1;
+                } else {
+                    options.tempo_scale = value
+                        .parse()
+                        .ok()
+                        .filter(|t: &f32| t.is_finite() && *t > 0.0)
+                        .ok_or_else(|| format!("--tempo must be a positive number, got {value}"))?;
+                }
+            }
+            _ => return Err(format!("Unknown convert option: {flag}")),
+        }
+    }
+    Ok(options)
 }
 
 fn edit(input: &str, output: &str, words: &[&str]) -> Result<String, String> {
     let steps = steps_from_words(words)?;
     let mut doc = open(input)?;
     run_steps(&mut doc, &steps)?;
-    convert(&doc, output)
+    convert(&doc, output, &ExportOptions::default())
 }
 
 fn mcp(options: &[&str], stdin: impl BufRead, stdout: impl Write, stderr: &mut impl Write) -> u8 {
