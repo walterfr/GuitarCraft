@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 
 use guitarcraft_export::{write_ascii, write_pdf, write_png, write_png_scaled, write_svg};
 use guitarcraft_formats::load;
-use guitarcraft_render::{PageSize, render};
+use guitarcraft_model::{Bar, Beat, LyricLine, MasterBar, Note, Score, Track, Voice};
+use guitarcraft_render::{Op, PageSize, render, render_annotated};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 use sha2::{Digest, Sha256};
 
@@ -116,4 +117,70 @@ fn png_renders_valid_stacked_pages_with_non_blank_ink() {
     assert!(multi_h >= 842);
     assert!(single_png.len() > 2_000, "rendered score PNG should contain visible ink: {} bytes", single_png.len());
     assert!(write_png_scaled(&doc_single, f32::NAN).is_err());
+}
+
+/// One guitar bar for each list of voices; a voice is quarter notes as (fret on string 1, loudness).
+fn quarters(bars: &[&[&[(i32, i32)]]]) -> Score {
+    let beat = |&(fret, dynamic): &(i32, i32)| Beat { notes: vec![Note { string: 1, fret, ..Note::default() }], dynamic, ..Beat::default() };
+    let voices = |bar: &&[&[(i32, i32)]]| bar.iter().map(|v| Voice { beats: v.iter().map(beat).collect() }).collect();
+    let index = |i: usize| i32::try_from(i).unwrap();
+    let tracks = vec![Track {
+        strings: vec![64, 59, 55, 50, 45, 40],
+        bars: bars.iter().enumerate().map(|(i, b)| Bar { master_bar_index: index(i), voices: voices(b) }).collect(),
+        lyrics: vec![LyricLine { start_bar: 1, text: "word".to_owned() }],
+        ..Track::default()
+    }];
+    Score { master_bars: (0..bars.len()).map(|i| MasterBar { index: index(i), ..MasterBar::default() }).collect(), tracks, ..Score::default() }
+}
+
+fn page(score: &Score) -> Vec<Op> {
+    render_annotated(score, 0, true, PageSize::A4).pages.remove(0)
+}
+
+/// Text `wanted`, by x and baseline.
+fn places(ops: &[Op], wanted: &str) -> Vec<(f32, f32)> {
+    ops.iter()
+        .filter_map(|op| match op {
+            Op::Text { x, baseline_y, text, .. } if text == wanted => Some((*x, *baseline_y)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn two_voices_have_opposed_stems_and_stand_apart_where_they_touch() {
+    let heads = |ops: &[Op]| ops.iter().filter_map(|op| if let Op::Oval { cx, .. } = op { Some(*cx) } else { None }).collect::<Vec<_>>();
+    // The stem of each head is the vertical line drawn next after it.
+    let stems_up = |ops: &[Op]| {
+        let after = ops.iter().enumerate().filter(|(_, op)| matches!(op, Op::Oval { .. })).map(|(i, _)| &ops[i..]);
+        let stem = |ops: &[Op]| ops.iter().find_map(|op| if let Op::Line { x1, x2, y1, y2, .. } = op { (x1 == x2).then_some(y2 < y1) } else { None });
+        after.map(|ops| stem(ops).unwrap()).collect::<Vec<_>>()
+    };
+    // High notes point down on their own, low ones up.
+    assert_eq!(stems_up(&page(&quarters(&[&[&[(12, 95)]]]))), [false]);
+    assert_eq!(stems_up(&page(&quarters(&[&[&[(1, 95)]]]))), [true]);
+    let touching = page(&quarters(&[&[&[(12, 95)], &[(10, 95)]]]));
+    assert_eq!(stems_up(&touching), [true, false]);
+    assert!(heads(&touching)[1] > heads(&touching)[0], "a step apart");
+    assert!(places(&touching, "10")[0].0 > places(&touching, "12")[0].0, "two numbers on one string");
+    let unison = page(&quarters(&[&[&[(12, 95)], &[(12, 95)]]]));
+    assert_eq!(heads(&unison)[1], heads(&unison)[0]);
+    assert_eq!(places(&unison, "12").len(), 1);
+}
+
+#[test]
+fn dynamics_are_marked_where_the_loudness_changes_in_a_row_of_their_own_above_the_lyrics() {
+    let bars = |dynamics: [i32; 4]| {
+        let beats: Vec<(i32, i32)> = dynamics.iter().map(|&d| (3, d)).collect();
+        page(&quarters(&[&[&beats], &[&beats], &[&beats], &[&beats]]))
+    };
+    let plain = bars([95; 4]);
+    let marked = bars([95, 95, 40, 40]);
+    let (p, f) = (places(&marked, "p"), places(&marked, "f"));
+    assert_eq!((p.len(), f.len()), (4, 3), "each bar drops to p, each next one returns to f");
+    let lyrics = |ops: &[Op]| places(ops, "word")[0].1;
+    let last_bar = |ops: &[Op]| places(ops, "4").last().unwrap().1;
+    assert!(places(&plain, "p").is_empty() && places(&plain, "f").is_empty());
+    assert!(lyrics(&marked) > lyrics(&plain) && lyrics(&marked) > p[0].1);
+    assert!(last_bar(&marked) > last_bar(&plain), "the systems below move down");
 }

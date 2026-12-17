@@ -7,8 +7,8 @@ use guitarcraft_model::{
     BarlineStyle, Beat, Duration, ForcedAccidental, MasterBar, Note, Score, SlideType, TimeSignature, Track, lyric_syllables_by_beat,
 };
 use guitarcraft_notation::{
-    BarLayout, BeamGroup, BeatLayout, MultirestGroup, NoteLayout, PercussionNoteHead, ScoreLayout, SystemLayout, beam_count, collapse_multirests,
-    layout, layout_all, midi_to_stave_pitch, multirest_groups, percussion_piece,
+    BarLayout, BeamGroup, BeatLayout, MultirestGroup, NoteLayout, PercussionNoteHead, ScoreLayout, SystemLayout, TupletSpan, beam_count,
+    collapse_multirests, dynamic_marks, layout, layout_all, midi_to_stave_pitch, multirest_groups, percussion_piece,
 };
 
 use crate::{Anchor, BarBox, BeatBox, Document, Op, PageSize, ScreenPage, ScreenView, Stroke, TrackStrip, estimate_text_width, take_utf16};
@@ -33,6 +33,11 @@ const BELOW_SPACE: f32 = 34.0;
 const FOOTER_BOTTOM_PAD: f32 = 36.0;
 const HEAD_RX: f32 = 3.2;
 const HEAD_RY: f32 = 2.2;
+/// How much taller a system with dynamic marks is, and their baseline under the tablature.
+const DYNAMICS_ROW: f32 = 10.0;
+const DYNAMICS_BASELINE: f32 = 34.0;
+/// How far a fret number moves right when a lower voice has another one on its string.
+const TAB_VOICE_SHIFT: f32 = 7.0;
 /// Lyrics rows shown under the tablature, as in the Kotlin screen view, and the distance between their baselines.
 const LYRIC_LINES: usize = 2;
 const LYRIC_ROW: f32 = 12.0;
@@ -316,6 +321,8 @@ struct Strip<'a> {
     cues: bool,
     /// Per shown lyrics line: (bar, beat) -> syllable.
     lyrics: Vec<HashMap<(usize, usize), &'a str>>,
+    /// (bar, beat of voice 1) -> dynamic mark.
+    dynamics: HashMap<(usize, usize), &'static str>,
     /// Whether this is the top track, which carries the bar numbers, markers, directions, endings and repeat counts.
     is_first: bool,
     /// The track's name above its staff and whether it is the active one, when several tracks are shown.
@@ -358,6 +365,7 @@ impl<'a> Strip<'a> {
             grand_staff: standard && layout.grand_staff,
             cues,
             lyrics: lyrics.map(|l| lyric_syllables_by_beat(track, l).into_iter().collect()).collect(),
+            dynamics: dynamic_marks(track),
             is_first: true,
             heading: None,
             rests: BTreeMap::new(),
@@ -405,6 +413,12 @@ impl<'a> Strip<'a> {
         fl(self.tab_strings - 1) * TAB_LINE_SPACING
     }
 
+    /// The room `system` needs for its dynamic marks.
+    fn dynamics_row(&self, system: &SystemLayout<'_>) -> f32 {
+        let marked = |b: &BarLayout<'_>| b.beats.iter().any(|bl| self.dynamics.contains_key(&(b.bar_index, bl.beat_index)));
+        if system.bars.iter().any(marked) { DYNAMICS_ROW } else { 0.0 }
+    }
+
     fn height(&self, system: &SystemLayout<'_>) -> f32 {
         let notation_block = if !self.standard {
             0.0
@@ -413,7 +427,7 @@ impl<'a> Strip<'a> {
         } else {
             NOTATION_HEIGHT + NOTATION_TO_TAB_GAP
         };
-        self.above_space(system) + notation_block + self.tab_height() + BELOW_SPACE + fu(self.lyrics.len()) * LYRIC_ROW
+        self.above_space(system) + notation_block + self.tab_height() + BELOW_SPACE + self.dynamics_row(system) + fu(self.lyrics.len()) * LYRIC_ROW
     }
 
     /// `system` with its top at `y_top`, shrunk to `max_width` when it is wider.
@@ -469,26 +483,33 @@ impl<'a> Strip<'a> {
             } else {
                 if self.standard {
                     match st.bass_top {
-                        None => notation_bar(p, bar, bar_x, sys.x_scale, st.notation_mid, &cue),
+                        None => notation_bar(p, bar, (bar_x, sys.x_scale), st.notation_mid, false, &cue),
                         Some(bass_top) => {
-                            notation_bar(p, &bar.on_staff(false), bar_x, sys.x_scale, st.notation_mid, &cue);
-                            notation_bar(p, &bar.on_staff(true), bar_x, sys.x_scale, bass_top + 4.0 * NOTATION_STEP, &cue);
+                            notation_bar(p, &bar.on_staff(false), (bar_x, sys.x_scale), st.notation_mid, true, &cue);
+                            notation_bar(p, &bar.on_staff(true), (bar_x, sys.x_scale), bass_top + 4.0 * NOTATION_STEP, true, &cue);
                         }
                     }
                 }
-                tab_bar(p, bars, i, sys.x_scale, (self.tab_strings, self.cues), (st, self.diagrams.then_some(&mut last_diagram_right)));
-                self.lyrics_bar(p, bars, i, sys.x_scale, st.tab_bottom);
+                let tab = Tab { bars, index: i, x_scale: sys.x_scale, strings: self.tab_strings, cues: self.cues, st };
+                tab.draw(p, self.diagrams.then_some(&mut last_diagram_right));
+                for bl in &bar.beats {
+                    if let Some(mark) = self.dynamics.get(&(bar.bar_index, bl.beat_index)) {
+                        let x = bar_x + bl.x_in_bar * sys.x_scale + 4.5 * sys.x_scale;
+                        p.text(x, st.tab_bottom + DYNAMICS_BASELINE, *mark, 8.0, bold_centered(COLOR_TEXT));
+                    }
+                }
+                self.lyrics_bar(p, bars, i, sys.x_scale, st.tab_bottom + self.dynamics_row(sys.system));
             }
             p.bars.push(bar_box(bar, bar_x, (sys.x_scale, self.rest_bars(bar).unwrap_or(1)), self.tab_strings, st));
         }
     }
 
-    /// The syllables of `bars[index]` under its tablature; one that would run into the next is shrunk, then cut.
-    fn lyrics_bar(&self, p: &mut Painter, bars: &[BarLayout<'_>], index: usize, x_scale: f32, tab_bottom: f32) {
+    /// The syllables of `bars[index]` under `bottom`, the end of its tablature and dynamic marks; one that would run into the next is shrunk, then cut.
+    fn lyrics_bar(&self, p: &mut Painter, bars: &[BarLayout<'_>], index: usize, x_scale: f32, bottom: f32) {
         let bar = &bars[index];
         let origin_x = MARGIN_X + bar.x * x_scale;
         for (row, line) in self.lyrics.iter().enumerate() {
-            let y = tab_bottom + LYRIC_FIRST_BASELINE + fu(row) * LYRIC_ROW;
+            let y = bottom + LYRIC_FIRST_BASELINE + fu(row) * LYRIC_ROW;
             let sung: Vec<(f32, &str)> =
                 bar.beats.iter().filter_map(|bl| line.get(&(bar.bar_index, bl.beat_index)).map(|s| (origin_x + bl.x_in_bar * x_scale, *s))).collect();
             let bar_end = origin_x + bar.width * x_scale;
@@ -798,8 +819,86 @@ fn average_step(notes: impl Iterator<Item = i32>) -> f32 {
     avg
 }
 
-fn played<'b, 'a>(bar: &'b BarLayout<'a>, group: &BeamGroup) -> Vec<&'b BeatLayout<'a>> {
-    (group.start_beat_index..=group.end_beat_index).filter_map(|i| bar.beats.get(i)).filter(|b| !b.notes.is_empty() && !b.beat.is_rest).collect()
+/// One voice of a bar: voice 1 is 0.
+#[derive(Clone, Copy)]
+struct Voice<'b, 'a> {
+    index: usize,
+    beats: &'b [BeatLayout<'a>],
+    beam_groups: &'b [BeamGroup],
+    tuplet_spans: &'b [TupletSpan],
+}
+
+/// Voice 1, then the extra voices.
+fn voices<'b, 'a>(bar: &'b BarLayout<'a>) -> impl Iterator<Item = Voice<'b, 'a>> {
+    let first = Voice { index: 0, beats: &bar.beats, beam_groups: &bar.beam_groups, tuplet_spans: &bar.tuplet_spans };
+    let extra = bar.extra_voices.iter();
+    std::iter::once(first).chain(extra.map(|v| Voice {
+        index: v.voice_index,
+        beats: &v.beats,
+        beam_groups: &v.beam_groups,
+        tuplet_spans: &v.tuplet_spans,
+    }))
+}
+
+fn beats_of<'b, 'a>(bar: &'b BarLayout<'a>, voice_index: usize) -> &'b [BeatLayout<'a>] {
+    voices(bar).find(|v| v.index == voice_index).map_or(&[], |v| v.beats)
+}
+
+impl Voice<'_, '_> {
+    fn plays(&self) -> bool {
+        self.beats.iter().any(plays)
+    }
+}
+
+fn plays(bl: &BeatLayout<'_>) -> bool {
+    !bl.beat.is_rest && !bl.beat.is_empty && !bl.notes.is_empty()
+}
+
+fn start_together(a: &BeatLayout<'_>, b: &BeatLayout<'_>, x_scale: f32) -> bool {
+    (a.x_in_bar - b.x_in_bar).abs() * x_scale <= 0.5
+}
+
+fn is_hollow(beat: &Beat) -> bool {
+    matches!(beat.duration, Duration::Whole | Duration::Half)
+}
+
+/// Whether heads of the two beats touch: a step apart, or on the same step and not alike.
+fn heads_clash(a: &BeatLayout<'_>, b: &BeatLayout<'_>) -> bool {
+    let shape = |n: &NoteLayout<'_>| (n.note.is_dead, n.is_percussion.then(|| percussion_piece(n.midi_pitch).note_head));
+    let alike = is_hollow(a.beat) == is_hollow(b.beat) && a.beat.dot_count() == b.beat.dot_count();
+    a.notes.iter().any(|na| {
+        b.notes.iter().any(|nb| match step_of(na).abs_diff(step_of(nb)) {
+            0 => !alike || shape(na) != shape(nb),
+            1 => true,
+            _ => false,
+        })
+    })
+}
+
+/// A voice as one staff draws it.
+struct StaffVoice<'b, 'a> {
+    voice: Voice<'b, 'a>,
+    /// The fixed stem direction; none follows the notes.
+    stem_up: Option<bool>,
+    /// The y its rests are centred on.
+    rest_mid: f32,
+    /// The centre x of each beat, and how far its heads and stem stand right of it to clear another voice.
+    places: Vec<(f32, f32)>,
+}
+
+impl<'b, 'a> StaffVoice<'b, 'a> {
+    fn head_x(&self, bl: &BeatLayout<'_>) -> f32 {
+        self.places.get(bl.beat_index).map_or(0.0, |(center, shift)| center + shift)
+    }
+
+    fn beamed(&self, group: &BeamGroup) -> Vec<&'b BeatLayout<'a>> {
+        let beats = self.voice.beats;
+        (group.start_beat_index..=group.end_beat_index).filter_map(|i| beats.get(i)).filter(|b| !b.notes.is_empty() && !b.beat.is_rest).collect()
+    }
+
+    fn stem_up(&self, average: f32) -> bool {
+        self.stem_up.unwrap_or(average < 0.0)
+    }
 }
 
 /// What a grace note needs to find its pitch on the staff.
@@ -809,24 +908,43 @@ struct GraceCtx<'a> {
     enabled: bool,
 }
 
-fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f32, mid: f32, cue: &GraceCtx<'_>) {
-    if bar.beats.is_empty() {
-        return;
+fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, (origin_x, x_scale): (f32, f32), mid: f32, grand_staff: bool, cue: &GraceCtx<'_>) {
+    let voices: Vec<Voice<'_, '_>> = voices(bar).filter(|v| v.index == 0 || v.plays()).collect();
+    let shared = voices.len() > 1;
+    let fixed_stems = shared && (!grand_staff || voices.iter().filter(|v| v.plays()).count() > 1);
+    for (i, &voice) in voices.iter().enumerate() {
+        let upper = voice.index % 2 == 0;
+        let lower_voices: Vec<&BeatLayout<'_>> = voices[..i].iter().flat_map(|v| v.beats).filter(|bl| plays(bl)).collect();
+        let place = |bl: &BeatLayout<'_>| {
+            let aside = plays(bl) && lower_voices.iter().any(|l| start_together(l, bl, x_scale) && heads_clash(l, bl));
+            (origin_x + bl.x_in_bar * x_scale + 4.5 * x_scale, if aside { HEAD_RX * 1.55 } else { 0.0 })
+        };
+        let drawn = StaffVoice {
+            voice,
+            stem_up: fixed_stems.then_some(upper),
+            rest_mid: if shared { mid - if upper { 4.0 } else { -4.0 } * NOTATION_STEP } else { mid },
+            places: voice.beats.iter().map(place).collect(),
+        };
+        staff_voice(p, bar, &drawn, mid, cue);
     }
+}
+
+fn staff_voice(p: &mut Painter, bar: &BarLayout<'_>, voice: &StaffVoice<'_, '_>, mid: f32, cue: &GraceCtx<'_>) {
     let mut beamed = std::collections::HashSet::new();
-    for group in &bar.beam_groups {
+    for group in voice.voice.beam_groups {
         // A group left with under two notated beats (grand staff split) keeps plain stems and flags.
-        if played(bar, group).len() >= 2 {
+        if voice.beamed(group).len() >= 2 {
             beamed.extend(group.start_beat_index..=group.end_beat_index);
         }
     }
-    for bl in &bar.beats {
+    for bl in voice.voice.beats {
         let beat = bl.beat;
-        let cx = origin_x + bl.x_in_bar * x_scale + 4.5 * x_scale;
+        let (center, shift) = voice.places[bl.beat_index];
+        let cx = center + shift;
         if beat.is_rest {
-            standard_rest(p, beat.duration, cx, mid);
+            standard_rest(p, beat.duration, cx, voice.rest_mid);
             for d in 0..beat.dot_count() {
-                p.dot(cx + 5.5 + f32::from(d) * 3.0, mid - NOTATION_STEP, 1.1, COLOR_TEXT);
+                p.dot(cx + 5.5 + f32::from(d) * 3.0, voice.rest_mid - NOTATION_STEP, 1.1, COLOR_TEXT);
             }
             continue;
         }
@@ -847,9 +965,9 @@ fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f3
                 p.line(cx - 5.5, y, cx + 5.5, y, COLOR_LINE, 0.75);
             }
         }
-        notation_heads(p, (bar, beat), &sorted, (cx, mid), cue);
+        notation_heads(p, (bar, beat), &sorted, (center, shift, mid), cue);
         if !beamed.contains(&bl.beat_index) && beat.duration != Duration::Whole {
-            let up = average_step(sorted.iter().map(|n| step_of(n))) < 0.0;
+            let up = voice.stem_up(average_step(sorted.iter().map(|n| step_of(n))));
             let stem_x = if up { cx + HEAD_RX - 0.5 } else { cx - HEAD_RX + 0.5 };
             let y_min = mid - fl(max_step) * NOTATION_STEP;
             let y_max = mid - fl(min_step) * NOTATION_STEP;
@@ -862,13 +980,20 @@ fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f3
             }
         }
     }
-    for group in &bar.beam_groups {
-        notation_beam_group(p, bar, group, origin_x, x_scale, mid);
+    for group in voice.voice.beam_groups {
+        notation_beam_group(p, voice, group, mid);
     }
 }
 
-fn notation_heads(p: &mut Painter, (bar, beat): (&BarLayout<'_>, &Beat), sorted: &[&NoteLayout<'_>], (cx, mid): (f32, f32), cue: &GraceCtx<'_>) {
-    let hollow = matches!(beat.duration, Duration::Whole | Duration::Half);
+fn notation_heads(
+    p: &mut Painter,
+    (bar, beat): (&BarLayout<'_>, &Beat),
+    sorted: &[&NoteLayout<'_>],
+    (center, shift, mid): (f32, f32, f32),
+    cue: &GraceCtx<'_>,
+) {
+    let hollow = is_hollow(beat);
+    let cx = center + shift;
     let mut prev: Option<(i32, bool)> = None;
     for nl in sorted {
         let step = step_of(nl).clamp(-22, 22);
@@ -884,7 +1009,7 @@ fn notation_heads(p: &mut Painter, (bar, beat): (&BarLayout<'_>, &Beat), sorted:
             _ => None,
         };
         if let Some(a) = accidental {
-            p.text(cx - 8.5, ny + 2.5, a, 7.5, bold(color));
+            p.text(center - 8.5, ny + 2.5, a, 7.5, bold(color));
         }
         if let Some(grace) = nl.note.effects.grace_note.filter(|_| cue.enabled && !nl.is_percussion) {
             let open = usize::try_from(nl.note.string - 1).ok().and_then(|s| cue.track.strings.get(s));
@@ -895,7 +1020,7 @@ fn notation_heads(p: &mut Painter, (bar, beat): (&BarLayout<'_>, &Beat), sorted:
             let bass = cue.bass_clef || nl.on_bass_staff;
             let prefer_flats = bar.master_bar.key_signature < 0;
             let step = midi_to_stave_pitch(midi, bass, prefer_flats, ForcedAccidental::None).staff_step.clamp(-22, 22);
-            grace_head(p, nx - 7.5, mid - fl(step) * NOTATION_STEP, (nx, ny));
+            grace_head(p, nx - shift - 7.5, mid - fl(step) * NOTATION_STEP, (nx, ny));
         }
         if nl.note.is_dead {
             let r = 2.4;
@@ -960,18 +1085,18 @@ fn step_range(bl: &BeatLayout<'_>) -> (i32, i32) {
     (steps.clone().min().unwrap_or(0), steps.max().unwrap_or(0))
 }
 
-fn notation_beam_group(p: &mut Painter, bar: &BarLayout<'_>, group: &BeamGroup, origin_x: f32, x_scale: f32, mid: f32) {
-    let beats = played(bar, group);
+fn notation_beam_group(p: &mut Painter, voice: &StaffVoice<'_, '_>, group: &BeamGroup, mid: f32) {
+    let beats = voice.beamed(group);
     let (Some(first), Some(last)) = (beats.first(), beats.last()) else { return };
     if beats.len() < 2 {
         return;
     }
-    let up = average_step(beats.iter().flat_map(|b| &b.notes).map(|n| step_of(n))) < 0.0;
+    let up = voice.stem_up(average_step(beats.iter().flat_map(|b| &b.notes).map(|n| step_of(n))));
     let stem_offset = if up { HEAD_RX - 0.5 } else { -HEAD_RX + 0.5 };
     let first_avg = average_step(first.notes.iter().map(|n| step_of(n)));
     let last_avg = average_step(last.notes.iter().map(|n| step_of(n)));
     let slope = ((first_avg - last_avg) * NOTATION_STEP * 0.35).clamp(-5.0, 5.0);
-    let stem_x = |bl: &BeatLayout<'_>| origin_x + bl.x_in_bar * x_scale + 4.5 * x_scale + stem_offset;
+    let stem_x = |bl: &BeatLayout<'_>| voice.head_x(bl) + stem_offset;
     let x0 = stem_x(first);
     let x1 = stem_x(last);
     let dx = (x1 - x0).max(1.0);
@@ -1074,69 +1199,78 @@ fn bar_box(bar: &BarLayout<'_>, bar_x: f32, (x_scale, rest_bars): (f32, usize), 
     }
 }
 
-fn tab_bar(
-    p: &mut Painter,
-    bars: &[BarLayout<'_>],
+/// What drawing the tablature of `bars[index]`, a bar of a system, needs.
+struct Tab<'b, 'a> {
+    bars: &'b [BarLayout<'a>],
     index: usize,
     x_scale: f32,
-    (strings, cues): (i32, bool),
-    (st, mut diagrams): (&Staves, Option<&mut f32>),
-) {
-    let bar = &bars[index];
-    let origin_x = MARGIN_X + bar.x * x_scale;
-    let beamed: std::collections::HashSet<usize> = bar.beam_groups.iter().flat_map(|g| g.start_beat_index..=g.end_beat_index).collect();
-    for bl in &bar.beats {
+    strings: i32,
+    cues: bool,
+    st: &'b Staves,
+}
+
+impl<'a> Tab<'_, 'a> {
+    fn origin_x(&self) -> f32 {
+        MARGIN_X + self.bars[self.index].x * self.x_scale
+    }
+
+    fn draw(&self, p: &mut Painter, mut diagrams: Option<&mut f32>) {
+        let (origin_x, x_scale, bottom) = (self.origin_x(), self.x_scale, self.st.tab_bottom);
+        let bar = &self.bars[self.index];
+        // Voice 1 has the rhythm marks; when it plays nothing, the lowest voice that does.
+        let rhythm = voices(bar).find(Voice::plays).or_else(|| voices(bar).next());
+        for voice in voices(bar) {
+            for bl in voice.beats {
+                let beat_x = origin_x + bl.x_in_bar * x_scale;
+                if voice.index == 0 {
+                    tab_beat_texts(p, bl, beat_x, self.st, diagrams.as_deref_mut());
+                } else if !plays(bl) {
+                    continue;
+                }
+                self.beat(p, voice.index, bl, beat_x);
+                if let Some(voice) = rhythm.filter(|r| r.index == voice.index && plays(bl)) {
+                    self.stem(p, voice, bl, beat_x + 4.5 * x_scale);
+                }
+            }
+        }
+        if let Some(voice) = rhythm {
+            tab_beams(p, voice, origin_x, x_scale, bottom);
+            tuplet_brackets(p, voice, origin_x, x_scale, bottom + 25.0);
+        }
+    }
+
+    fn beat(&self, p: &mut Painter, voice_index: usize, bl: &BeatLayout<'a>, beat_x: f32) {
         let beat = bl.beat;
-        let beat_x = origin_x + bl.x_in_bar * x_scale;
-        let center = beat_x + 4.5 * x_scale;
-        let chord_or_text =
-            beat.chord_name.as_deref().filter(|t| !t.trim().is_empty()).or_else(|| beat.text.as_deref().filter(|t| !t.trim().is_empty()));
-        let name = beat.chord_name.as_deref().filter(|t| !t.trim().is_empty());
-        let diagram = name.zip(diagrams.as_deref_mut()).and_then(|(n, right)| find_chord_diagram(n).map(|shape| (n, shape, right)));
-        let has_diagram = diagram.is_some();
-        if let Some((name, shape, right)) = diagram {
-            if beat_x >= *right + 2.0 {
-                *right = chord_diagram(p, name, shape, beat_x, st.top - 18.0);
-            } else {
-                // The diagram before this one is in the way: the name alone.
-                p.text(beat_x, st.top - 48.0, take_utf16(name, 14), 8.0, bold(COLOR_ACCENT));
-            }
-            if let Some(text) = beat.text.as_deref().filter(|t| !t.trim().is_empty() && *t != name) {
-                p.text(beat_x, st.top - 13.0, take_utf16(text, 14), 8.0, bold(COLOR_TEXT));
-            }
-        } else if let Some(t) = chord_or_text {
-            p.text(beat_x, st.top - 13.0, take_utf16(t, 16), 8.0, bold(COLOR_TEXT));
-        }
-        if let Some(bpm) = beat.automation.and_then(|a| a.tempo_bpm).filter(|&b| b > 0) {
-            let y = if has_diagram {
-                st.top - 54.0
-            } else if chord_or_text.is_some() {
-                st.top - 22.0
-            } else {
-                st.top - 13.0
-            };
-            p.text(beat_x, y, format!("{bpm} bpm"), 7.2, bold(COLOR_ACCENT));
-        }
+        let center = beat_x + 4.5 * self.x_scale;
         let mut right_fingers: Vec<&str> = Vec::new();
         for symbol in bl.notes.iter().filter_map(|n| n.note.effects.right_finger.map(|f| f.symbol())) {
             if !right_fingers.contains(&symbol) {
                 right_fingers.push(symbol);
             }
         }
-        if cues && !right_fingers.is_empty() {
-            let y = if st.tab_top > st.top { st.tab_top - 4.5 } else { st.top - 13.0 };
+        if self.cues && !right_fingers.is_empty() {
+            let y = if self.st.tab_top > self.st.top { self.st.tab_top - 4.5 } else { self.st.top - 13.0 };
+            // The fingers of lower voices at the same time stand under these.
+            let fingered = |l: &&BeatLayout<'_>| l.notes.iter().any(|n| n.note.effects.right_finger.is_some());
+            let row = self.lower_beats(&self.bars[self.index], voice_index, bl).filter(fingered).count();
+            let y = y - fu(row) * 6.5;
             p.text(center, y, right_fingers.concat(), 6.2, (true, COLOR_ACCENT, Anchor::Center));
         }
         let palm_mute = bl.notes.iter().any(|n| n.note.effects.palm_mute);
         if palm_mute {
-            p.text(beat_x, st.top - 4.0, "P.M.", 6.5, bold(COLOR_ARTICULATION));
+            p.text(beat_x, self.st.top - 4.0, "P.M.", 6.5, bold(COLOR_ARTICULATION));
         }
         if beat.effects.vibrato || bl.notes.iter().any(|n| n.note.effects.vibrato) {
-            let y = st.top - if palm_mute { 10.5 } else { 4.5 };
-            vibrato_wave(p, beat_x, beat_x + 11.0f32.max(bl.width * x_scale * 0.7), y);
+            let y = self.st.top - if palm_mute { 10.5 } else { 4.5 };
+            vibrato_wave(p, beat_x, beat_x + 11.0f32.max(bl.width * self.x_scale * 0.7), y);
         }
         if beat.is_rest {
-            let tab_mid = (st.tab_top + st.tab_bottom) / 2.0;
+            // The numbers another voice plays at that time would run into the rest.
+            let extra = &self.bars[self.index].extra_voices;
+            if extra.iter().flat_map(|v| &v.beats).any(|e| plays(e) && start_together(e, bl, self.x_scale)) {
+                return;
+            }
+            let tab_mid = (self.st.tab_top + self.st.tab_bottom) / 2.0;
             match beat.duration {
                 Duration::Whole => p.fill_rect(center - 2.8, tab_mid - 3.6, 5.6, 2.0, COLOR_TEXT),
                 Duration::Half => p.fill_rect(center - 2.8, tab_mid - 2.0, 5.6, 2.0, COLOR_TEXT),
@@ -1145,108 +1279,201 @@ fn tab_bar(
                     p.text(center, tab_mid + 2.8, "r", 7.5, (false, COLOR_MUTED, Anchor::Center));
                 }
             }
-            continue;
+            return;
         }
         if beat.is_empty {
-            continue;
+            return;
         }
         for nl in &bl.notes {
-            tab_note(p, bars, index, bl, nl.note, (origin_x, x_scale, center), (strings, cues), st);
+            self.note(p, voice_index, bl, nl.note, center);
         }
-        if !beamed.contains(&bl.beat_index) && beat.duration != Duration::Whole && !bl.notes.is_empty() {
-            let stem_top = if beat.duration == Duration::Half { st.tab_bottom + 9.5 } else { st.tab_bottom + 5.0 };
-            let stem_bottom = st.tab_bottom + 18.5;
-            p.line(center, stem_top, center, stem_bottom, COLOR_TEXT, 0.9);
-            for i in 0..beam_count(beat.duration) {
-                let fy = stem_bottom - fl(i) * 2.8;
-                p.line(center, fy, center + 4.5, fy - 3.0, COLOR_TEXT, 1.1);
+    }
+
+    fn stem(&self, p: &mut Painter, voice: Voice<'_, '_>, bl: &BeatLayout<'_>, center: f32) {
+        let beat = bl.beat;
+        if beat.duration == Duration::Whole || voice.beam_groups.iter().any(|g| (g.start_beat_index..=g.end_beat_index).contains(&bl.beat_index)) {
+            return;
+        }
+        let stem_top = if beat.duration == Duration::Half { self.st.tab_bottom + 9.5 } else { self.st.tab_bottom + 5.0 };
+        let stem_bottom = self.st.tab_bottom + 18.5;
+        p.line(center, stem_top, center, stem_bottom, COLOR_TEXT, 0.9);
+        for i in 0..beam_count(beat.duration) {
+            let fy = stem_bottom - fl(i) * 2.8;
+            p.line(center, fy, center + 4.5, fy - 3.0, COLOR_TEXT, 1.1);
+        }
+        for d in 0..beat.dot_count() {
+            p.dot(center + 3.5 + f32::from(d) * 3.0, stem_bottom - 3.0, 1.1, COLOR_TEXT);
+        }
+    }
+
+    /// The beats lower voices play when `bl` of voice `voice_index` starts.
+    fn lower_beats<'c>(&'c self, bar: &'c BarLayout<'a>, voice_index: usize, bl: &'c BeatLayout<'a>) -> impl Iterator<Item = &'c BeatLayout<'a>> {
+        voices(bar).take_while(move |v| v.index < voice_index).flat_map(|v| v.beats).filter(move |l| plays(l) && start_together(l, bl, self.x_scale))
+    }
+
+    /// The note a lower voice has on `string` when `bl` of voice `voice_index` starts.
+    fn lower_voice_note(&self, bar: &BarLayout<'a>, voice_index: usize, bl: &BeatLayout<'a>, string: i32) -> Option<&'a Note> {
+        self.lower_beats(bar, voice_index, bl).find_map(|l| l.notes.iter().find(|n| n.note.string == string).map(|n| n.note))
+    }
+
+    /// How far the number of `note` stands right of its beat to clear a lower voice's on the same string.
+    fn shift(&self, bar: &BarLayout<'a>, voice_index: usize, bl: &BeatLayout<'a>, note: &Note) -> f32 {
+        match self.lower_voice_note(bar, voice_index, bl, note.string) {
+            Some(lower) if lower.fret != note.fret => TAB_VOICE_SHIFT,
+            _ => 0.0,
+        }
+    }
+
+    fn note(&self, p: &mut Painter, voice_index: usize, bl: &BeatLayout<'a>, note: &Note, beat_center: f32) {
+        if !(1..=self.strings).contains(&note.string) {
+            return;
+        }
+        let ny = self.st.tab_top + fl(note.string - 1) * TAB_LINE_SPACING;
+        let label = tab_label(note);
+        let label_w = estimate_text_width(&label, 7.8, true);
+        let mask_w = label_w + 2.8;
+        let mask_h = 7.4;
+        let color = if note.is_ghost { COLOR_MUTED } else { COLOR_TEXT };
+        let bar = &self.bars[self.index];
+        let center = beat_center + self.shift(bar, voice_index, bl, note);
+        // The same number in a lower voice is already there.
+        if self.lower_voice_note(bar, voice_index, bl, note.string).is_none_or(|lower| lower.fret != note.fret) {
+            p.fill_rect(center - mask_w / 2.0, ny - mask_h / 2.0, mask_w, mask_h, COLOR_BG);
+            p.text(center, ny + 2.7, label, 7.8, bold_centered(color));
+        }
+
+        let mut left_edge = center - mask_w / 2.0;
+        if let Some(grace) = note.effects.grace_note.filter(|_| self.cues) {
+            let text = grace.fret.to_string();
+            let w = estimate_text_width(&text, 5.6, true);
+            let gx = left_edge - w / 2.0 - 2.0;
+            p.fill_rect(gx - w / 2.0 - 1.0, ny - 3.2, w + 2.0, 6.2, COLOR_BG);
+            p.text(gx, ny + 2.0, text, 5.6, (true, COLOR_ACCENT, Anchor::Center));
+            if grace.is_hopo {
+                p.quad([gx, ny - 3.2, (gx + left_edge) / 2.0, ny - 6.5, left_edge + 0.5, ny - 2.6], COLOR_ACCENT, 0.85);
+            } else if grace.is_slide {
+                p.line(gx + w / 2.0 + 0.5, ny + 0.5, left_edge - 0.5, ny + 1.0, COLOR_ARTICULATION, 0.85);
             }
-            for d in 0..beat.dot_count() {
-                p.dot(center + 3.5 + f32::from(d) * 3.0, stem_bottom - 3.0, 1.1, COLOR_TEXT);
+            left_edge = gx - w / 2.0 - 1.5;
+        }
+        if let Some(finger) = note.effects.left_finger.filter(|_| self.cues) {
+            p.text(left_edge - 1.5, ny + 2.2, finger.symbol(), 5.8, (true, COLOR_MUTED, Anchor::Right));
+        }
+
+        let right_x = center + label_w / 2.0 + 1.5;
+        if let Some(max) = note.effects.bend_points.iter().map(|b| b.value).max() {
+            bend(p, max, right_x, ny);
+        }
+        if !note.effects.slide_types.is_empty() {
+            self.slide(p, note, voice_index, bl, (right_x, ny));
+        }
+        if note.is_tied {
+            let y = ny - 3.2;
+            match self.adjacent_note(voice_index, bl.beat_index, note.string, false) {
+                Some((_, prev_x)) => p.quad([prev_x + 3.2, y, (prev_x + center) / 2.0, y - 4.5, center - 3.2, y], COLOR_ARTICULATION, 0.85),
+                None => p.quad([center - 10.0, y - 2.0, center - 6.0, y - 4.5, center - 3.2, y], COLOR_ARTICULATION, 0.85),
+            }
+        }
+        if note.effects.hammer_on_pull_off {
+            let next = self.adjacent_note(voice_index, bl.beat_index, note.string, true);
+            let arc_y = ny - 3.5;
+            let end_x = next.map_or(center + 12.0, |(_, x)| x - 3.2);
+            let mid_x = (center + 3.2 + end_x) / 2.0;
+            p.quad([center + 3.2, arc_y, mid_x, arc_y - 5.0, end_x, arc_y], COLOR_ACCENT, 0.85);
+            let label = match next {
+                Some((n, _)) if n.fret > note.fret => "H",
+                Some((n, _)) if n.fret < note.fret => "P",
+                _ => "H/P",
+            };
+            p.text(mid_x, arc_y - 4.0, label, 6.0, bold_centered(COLOR_ACCENT));
+        }
+    }
+
+    fn slide(&self, p: &mut Painter, note: &Note, voice_index: usize, bl: &BeatLayout<'_>, (right_x, ny): (f32, f32)) {
+        let (bar, x_scale) = (&self.bars[self.index], self.x_scale);
+        let types = &note.effects.slide_types;
+        let connecting = types.contains(&SlideType::Shift) || types.contains(&SlideType::Legato);
+        let next_beat = beats_of(bar, voice_index).get(bl.beat_index + 1);
+        let next = next_beat.and_then(|b| b.notes.iter().find(|n| n.note.string == note.string).map(|n| (b, n.note)));
+        match next {
+            Some((nb, nn)) if connecting => {
+                let next_w = estimate_text_width(&tab_label(nn), 7.8, true);
+                let end_x = (self.origin_x() + nb.x_in_bar * x_scale + 4.5 * x_scale + self.shift(bar, voice_index, nb, nn) - next_w / 2.0 - 1.5)
+                    .max(right_x + 3.0);
+                let dy = match nn.fret.cmp(&note.fret) {
+                    std::cmp::Ordering::Greater => -2.8,
+                    std::cmp::Ordering::Less => 2.8,
+                    std::cmp::Ordering::Equal => 0.0,
+                };
+                p.line(right_x, ny - dy * 0.5, end_x, ny + dy * 0.5, COLOR_ARTICULATION, 0.95);
+            }
+            _ => {
+                let slope = if types.contains(&SlideType::OutUp) || types.contains(&SlideType::InBelow) { -3.0 } else { 3.0 };
+                let offset = if types.contains(&SlideType::InBelow) || types.contains(&SlideType::InAbove) { -10.0 } else { 1.5 };
+                let sx = right_x + offset;
+                p.line(sx, ny - slope, sx + 6.5, ny + slope, COLOR_ARTICULATION, 0.95);
             }
         }
     }
-    tab_beams(p, bar, origin_x, x_scale, st.tab_bottom);
-    tuplet_brackets(p, bar, origin_x, x_scale, st.tab_bottom + 25.0);
-}
 
-#[allow(clippy::too_many_arguments)]
-fn tab_note(
-    p: &mut Painter,
-    bars: &[BarLayout<'_>],
-    index: usize,
-    bl: &BeatLayout<'_>,
-    note: &Note,
-    (origin_x, x_scale, center): (f32, f32, f32),
-    (strings, cues): (i32, bool),
-    st: &Staves,
-) {
-    if !(1..=strings).contains(&note.string) {
-        return;
-    }
-    let ny = st.tab_top + fl(note.string - 1) * TAB_LINE_SPACING;
-    let label = tab_label(note);
-    let label_w = estimate_text_width(&label, 7.8, true);
-    let mask_w = label_w + 2.8;
-    let mask_h = 7.4;
-    let color = if note.is_ghost { COLOR_MUTED } else { COLOR_TEXT };
-    p.fill_rect(center - mask_w / 2.0, ny - mask_h / 2.0, mask_w, mask_h, COLOR_BG);
-    p.text(center, ny + 2.7, label, 7.8, bold_centered(color));
-
-    let mut left_edge = center - mask_w / 2.0;
-    if let Some(grace) = note.effects.grace_note.filter(|_| cues) {
-        let text = grace.fret.to_string();
-        let w = estimate_text_width(&text, 5.6, true);
-        let gx = left_edge - w / 2.0 - 2.0;
-        p.fill_rect(gx - w / 2.0 - 1.0, ny - 3.2, w + 2.0, 6.2, COLOR_BG);
-        p.text(gx, ny + 2.0, text, 5.6, (true, COLOR_ACCENT, Anchor::Center));
-        if grace.is_hopo {
-            p.quad([gx, ny - 3.2, (gx + left_edge) / 2.0, ny - 6.5, left_edge + 0.5, ny - 2.6], COLOR_ACCENT, 0.85);
-        } else if grace.is_slide {
-            p.line(gx + w / 2.0 + 0.5, ny + 0.5, left_edge - 0.5, ny + 1.0, COLOR_ARTICULATION, 0.85);
-        }
-        left_edge = gx - w / 2.0 - 1.5;
-    }
-    if let Some(finger) = note.effects.left_finger.filter(|_| cues) {
-        p.text(left_edge - 1.5, ny + 2.2, finger.symbol(), 5.8, (true, COLOR_MUTED, Anchor::Right));
-    }
-
-    let right_x = center + label_w / 2.0 + 1.5;
-    if let Some(max) = note.effects.bend_points.iter().map(|b| b.value).max() {
-        bend(p, max, right_x, ny);
-    }
-    if !note.effects.slide_types.is_empty() {
-        slide(p, note, bl, &bars[index], (origin_x, x_scale), right_x, ny);
-    }
-    if note.is_tied {
-        let y = ny - 3.2;
-        match adjacent_note(bars, index, bl.beat_index, note.string, false, x_scale) {
-            Some((_, prev_x)) => p.quad([prev_x + 3.2, y, (prev_x + center) / 2.0, y - 4.5, center - 3.2, y], COLOR_ARTICULATION, 0.85),
-            None => p.quad([center - 10.0, y - 2.0, center - 6.0, y - 4.5, center - 3.2, y], COLOR_ARTICULATION, 0.85),
-        }
-    }
-    if note.effects.hammer_on_pull_off {
-        let next = adjacent_note(bars, index, bl.beat_index, note.string, true, x_scale);
-        let arc_y = ny - 3.5;
-        let end_x = next.map_or(center + 12.0, |(_, x)| x - 3.2);
-        let mid_x = (center + 3.2 + end_x) / 2.0;
-        p.quad([center + 3.2, arc_y, mid_x, arc_y - 5.0, end_x, arc_y], COLOR_ACCENT, 0.85);
-        let label = match next {
-            Some((n, _)) if n.fret > note.fret => "H",
-            Some((n, _)) if n.fret < note.fret => "P",
-            _ => "H/P",
+    /// The note on `string` in the beat of the same voice before (or after) this one, in this bar or the neighbouring bar of
+    /// the system, and its x. A neighbouring beat without such a note gives none.
+    fn adjacent_note(&self, voice_index: usize, beat_index: usize, string: i32, forward: bool) -> Option<(&'a Note, f32)> {
+        let x_scale = self.x_scale;
+        let at = |bar: &BarLayout<'a>, bl: &BeatLayout<'a>| {
+            let note = bl.notes.iter().find(|n| n.note.string == string)?.note;
+            Some((note, MARGIN_X + (bar.x + bl.x_in_bar) * x_scale + 4.5 * x_scale + self.shift(bar, voice_index, bl, note)))
         };
-        p.text(mid_x, arc_y - 4.0, label, 6.0, bold_centered(COLOR_ACCENT));
+        let step = |i: usize| if forward { Some(i + 1) } else { i.checked_sub(1) };
+        let bar = &self.bars[self.index];
+        if let Some(bl) = step(beat_index).and_then(|i| beats_of(bar, voice_index).get(i)) {
+            return at(bar, bl);
+        }
+        let adjacent = step(self.index).and_then(|i| self.bars.get(i))?;
+        let beats = beats_of(adjacent, voice_index);
+        at(adjacent, if forward { beats.first() } else { beats.last() }?)
     }
 }
 
-fn tab_beams(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f32, tab_bottom: f32) {
+/// Chord name, diagram or text, and tempo, above a beat.
+fn tab_beat_texts(p: &mut Painter, bl: &BeatLayout<'_>, beat_x: f32, st: &Staves, diagrams: Option<&mut f32>) {
+    let beat = bl.beat;
+    let chord_or_text = beat.chord_name.as_deref().filter(|t| !t.trim().is_empty()).or_else(|| beat.text.as_deref().filter(|t| !t.trim().is_empty()));
+    let name = beat.chord_name.as_deref().filter(|t| !t.trim().is_empty());
+    let diagram = name.zip(diagrams).and_then(|(n, right)| find_chord_diagram(n).map(|shape| (n, shape, right)));
+    let has_diagram = diagram.is_some();
+    if let Some((name, shape, right)) = diagram {
+        if beat_x >= *right + 2.0 {
+            *right = chord_diagram(p, name, shape, beat_x, st.top - 18.0);
+        } else {
+            // The diagram before this one is in the way: the name alone.
+            p.text(beat_x, st.top - 48.0, take_utf16(name, 14), 8.0, bold(COLOR_ACCENT));
+        }
+        if let Some(text) = beat.text.as_deref().filter(|t| !t.trim().is_empty() && *t != name) {
+            p.text(beat_x, st.top - 13.0, take_utf16(text, 14), 8.0, bold(COLOR_TEXT));
+        }
+    } else if let Some(t) = chord_or_text {
+        p.text(beat_x, st.top - 13.0, take_utf16(t, 16), 8.0, bold(COLOR_TEXT));
+    }
+    if let Some(bpm) = beat.automation.and_then(|a| a.tempo_bpm).filter(|&b| b > 0) {
+        let y = if has_diagram {
+            st.top - 54.0
+        } else if chord_or_text.is_some() {
+            st.top - 22.0
+        } else {
+            st.top - 13.0
+        };
+        p.text(beat_x, y, format!("{bpm} bpm"), 7.2, bold(COLOR_ACCENT));
+    }
+}
+
+fn tab_beams(p: &mut Painter, voice: Voice<'_, '_>, origin_x: f32, x_scale: f32, tab_bottom: f32) {
     let stem_top = tab_bottom + 5.0;
     let beam_y = tab_bottom + 18.5;
     let thickness = 1.9;
-    for group in &bar.beam_groups {
+    for group in voice.beam_groups {
         let beats: Vec<&BeatLayout<'_>> = (group.start_beat_index..=group.end_beat_index)
-            .filter_map(|i| bar.beats.get(i))
+            .filter_map(|i| voice.beats.get(i))
             .filter(|b| !b.beat.is_rest && !b.beat.is_empty)
             .collect();
         if beats.len() < 2 {
@@ -1278,9 +1505,9 @@ fn tab_beams(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f32, 
     }
 }
 
-fn tuplet_brackets(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f32, y: f32) {
-    for span in &bar.tuplet_spans {
-        let (Some(first), Some(last)) = (bar.beats.get(span.start_beat_index), bar.beats.get(span.end_beat_index)) else { continue };
+fn tuplet_brackets(p: &mut Painter, voice: Voice<'_, '_>, origin_x: f32, x_scale: f32, y: f32) {
+    for span in voice.tuplet_spans {
+        let (Some(first), Some(last)) = (voice.beats.get(span.start_beat_index), voice.beats.get(span.end_beat_index)) else { continue };
         let x1 = origin_x + first.x_in_bar * x_scale + 1.5;
         let x2 = origin_x + last.x_in_bar * x_scale + 7.5 * x_scale;
         if x2 <= x1 {
@@ -1309,31 +1536,6 @@ fn bend(p: &mut Painter, max: i32, x: f32, y: f32) {
     p.text(end_x, end_y - 1.5, bend_label(max), 6.0, bold_centered(COLOR_BEND));
 }
 
-fn slide(p: &mut Painter, note: &Note, bl: &BeatLayout<'_>, bar: &BarLayout<'_>, (origin_x, x_scale): (f32, f32), right_x: f32, ny: f32) {
-    let types = &note.effects.slide_types;
-    let connecting = types.contains(&SlideType::Shift) || types.contains(&SlideType::Legato);
-    let next_beat = bar.beats.get(bl.beat_index + 1);
-    let next = next_beat.and_then(|b| b.notes.iter().find(|n| n.note.string == note.string).map(|n| (b, n.note)));
-    match next {
-        Some((nb, nn)) if connecting => {
-            let next_w = estimate_text_width(&tab_label(nn), 7.8, true);
-            let end_x = (origin_x + nb.x_in_bar * x_scale + 4.5 * x_scale - next_w / 2.0 - 1.5).max(right_x + 3.0);
-            let dy = match nn.fret.cmp(&note.fret) {
-                std::cmp::Ordering::Greater => -2.8,
-                std::cmp::Ordering::Less => 2.8,
-                std::cmp::Ordering::Equal => 0.0,
-            };
-            p.line(right_x, ny - dy * 0.5, end_x, ny + dy * 0.5, COLOR_ARTICULATION, 0.95);
-        }
-        _ => {
-            let slope = if types.contains(&SlideType::OutUp) || types.contains(&SlideType::InBelow) { -3.0 } else { 3.0 };
-            let offset = if types.contains(&SlideType::InBelow) || types.contains(&SlideType::InAbove) { -10.0 } else { 1.5 };
-            let sx = right_x + offset;
-            p.line(sx, ny - slope, sx + 6.5, ny + slope, COLOR_ARTICULATION, 0.95);
-        }
-    }
-}
-
 fn vibrato_wave(p: &mut Painter, start: f32, end: f32, y: f32) {
     let (step, amp) = (2.8f32, 1.3f32);
     let mut x = start;
@@ -1344,22 +1546,6 @@ fn vibrato_wave(p: &mut Painter, start: f32, end: f32, y: f32) {
         x = next;
         up = !up;
     }
-}
-
-/// The note on `string` in the beat before (or after) this one, in this bar or the neighbouring bar of the system, and
-/// its x. A neighbouring beat without such a note gives none.
-fn adjacent_note<'a>(bars: &[BarLayout<'a>], index: usize, beat_index: usize, string: i32, forward: bool, x_scale: f32) -> Option<(&'a Note, f32)> {
-    let bar = &bars[index];
-    let at = |bar: &BarLayout<'a>, bl: &BeatLayout<'a>| {
-        bl.notes.iter().find(|n| n.note.string == string).map(|n| (n.note, MARGIN_X + (bar.x + bl.x_in_bar) * x_scale + 4.5 * x_scale))
-    };
-    let same = if forward { bar.beats.get(beat_index + 1) } else { beat_index.checked_sub(1).and_then(|i| bar.beats.get(i)) };
-    if let Some(bl) = same {
-        return at(bar, bl);
-    }
-    let adjacent = if forward { bars.get(index + 1) } else { index.checked_sub(1).and_then(|i| bars.get(i)) }?;
-    let bl = if forward { adjacent.beats.first() } else { adjacent.beats.last() }?;
-    at(adjacent, bl)
 }
 
 fn tab_label(note: &Note) -> String {
