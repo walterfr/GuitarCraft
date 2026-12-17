@@ -2522,6 +2522,7 @@ dependencies = [
  "craft-audio",
  "craft-behavior",
  "craft-dialogs",
+ "craft-host",
  "craft-i18n",
  "craft-print",
  "craft-settings",

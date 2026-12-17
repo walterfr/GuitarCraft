@@ -300,7 +300,7 @@ fn show_lcd_card(ui: &mut Ui, transport: &Transport, info: Option<&StudioInfo<'_
                 }
             });
             if let Some(problem) = info.and_then(|i| i.problem) {
-                ui.add(Label::new(RichText::new(problem).small().color(ui.visuals().error_fg_color)).truncate());
+                ui.add(Label::new(RichText::new(crate::i18n::tr_message(problem)).small().color(ui.visuals().error_fg_color)).truncate());
             } else if let Some(info) = info {
                 let status = format_lcd_status(info, transport.effective_bpm(info.base_bpm), &transport.time_text());
                 ui.add(Label::new(RichText::new(status).monospace().small().color(ui.visuals().text_color())).truncate());

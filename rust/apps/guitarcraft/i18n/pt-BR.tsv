@@ -261,3 +261,17 @@
 	Backing volume	Volume da backing
 	Backing offset (ms)	Deslocamento da backing (ms)
 	Concert pitch A4 (Hz)	Afinação padrão A4 (Hz)
+
+# ---- menus, commands, toolbar and files ----
+
+	{command} is not available here	{command} não está disponível aqui
+
+# ---- end: menus, commands, toolbar and files ----
+
+# ---- score view and panels ----
+
+# ---- end: score view and panels ----
+
+# ---- dialogs, printing, tools, transport and updates ----
+
+# ---- end: dialogs, printing, tools, transport and updates ----

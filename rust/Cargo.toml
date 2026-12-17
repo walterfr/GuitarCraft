@@ -29,6 +29,7 @@ craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f5
 craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-codepage = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
+craft-host = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-i18n = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-mcp-server = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }
 craft-png = { git = "https://github.com/storytold/craft-libs", rev = "4d3914f57033140a345d0ff3d1090d32961e02fb" }

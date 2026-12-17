@@ -1,5 +1,6 @@
 //! Editing from the keyboard, the menus and the command palette, all through the engine's command registry.
 
+use crate::i18n::{tr, tr_fmt};
 use crate::keymap::{self, KeyAction};
 use craft_ui::contract::{Bind, Props as _, Show as _};
 use craft_ui::menu::{HelpEntry, MenuBar, MenuItem, MenuTitle, SearchIndex, SearchWords, Synonyms};
@@ -124,7 +125,7 @@ impl Commands {
     pub fn dispatch(&mut self, doc: &mut Document, id: &str) {
         let Some(cmd) = command(id) else { return };
         if !is_enabled(doc, id) {
-            self.error = Some(format!("{} is not available here", cmd.label));
+            self.error = Some(tr_fmt("{command} is not available here", &[("command", &tr(cmd.label))]));
             self.dirty = true;
         } else if cmd.params.iter().any(|p| p.required) {
             self.form = Some(Form::new(cmd));

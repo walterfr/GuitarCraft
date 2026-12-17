@@ -545,7 +545,8 @@ struct App {
 
 impl ShellApp for App {
     fn frame_input(&mut self) -> FrameInput {
-        FrameInput::new(RootEnv::default())
+        i18n::set_thread_language(Some(self.state.language_choice()));
+        FrameInput::new(RootEnv::default()).host(i18n::host())
     }
 
     fn close_requested(&mut self) -> CloseDecision {

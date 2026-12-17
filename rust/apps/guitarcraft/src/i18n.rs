@@ -1,7 +1,8 @@
 //! UI translations powered by `craft-i18n`, defaulting to the system locale when set to Automatic.
 
+use craft_host::{AppInfo, Host};
 use craft_i18n::{Embedded, I18n, Lang};
-use std::sync::{OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 /// Embedded Brazilian Portuguese catalog (`pt-BR.tsv`).
 const PT_BR_CATALOG: &str = include_str!("../i18n/pt-BR.tsv");
@@ -57,11 +58,11 @@ impl LanguageChoice {
     }
 }
 
-fn engine() -> &'static I18n {
-    static ENGINE: OnceLock<I18n> = OnceLock::new();
+fn engine() -> &'static Arc<I18n> {
+    static ENGINE: OnceLock<Arc<I18n>> = OnceLock::new();
     ENGINE.get_or_init(|| {
         let (i18n, _problems) = I18n::new(EMBEDDED, &["pt-BR"]);
-        i18n
+        Arc::new(i18n)
     })
 }
 
@@ -105,6 +106,33 @@ pub fn tr(source: &str) -> String {
     tr_for(active_language(), source)
 }
 
+/// Translates `template` and fills its `{name}` placeholders, so a translation can move them.
+pub fn tr_fmt(template: &str, args: &[(&str, &str)]) -> String {
+    craft_i18n::fmt_plain(&tr(template), args)
+}
+
+/// Translates a finished English message from a lower layer (engine, reader) by its `@msg` template, falling back to `english`.
+pub fn tr_message(english: &str) -> String {
+    let i18n = engine();
+    i18n.message(resolve_lang(active_language(), i18n), english)
+}
+
+/// The craft-ui host that words its widgets (OK, Cancel, search…) in the active language; a new one only when the language changes.
+pub fn host() -> Arc<Host> {
+    thread_local! {
+        static HOST: std::cell::RefCell<Option<Arc<Host>>> = const { std::cell::RefCell::new(None) };
+    }
+    let i18n = engine();
+    let lang = resolve_lang(active_language(), i18n);
+    HOST.with_borrow_mut(|cached| match cached {
+        Some(host) if host.lang() == lang => Arc::clone(host),
+        _ => {
+            let app = AppInfo { id: "guitarcraft", name: "GuitarCraft", version: env!("CARGO_PKG_VERSION") };
+            Arc::clone(cached.insert(Arc::new(Host::builder(app).i18n(Arc::clone(i18n)).lang(lang).build())))
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,12 +140,35 @@ mod tests {
 
     static GLOBAL_LANG_LOCK: Mutex<()> = Mutex::new(());
 
+    /// The string literals passed straight to `tr(` and `tr_fmt(` in the app's sources.
+    fn translated_literals(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                translated_literals(&path, out);
+            } else if !path.ends_with("i18n.rs") && !path.ends_with("ui_tests.rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                for call in ["tr(", "tr_fmt("] {
+                    for after in text.split(call).skip(1) {
+                        let literal = after.trim_start().strip_prefix('"').and_then(|rest| rest.split('"').next());
+                        out.extend(literal.filter(|l| !l.contains('\\')).map(|l| (path.display().to_string(), l.to_owned())));
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
-    fn pt_br_catalog_parses_cleanly_with_at_least_150_entries() {
+    fn pt_br_catalog_is_valid_and_covers_every_translated_literal() {
         let (entries, problems) = craft_i18n::catalog::parse(PT_BR_CATALOG, craft_i18n::plural_forms("pt-BR"));
         assert!(problems.is_empty(), "catalog problems: {problems:?}");
-        assert!(entries.len() >= 150, "expected >= 150 entries, got {}", entries.len());
         assert!(engine().check_all().is_empty(), "engine problems: {:?}", engine().check_all());
+
+        let mut literals = Vec::new();
+        translated_literals(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut literals);
+        assert!(!literals.is_empty());
+        let missing: Vec<_> = literals.iter().filter(|(_, l)| !entries.iter().any(|e| e.context.is_empty() && e.source == *l)).collect();
+        assert!(missing.is_empty(), "no pt-BR translation: {missing:#?}");
     }
 
     #[test]

@@ -11,6 +11,7 @@ publish.workspace = true
 craft-audio = { workspace = true, features = ["decode"] }
 craft-behavior.workspace = true
 craft-dialogs.workspace = true
+craft-host.workspace = true
 craft-i18n.workspace = true
 craft-print = { workspace = true, features = ["ui"] }
 craft-settings.workspace = true
