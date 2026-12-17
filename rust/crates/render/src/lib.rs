@@ -5,7 +5,7 @@
 mod page;
 mod text;
 
-pub use page::{COLOR_TEXT, render, render_with_map};
+pub use page::{COLOR_TEXT, render, render_annotated, render_with_map};
 pub use text::{estimate_text_width, take_utf16};
 
 /// Print page sizes in points (72 to the inch).
@@ -192,5 +192,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn texts(doc: &Document) -> Vec<(String, f32)> {
+        doc.pages
+            .iter()
+            .flatten()
+            .filter_map(|op| match op {
+                Op::Text { text, baseline_y, .. } => Some((text.clone(), *baseline_y)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn lyrics_grace_notes_and_fingerings_are_drawn_below_or_beside_the_tab_only_when_present() {
+        use guitarcraft_model::{GraceNote, LeftHandFinger, RightHandFinger};
+        let mut score = guitarcraft_testkit::fixtures().into_iter().map(|f| f.score).find(|s| s.tracks.iter().any(|t| !t.lyrics.is_empty())).unwrap();
+        let track = score.tracks.iter().position(|t| !t.lyrics.is_empty()).unwrap();
+        let first = &mut score.tracks[track].bars[0].voices[0].beats.iter_mut().find(|b| !b.is_rest && !b.notes.is_empty()).unwrap().notes[0];
+        first.effects.grace_note = Some(GraceNote { fret: 17, is_hopo: true, ..GraceNote::default() });
+        first.effects.left_finger = Some(LeftHandFinger::Ring);
+        first.effects.right_finger = Some(RightHandFinger::M);
+
+        let with = render_annotated(&score, track, true, PageSize::A4);
+        let with_texts = texts(&with);
+        let (_, maps) = render_with_map(&score, track, true, PageSize::A4);
+        for syllable in ["la", "sol"] {
+            let (_, y) = with_texts.iter().find(|(t, _)| t.starts_with(syllable)).unwrap();
+            assert!(*y > maps[0][0].bottom, "{syllable} sits below the stems");
+        }
+        for cue in ["17", "3", "m"] {
+            assert!(with_texts.iter().any(|(t, _)| t == cue), "{cue}");
+        }
+
+        let mut bare = score.clone();
+        bare.tracks[track].lyrics.clear();
+        let without = texts(&render_annotated(&bare, track, true, PageSize::A4));
+        assert!(
+            !texts(&render(&score, track, true, PageSize::A4)).iter().any(|(t, _)| t == "17" || t.starts_with("sol")),
+            "render stays the Kotlin vector drawing"
+        );
+        assert!(!without.iter().any(|(t, _)| t.starts_with("sol")));
+        assert!(without.iter().any(|(t, _)| t == "17"), "cues stay without lyrics");
     }
 }

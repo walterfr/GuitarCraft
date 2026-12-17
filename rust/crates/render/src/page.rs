@@ -1,7 +1,11 @@
 //! Pages of a track: header, systems of notation and tablature, footer. Floats follow the Kotlin order of operations.
 
-use guitarcraft_model::{BarlineStyle, Beat, Duration, MasterBar, Note, Score, SlideType, TimeSignature, Track};
-use guitarcraft_notation::{BarLayout, BeamGroup, BeatLayout, ScoreLayout, SystemLayout, beam_count, layout};
+use std::collections::HashMap;
+
+use guitarcraft_model::{
+    BarlineStyle, Beat, Duration, ForcedAccidental, MasterBar, Note, Score, SlideType, TimeSignature, Track, lyric_syllables_by_beat,
+};
+use guitarcraft_notation::{BarLayout, BeamGroup, BeatLayout, ScoreLayout, SystemLayout, beam_count, layout, midi_to_stave_pitch};
 
 use crate::{Anchor, BarBox, BeatBox, Document, Op, PageSize, Stroke, estimate_text_width, take_utf16};
 
@@ -25,6 +29,12 @@ const BELOW_SPACE: f32 = 34.0;
 const FOOTER_BOTTOM_PAD: f32 = 36.0;
 const HEAD_RX: f32 = 3.2;
 const HEAD_RY: f32 = 2.2;
+/// Lyrics rows shown under the tablature, as in the Kotlin screen view, and the distance between their baselines.
+const LYRIC_LINES: usize = 2;
+const LYRIC_ROW: f32 = 12.0;
+const LYRIC_FIRST_BASELINE: f32 = 33.0;
+const LYRIC_FONT: f32 = 8.0;
+const LYRIC_MIN_FONT: f32 = 5.5;
 const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 #[allow(clippy::cast_precision_loss)]
@@ -39,16 +49,28 @@ fn fu(v: usize) -> f32 {
 
 /// The display list for `track_index` (the first track when there is no such track), with standard notation above the
 /// tablature when `standard_notation` is set and the track is not drums.
+///
+/// This is the drawing of the Kotlin app's SVG and PDF writers, byte for byte: no lyrics, grace notes or fingerings.
+/// [`render_annotated`] adds them.
 pub fn render(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> Document {
+    build(score, track_index, standard_notation, page_size, false).0
+}
+
+/// [`render`] plus the lyrics under the tablature, grace notes and fingerings, as the Kotlin app's screen and PNG draw them.
+pub fn render_annotated(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> Document {
     render_with_map(score, track_index, standard_notation, page_size).0
 }
 
 /// [`render`] plus, for each page, where its bars and beats are, for pointing at the score.
 pub fn render_with_map(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> (Document, Vec<Vec<BarBox>>) {
+    build(score, track_index, standard_notation, page_size, true)
+}
+
+fn build(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize, cues: bool) -> (Document, Vec<Vec<BarBox>>) {
     let track = score.tracks.get(track_index).or_else(|| score.tracks.first());
     let content_width = (fl(page_size.width_pt()) - MARGIN_X * 2.0).max(120.0);
     let layout = track.map(|t| layout(score, t, content_width));
-    let doc = Doc::build(score, track, layout.as_ref(), content_width, standard_notation, page_size);
+    let doc = Doc::build(score, track, layout.as_ref(), content_width, (standard_notation, cues), page_size);
     let count = doc.pages.len();
     let (pages, maps) = doc
         .pages
@@ -132,6 +154,10 @@ struct Doc<'a> {
     tab_strings: i32,
     standard: bool,
     grand_staff: bool,
+    track: Option<&'a Track>,
+    cues: bool,
+    /// Per shown lyrics line: (bar, beat) -> syllable.
+    lyrics: Vec<HashMap<(usize, usize), &'a str>>,
     pages: Vec<Vec<Placed<'a>>>,
 }
 
@@ -160,7 +186,7 @@ impl<'a> Doc<'a> {
         track: Option<&'a Track>,
         layout: Option<&'a ScoreLayout<'a>>,
         content_width: f32,
-        standard_notation: bool,
+        (standard_notation, cues): (bool, bool),
         page_size: PageSize,
     ) -> Self {
         let title = match score.title.trim() {
@@ -180,6 +206,10 @@ impl<'a> Doc<'a> {
                 format!("{name}  |  {}  |  {} BPM", tuning(t), score.tempo)
             }
         };
+        let lyrics: Vec<_> = track.filter(|_| cues).map_or_else(Vec::new, |t| {
+            t.lyrics.iter().take(LYRIC_LINES).map(|l| lyric_syllables_by_beat(t, l).into_iter().collect::<HashMap<_, _>>()).collect()
+        });
+        let lyric_space = fu(lyrics.len()) * LYRIC_ROW;
         let grand_staff = standard && layout.is_some_and(|l| l.grand_staff);
         let systems = layout.map_or(&[][..], |l| &l.systems);
         let max_content_y = fl(page_size.height_pt()) - FOOTER_BOTTOM_PAD;
@@ -215,7 +245,7 @@ impl<'a> Doc<'a> {
                 } else {
                     20.0
                 };
-                let height = above_space + notation_block + tab_height + BELOW_SPACE;
+                let height = above_space + notation_block + tab_height + BELOW_SPACE + lyric_space;
                 if !current.is_empty() && cursor + height > max_content_y {
                     pages.push(std::mem::take(&mut current));
                     cursor = 44.0;
@@ -228,7 +258,7 @@ impl<'a> Doc<'a> {
                 pages.push(current);
             }
         }
-        Self { page_size, title, artist, track_info, score, layout, tab_strings, standard, grand_staff, pages }
+        Self { page_size, title, artist, track_info, score, layout, tab_strings, standard, grand_staff, track, cues, lyrics, pages }
     }
 
     fn page(&self, p: &mut Painter, systems: &[Placed<'_>], index: usize, count: usize) {
@@ -291,6 +321,7 @@ impl<'a> Doc<'a> {
         self.clef_and_tab_label(p, layout, sys.system.bars.first(), sys.x_scale, st);
 
         let bars = &sys.system.bars;
+        let cue = GraceCtx { track: self.track.filter(|_| self.cues), bass_clef: layout.use_bass_clef, enabled: self.cues };
         for (i, bar) in bars.iter().enumerate() {
             let bar_x = MARGIN_X + bar.x * sys.x_scale;
             let bar_end_x = bar_x + bar.width * sys.x_scale;
@@ -300,15 +331,43 @@ impl<'a> Doc<'a> {
             self.barlines(p, &bar.master_bar, first, (bar_x, bar_end_x), st);
             if self.standard {
                 match st.bass_top {
-                    None => notation_bar(p, bar, bar_x, sys.x_scale, st.notation_mid),
+                    None => notation_bar(p, bar, bar_x, sys.x_scale, st.notation_mid, &cue),
                     Some(bass_top) => {
-                        notation_bar(p, &bar.on_staff(false), bar_x, sys.x_scale, st.notation_mid);
-                        notation_bar(p, &bar.on_staff(true), bar_x, sys.x_scale, bass_top + 4.0 * NOTATION_STEP);
+                        notation_bar(p, &bar.on_staff(false), bar_x, sys.x_scale, st.notation_mid, &cue);
+                        notation_bar(p, &bar.on_staff(true), bar_x, sys.x_scale, bass_top + 4.0 * NOTATION_STEP, &cue);
                     }
                 }
             }
-            tab_bar(p, bars, i, sys.x_scale, self.tab_strings, st);
+            tab_bar(p, bars, i, sys.x_scale, (self.tab_strings, self.cues), st);
+            self.lyrics_bar(p, bars, i, sys.x_scale, st.tab_bottom);
             p.bars.push(bar_box(bar, bar_x, sys.x_scale, self.tab_strings, st));
+        }
+    }
+
+    /// The syllables of `bars[index]` under its tablature; one that would run into the next is shrunk, then cut.
+    fn lyrics_bar(&self, p: &mut Painter, bars: &[BarLayout<'_>], index: usize, x_scale: f32, tab_bottom: f32) {
+        let bar = &bars[index];
+        let origin_x = MARGIN_X + bar.x * x_scale;
+        for (row, line) in self.lyrics.iter().enumerate() {
+            let y = tab_bottom + LYRIC_FIRST_BASELINE + fu(row) * LYRIC_ROW;
+            let sung: Vec<(f32, &str)> =
+                bar.beats.iter().filter_map(|bl| line.get(&(bar.bar_index, bl.beat_index)).map(|s| (origin_x + bl.x_in_bar * x_scale, *s))).collect();
+            let bar_end = origin_x + bar.width * x_scale;
+            for (i, &(x, syllable)) in sung.iter().enumerate() {
+                let room = (sung.get(i + 1).map_or(bar_end, |n| n.0) - x - 1.0).max(4.0);
+                let mut size = LYRIC_FONT;
+                let width = estimate_text_width(syllable, size, false);
+                if width > room {
+                    size = (size * room / width).max(LYRIC_MIN_FONT);
+                }
+                let mut text = syllable;
+                let mut chars = syllable.chars().count();
+                while chars > 1 && estimate_text_width(text, size, false) > room {
+                    chars -= 1;
+                    text = take_utf16(syllable, syllable.chars().take(chars).map(char::len_utf16).sum());
+                }
+                p.text(x, y, text, size, plain(COLOR_TEXT));
+            }
         }
     }
 
@@ -539,7 +598,14 @@ fn played<'b, 'a>(bar: &'b BarLayout<'a>, group: &BeamGroup) -> Vec<&'b BeatLayo
     (group.start_beat_index..=group.end_beat_index).filter_map(|i| bar.beats.get(i)).filter(|b| !b.notes.is_empty() && !b.beat.is_rest).collect()
 }
 
-fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f32, mid: f32) {
+/// What a grace note needs to find its pitch on the staff.
+struct GraceCtx<'a> {
+    track: Option<&'a Track>,
+    bass_clef: bool,
+    enabled: bool,
+}
+
+fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f32, mid: f32, cue: &GraceCtx<'_>) {
     if bar.beats.is_empty() {
         return;
     }
@@ -577,7 +643,7 @@ fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f3
                 p.line(cx - 5.5, y, cx + 5.5, y, COLOR_LINE, 0.75);
             }
         }
-        notation_heads(p, beat, &sorted, cx, mid);
+        notation_heads(p, (bar, beat), &sorted, (cx, mid), cue);
         if !beamed.contains(&bl.beat_index) && beat.duration != Duration::Whole {
             let up = average_step(sorted.iter().map(|n| n.stave_pitch.staff_step)) < 0.0;
             let stem_x = if up { cx + HEAD_RX - 0.5 } else { cx - HEAD_RX + 0.5 };
@@ -597,7 +663,13 @@ fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, origin_x: f32, x_scale: f3
     }
 }
 
-fn notation_heads(p: &mut Painter, beat: &Beat, sorted: &[&guitarcraft_notation::NoteLayout<'_>], cx: f32, mid: f32) {
+fn notation_heads(
+    p: &mut Painter,
+    (bar, beat): (&BarLayout<'_>, &Beat),
+    sorted: &[&guitarcraft_notation::NoteLayout<'_>],
+    (cx, mid): (f32, f32),
+    cue: &GraceCtx<'_>,
+) {
     let hollow = matches!(beat.duration, Duration::Whole | Duration::Half);
     let mut prev: Option<(i32, bool)> = None;
     for nl in sorted {
@@ -616,6 +688,17 @@ fn notation_heads(p: &mut Painter, beat: &Beat, sorted: &[&guitarcraft_notation:
         if let Some(a) = accidental {
             p.text(cx - 8.5, ny + 2.5, a, 7.5, bold(color));
         }
+        if let Some(grace) = nl.note.effects.grace_note.filter(|_| cue.enabled && !nl.is_percussion) {
+            let strings = cue.track.map(|t| (&t.strings, t.capo));
+            let midi = match strings.and_then(|(s, capo)| Some(s.get(usize::try_from(nl.note.string - 1).ok()?)? + capo + grace.fret)) {
+                Some(m) => m,
+                None => nl.midi_pitch - nl.note.fret + grace.fret,
+            };
+            let bass = cue.bass_clef || nl.on_bass_staff;
+            let prefer_flats = bar.master_bar.key_signature < 0;
+            let step = midi_to_stave_pitch(midi, bass, prefer_flats, ForcedAccidental::None).staff_step.clamp(-22, 22);
+            grace_head(p, nx - 7.5, mid - fl(step) * NOTATION_STEP, (nx, ny));
+        }
         if nl.note.is_dead {
             let r = 2.4;
             p.line(nx - r, ny - r, nx + r, ny + r, color, 1.0);
@@ -629,6 +712,14 @@ fn notation_heads(p: &mut Painter, beat: &Beat, sorted: &[&guitarcraft_notation:
             p.dot(nx + HEAD_RX + 2.5 + f32::from(d) * 3.0, dot_y, 1.1, color);
         }
     }
+}
+
+/// A small notehead with a stem, flag and slur to the main note at (`nx`, `ny`).
+fn grace_head(p: &mut Painter, gx: f32, gy: f32, (nx, ny): (f32, f32)) {
+    p.ops.push(Op::Oval { cx: gx, cy: gy, rx: 2.0, ry: 1.4, angle_deg: -18.0, fill: Some(COLOR_ACCENT), stroke: None });
+    p.line(gx + 1.8, gy, gx + 1.8, gy - 9.0, COLOR_ACCENT, 0.7);
+    p.line(gx + 0.2, gy - 4.0, gx + 4.0, gy - 7.5, COLOR_ACCENT, 0.7);
+    p.quad([gx + 1.5, gy + 2.0, (gx + nx) / 2.0, gy.max(ny) + 4.0, nx - HEAD_RX, ny + 1.5], COLOR_ACCENT, 0.65);
 }
 
 fn step_range(bl: &BeatLayout<'_>) -> (i32, i32) {
@@ -749,7 +840,7 @@ fn bar_box(bar: &BarLayout<'_>, bar_x: f32, x_scale: f32, strings: i32, st: &Sta
     }
 }
 
-fn tab_bar(p: &mut Painter, bars: &[BarLayout<'_>], index: usize, x_scale: f32, strings: i32, st: &Staves) {
+fn tab_bar(p: &mut Painter, bars: &[BarLayout<'_>], index: usize, x_scale: f32, (strings, cues): (i32, bool), st: &Staves) {
     let bar = &bars[index];
     let origin_x = MARGIN_X + bar.x * x_scale;
     let beamed: std::collections::HashSet<usize> = bar.beam_groups.iter().flat_map(|g| g.start_beat_index..=g.end_beat_index).collect();
@@ -765,6 +856,16 @@ fn tab_bar(p: &mut Painter, bars: &[BarLayout<'_>], index: usize, x_scale: f32, 
         if let Some(bpm) = beat.automation.and_then(|a| a.tempo_bpm).filter(|&b| b > 0) {
             let y = if chord_or_text.is_some() { st.top - 22.0 } else { st.top - 13.0 };
             p.text(beat_x, y, format!("{bpm} bpm"), 7.2, bold(COLOR_ACCENT));
+        }
+        let mut right_fingers: Vec<&str> = Vec::new();
+        for symbol in bl.notes.iter().filter_map(|n| n.note.effects.right_finger.map(|f| f.symbol())) {
+            if !right_fingers.contains(&symbol) {
+                right_fingers.push(symbol);
+            }
+        }
+        if cues && !right_fingers.is_empty() {
+            let y = if st.tab_top > st.top { st.tab_top - 4.5 } else { st.top - 13.0 };
+            p.text(center, y, right_fingers.concat(), 6.2, (true, COLOR_ACCENT, Anchor::Center));
         }
         let palm_mute = bl.notes.iter().any(|n| n.note.effects.palm_mute);
         if palm_mute {
@@ -790,7 +891,7 @@ fn tab_bar(p: &mut Painter, bars: &[BarLayout<'_>], index: usize, x_scale: f32, 
             continue;
         }
         for nl in &bl.notes {
-            tab_note(p, bars, index, bl, nl.note, (origin_x, x_scale, center), strings, st);
+            tab_note(p, bars, index, bl, nl.note, (origin_x, x_scale, center), (strings, cues), st);
         }
         if !beamed.contains(&bl.beat_index) && beat.duration != Duration::Whole && !bl.notes.is_empty() {
             let stem_top = if beat.duration == Duration::Half { st.tab_bottom + 9.5 } else { st.tab_bottom + 5.0 };
@@ -817,7 +918,7 @@ fn tab_note(
     bl: &BeatLayout<'_>,
     note: &Note,
     (origin_x, x_scale, center): (f32, f32, f32),
-    strings: i32,
+    (strings, cues): (i32, bool),
     st: &Staves,
 ) {
     if !(1..=strings).contains(&note.string) {
@@ -831,6 +932,24 @@ fn tab_note(
     let color = if note.is_ghost { COLOR_MUTED } else { COLOR_TEXT };
     p.fill_rect(center - mask_w / 2.0, ny - mask_h / 2.0, mask_w, mask_h, COLOR_BG);
     p.text(center, ny + 2.7, label, 7.8, bold_centered(color));
+
+    let mut left_edge = center - mask_w / 2.0;
+    if let Some(grace) = note.effects.grace_note.filter(|_| cues) {
+        let text = grace.fret.to_string();
+        let w = estimate_text_width(&text, 5.6, true);
+        let gx = left_edge - w / 2.0 - 2.0;
+        p.fill_rect(gx - w / 2.0 - 1.0, ny - 3.2, w + 2.0, 6.2, COLOR_BG);
+        p.text(gx, ny + 2.0, text, 5.6, (true, COLOR_ACCENT, Anchor::Center));
+        if grace.is_hopo {
+            p.quad([gx, ny - 3.2, (gx + left_edge) / 2.0, ny - 6.5, left_edge + 0.5, ny - 2.6], COLOR_ACCENT, 0.85);
+        } else if grace.is_slide {
+            p.line(gx + w / 2.0 + 0.5, ny + 0.5, left_edge - 0.5, ny + 1.0, COLOR_ARTICULATION, 0.85);
+        }
+        left_edge = gx - w / 2.0 - 1.5;
+    }
+    if let Some(finger) = note.effects.left_finger.filter(|_| cues) {
+        p.text(left_edge - 1.5, ny + 2.2, finger.symbol(), 5.8, (true, COLOR_MUTED, Anchor::Right));
+    }
 
     let right_x = center + label_w / 2.0 + 1.5;
     if let Some(max) = note.effects.bend_points.iter().map(|b| b.value).max() {
