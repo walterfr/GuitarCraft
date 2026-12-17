@@ -31,7 +31,7 @@ dump-score: prints the parsed score as canonical JSON.
 info: prints title, artist, tempo and the tracks as JSON.
 convert: writes the score in the format of the output extension (.gp .musicxml .mid .wav .txt .svg .pdf .png).
          --track (1-based, .txt .svg .pdf .png) picks the track, default 1; --tabs-only leaves out standard notation (.svg .pdf .png);
-         --tempo is the .wav speed factor, 1 = written tempo. An unknown track or a tempo that is not positive is an error.
+         --tempo is the .wav speed factor, 1 = written tempo. An unknown track or a tempo outside 0.25 to 3 is an error.
 commands: prints every editing command with its parameters as JSON.
 edit: runs editing commands in order, at the cursor (start of the first bar; navigate.go_to moves it), then writes like convert.
 play: plays the score on the default audio output (a SoundFont if given, else the plucked-string synth), then prints
@@ -107,11 +107,7 @@ fn convert_options(flags: &[&str]) -> Result<ExportOptions, String> {
                         value.parse().ok().filter(|t| *t >= 1).ok_or_else(|| format!("--track must be an integer of 1 or more, got {value}"))?;
                     options.track = track - 1;
                 } else {
-                    options.tempo_scale = value
-                        .parse()
-                        .ok()
-                        .filter(|t: &f32| t.is_finite() && *t > 0.0)
-                        .ok_or_else(|| format!("--tempo must be a positive number, got {value}"))?;
+                    options.tempo_scale = value.parse().map_err(|_| format!("--tempo must be a number, got {value}"))?;
                 }
             }
             _ => return Err(format!("Unknown convert option: {flag}")),

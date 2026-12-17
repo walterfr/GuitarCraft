@@ -95,7 +95,7 @@ impl Tools for AutomationTools {
                  tabs_only (no standard notation in .svg .pdf .png), tempo (speed factor for .wav, 1 = written tempo).",
                 object(
                     json!({"input": input, "output": output, "track": {"type": "integer", "minimum": 1}, "tabs_only": {"type": "boolean"},
-                        "tempo": {"type": "number", "exclusiveMinimum": 0}}),
+                        "tempo": {"type": "number", "minimum": 0.25, "maximum": 3}}),
                     &["input", "output"],
                 ),
                 Effect::Files,
@@ -153,7 +153,7 @@ fn export_options(args: &Value) -> Result<ExportOptions, String> {
         options.standard_notation = !tabs_only.as_bool().ok_or("'tabs_only' must be true or false")?;
     }
     if let Some(tempo) = args.get("tempo").filter(|v| !v.is_null()) {
-        let tempo = tempo.as_f64().filter(|t| t.is_finite() && *t > 0.0).ok_or("'tempo' must be a positive number")?;
+        let tempo = tempo.as_f64().ok_or("'tempo' must be a number")?;
         options.tempo_scale = tempo as f32;
     }
     Ok(options)

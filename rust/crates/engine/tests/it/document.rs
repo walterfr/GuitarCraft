@@ -39,6 +39,7 @@ fn export_options_pick_the_track_and_reject_bad_values() {
     let tempo = |tempo_scale| ExportOptions { tempo_scale, ..ExportOptions::default() };
     assert!(export(&score, "wav", &tempo(0.0)).is_err());
     assert!(export(&score, "wav", &tempo(f32::NAN)).is_err());
+    assert!(export(&score, "wav", &tempo(1e-9)).is_err(), "would be hours of audio");
     assert!(export(&score, "wav", &tempo(2.0)).unwrap().len() < export(&score, "wav", &tempo(1.0)).unwrap().len());
     let mut muted = ExportOptions::default();
     muted.mix.muted_tracks.extend(0..score.tracks.len() as i32);

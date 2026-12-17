@@ -10,8 +10,9 @@ use crate::sequencer::{BarTickRange, MidiEvent, SequencedScore, SpeedTrainerConf
 use crate::synth::Synth;
 
 const CHANNELS: u8 = 16;
-const MIN_SCALE: f32 = 0.25;
-const MAX_SCALE: f32 = 3.0;
+/// Slowest and fastest playback, as factors of the written tempo.
+pub const MIN_SCALE: f32 = 0.25;
+pub const MAX_SCALE: f32 = 3.0;
 const COUNT_IN_BEATS: u32 = 4;
 const CLICK_SECONDS: f64 = 0.018;
 const CLICK_DRIVE: f64 = 0.65;

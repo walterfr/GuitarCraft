@@ -15,7 +15,7 @@ use craft_ui::layout_components::Row;
 use craft_ui::sections::{DialogRole, FooterButton};
 use guitarcraft_export::write_pdf;
 use guitarcraft_model::Score;
-use guitarcraft_render::{PageSize, render};
+use guitarcraft_render::{PageSize, render_annotated};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -187,7 +187,7 @@ impl PrintState {
             self.page_count = 0;
             return;
         };
-        let doc = render(score, self.track, self.standard, self.page_size);
+        let doc = render_annotated(score, self.track, self.standard, self.page_size);
         self.page_count = doc.pages.len();
         self.pdf = write_pdf(&doc);
     }

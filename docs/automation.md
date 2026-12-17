@@ -46,7 +46,7 @@ Both roots are required and must be existing directories; otherwise usage is pri
 | Tool | Arguments | Result |
 |---|---|---|
 | `score_info` | `path` | JSON text: title, artist, tempo, tracks (name, strings, tuning as MIDI pitches high to low, bars, notes) |
-| `convert` | `input`, `output` | Writes the format given by the output extension: `.gp .musicxml .mid .txt .svg .pdf .wav` (Rust binary: the same, plus `.png`, and optional `track` (1-based, `.txt .svg .pdf .png`), `tabs_only` (`.svg .pdf .png`) and `tempo` (speed factor, `.wav`); a track that does not exist or a tempo that is not positive is an error) |
+| `convert` | `input`, `output` | Writes the format given by the output extension: `.gp .musicxml .mid .txt .svg .pdf .wav` (Rust binary: the same, plus `.png`, and optional `track` (1-based, `.txt .svg .pdf .png`), `tabs_only` (`.svg .pdf .png`) and `tempo` (speed factor, `.wav`); a track that does not exist or a tempo outside 0.25 to 3 is an error) |
 | `transpose` | `input`, `output`, `semitones` | Transposes all pitched tracks; output must be `.gp` or `.musicxml` |
 | `list_commands` (Rust only) | none | JSON: every editing command with id, label, menu, shortcut and typed parameters |
 | `edit` (Rust only) | `input`, `output`, `steps` | Runs `[{"command": id, "args": {...}}]` in order, then writes like `convert`; stops at the first failing step, naming it |
