@@ -57,6 +57,7 @@ pub enum Then {
     SaveAs(Option<Action>),
     Export,
     SoundFont,
+    Backing,
     /// The Save / Don't save / Cancel question before `Action`.
     Guard(Action),
 }
@@ -237,6 +238,12 @@ impl State {
         if let Err(e) = self.files.soundfont() {
             self.problem = Some(e);
         }
+    }
+
+    /// Asks for an audio file; a file that cannot be decoded shows its error and leaves the current backing track.
+    pub fn pick_backing(&mut self) {
+        let dialog = FileDialog::open().title(self.tr("Choose backing track")).filter(self.tr("Audio files"), BACKING_EXTENSIONS);
+        self.files.dialogs.ask(dialog, Then::Backing);
     }
 
     fn load_backing_track(&mut self, path: &Path) {
@@ -434,6 +441,7 @@ impl State {
             Then::SaveAs(next) => self.write_score(&with_save_extension(path), next),
             Then::Export => self.write_export(&path, filter),
             Then::SoundFont => self.load_soundfont(path),
+            Then::Backing => self.load_backing_track(&path),
             Then::Guard(_) => {}
         }
     }
@@ -588,6 +596,27 @@ mod tests {
         state.handle_dropped_file(Path::new("other.gp5"));
         assert_eq!(state.files.dialogs.queued(), 1, "dirty score triggers unsaved-changes guard");
         assert_eq!(state.open.as_ref().map(|o| o.name.as_str()), Some("sample.gp"));
+    }
+
+    #[test]
+    fn a_picked_audio_file_becomes_the_backing_track_and_a_broken_one_keeps_it() {
+        let dir = std::env::temp_dir().join(format!("guitarcraft-backing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let (good, bad) = (dir.join("good.wav"), dir.join("bad.wav"));
+        let wav = guitarcraft_playback::render_wav(&ScoreEditor::blank_score("t", 120, 1), 8000, &Default::default(), 1.0);
+        std::fs::write(&good, wav).expect("write wav");
+        std::fs::write(&bad, b"not audio").expect("write junk");
+
+        let mut state = State::default();
+        state.answer(Then::Backing, Answer::Paths(vec![good]));
+        assert_eq!(state.transport.backing_state().map(|b| b.name.as_str()), Some("good.wav"));
+        assert_eq!(state.problem, None);
+        state.answer(Then::Backing, Answer::Paths(vec![bad]));
+        assert!(state.problem.as_deref().is_some_and(|p| p.contains("bad.wav")), "{:?}", state.problem);
+        assert_eq!(state.transport.backing_state().map(|b| b.name.as_str()), Some("good.wav"), "the previous track stays");
+        std::fs::remove_dir_all(&dir).ok();
+        state.pick_backing();
+        assert_eq!(state.files.dialogs.queued(), 1, "the picker is asked for");
     }
 
     #[test]
