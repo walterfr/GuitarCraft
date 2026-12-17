@@ -188,6 +188,13 @@ impl BarBox {
         (self.x..self.x + self.width).contains(&x) && (self.top..self.bottom).contains(&y)
     }
 
+    /// How far the point is from this bar (0 on it).
+    pub fn distance(&self, x: f32, y: f32) -> f32 {
+        let dx = (self.x - x).max(x - (self.x + self.width)).max(0.0);
+        let dy = (self.top - y).max(y - self.bottom).max(0.0);
+        dx.hypot(dy)
+    }
+
     /// The beat whose centre is nearest to `x`.
     pub fn beat_at(&self, x: f32) -> Option<usize> {
         self.beats.iter().min_by(|a, b| (a.center_x - x).abs().total_cmp(&(b.center_x - x).abs())).map(|b| b.beat_index)

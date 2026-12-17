@@ -2,9 +2,11 @@
 //! cursor, the selection and the playback position on top, mouse placement of the cursor and screen reader names.
 
 use egui::epaint::{CircleShape, CubicBezierShape, PathShape, QuadraticBezierShape, RectShape};
-use egui::{Align, Align2, Color32, CursorIcon, FontId, Key, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{
+    Align, Align2, Color32, CursorIcon, FontId, Key, Modifiers, PointerButton, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo,
+};
 use guitarcraft_edit::{BeatSelection, ScoreCursor, ScoreEditor};
-use guitarcraft_model::theory::{ChordDiagramShape, find_chord_diagram};
 use guitarcraft_model::{Beat, MasterBar, Note, Score};
 use guitarcraft_notation::legend_summary;
 use guitarcraft_render::{Anchor, BarBox, Op, ScreenPage, ScreenView, TrackStrip, note_head, render_screen};
@@ -15,12 +17,6 @@ const PAGE_GAP: f32 = 24.0;
 const OVAL_STEPS: usize = 24;
 /// How far below the baseline egui puts the bottom of a text row, per point of font size.
 const BASELINE_DROP: f32 = 0.22;
-/// Maximum unique chord diagrams shown in the header strip.
-const MAX_CHORD_CARDS: usize = 12;
-/// Fret rows drawn in each mini chord diagram.
-const CHORD_ROWS: i32 = 5;
-/// Size of one mini chord card in the header strip.
-const CHORD_CARD_SIZE: Vec2 = Vec2::new(62.0, 74.0);
 /// Width of the draggable right-barline hit target in Design mode.
 const DESIGN_HANDLE_WIDTH: f32 = 8.0;
 /// Smallest and largest zoom, and the step of the buttons and keys.
@@ -35,6 +31,9 @@ const INK: u32 = 0x0B_0B0C;
 const PAPER: u32 = 0xEF_E9DC;
 /// The page of the light paper.
 const LIGHT_PAGE: u32 = 0xFF_FFFF;
+/// The looped bars' colour on the dark and on the light paper.
+const LOOP_DARK: u32 = 0x10_B981;
+const LOOP_LIGHT: u32 = 0x05_9669;
 
 /// A beat and string the pointer is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,7 +46,8 @@ struct Hit {
 /// The bar under a point (in points from the page's top left) with the nearest beat and string.
 fn hit(bars: &[BarBox], x: f32, y: f32) -> Option<Hit> {
     let bar = bars.iter().find(|b| b.contains(x, y))?;
-    Some(Hit { bar: bar.bar_index, beat: bar.beat_at(x)?, string: bar.string_at(y) })
+    // A bar with no beats, or a multi-bar rest, takes the cursor at its first beat.
+    Some(Hit { bar: bar.bar_index, beat: bar.beat_at(x).unwrap_or(0), string: bar.string_at(y) })
 }
 
 fn clamp_zoom(zoom: f32) -> f32 {
@@ -56,32 +56,6 @@ fn clamp_zoom(zoom: f32) -> f32 {
 
 fn clamped_bar_width_scale(scale: f32) -> f32 {
     if scale.is_finite() { scale.clamp(MasterBar::MIN_WIDTH_SCALE, MasterBar::MAX_WIDTH_SCALE) } else { 1.0 }
-}
-
-/// Collects up to 12 unique resolved chord diagrams for `track_index` in order of first appearance.
-fn collect_score_chords(score: &Score, track_index: usize) -> Vec<&'static ChordDiagramShape> {
-    let Some(track) = score.tracks.get(track_index) else { return Vec::new() };
-    let mut out: Vec<&'static ChordDiagramShape> = Vec::new();
-    for bar in &track.bars {
-        for voice in &bar.voices {
-            for beat in &voice.beats {
-                let Some(raw) = beat.chord_name.as_deref() else { continue };
-                let name = raw.trim();
-                if name.is_empty() {
-                    continue;
-                }
-                if let Some(shape) = find_chord_diagram(name)
-                    && !out.iter().any(|c| c.name == shape.name)
-                {
-                    out.push(shape);
-                    if out.len() >= MAX_CHORD_CARDS {
-                        return out;
-                    }
-                }
-            }
-        }
-    }
-    out
 }
 
 /// What a screen reader says for a note.
@@ -127,6 +101,8 @@ struct BarDrag {
 struct DragState {
     active: Option<BarDrag>,
     committed: Option<(usize, f32)>,
+    /// Where each page was drawn, from the top.
+    pages: Vec<Rect>,
 }
 
 #[derive(Clone, Copy)]
@@ -134,31 +110,60 @@ struct PageMarks {
     cursor: Option<ScoreCursor>,
     selection: Option<BeatSelection>,
     playback: Option<(i32, i32)>,
+    /// The looped bars, first to last.
+    looped: Option<(usize, usize)>,
     follow: bool,
     moved: bool,
+}
+
+/// What a click or drag on the score asks of the editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pointing {
+    /// Put the cursor there, which is also where a drag starts.
+    Place,
+    /// Shift-click: extend the selection to there.
+    Extend,
+    /// The mouse dragged to there: extend the selection.
+    DragTo,
 }
 
 /// A click on the score, to apply to the editor once the frame is drawn.
 struct Click {
     track_index: usize,
     hit: Hit,
-    extend: bool,
+    pointing: Pointing,
+}
+
+/// The first and last of the looped bars, whichever order they were given in; none for a loop that ends before the score.
+fn loop_span(loop_bars: Option<(i32, i32)>) -> Option<(usize, usize)> {
+    let (a, b) = loop_bars?;
+    let (first, last) = (a.min(b), a.max(b));
+    usize::try_from(last).ok().map(|last| (usize::try_from(first).unwrap_or(0), last))
+}
+
+/// Whether any bar `bar` stands for (several for a multi-bar rest) is looped.
+fn looped(bar: &BarBox, span: Option<(usize, usize)>) -> bool {
+    span.is_some_and(|(first, last)| bar.bar_index <= last && bar.bar_index + bar.rest_bars.max(1) > first)
 }
 
 pub struct ScoreView {
     pages: Vec<ScreenPage>,
-    chords: Vec<&'static ChordDiagramShape>,
     track: usize,
     standard: bool,
     zoom: f32,
     /// Whether the pages are painted on ink instead of white.
     dark: bool,
     show_chord_diagrams: bool,
+    multirests: bool,
     show_all_tracks: bool,
     focus_active_track: bool,
     horizontal_mode: bool,
     design_mode: bool,
     drag_bar: Option<BarDrag>,
+    /// Whether the mouse is dragging a beat selection.
+    selecting: bool,
+    /// Where the pages were drawn last, in screen points.
+    page_rects: Vec<Rect>,
     /// The score the pages were drawn from: they are drawn again only when it, the track or the options change.
     // ponytail: compared whole each frame; a revision counter on the editor would make this O(1).
     snapshot: Score,
@@ -171,17 +176,19 @@ impl ScoreView {
     pub fn new(score: &Score, track: usize) -> Self {
         let mut view = ScoreView {
             pages: Vec::new(),
-            chords: Vec::new(),
             track,
             standard: true,
             zoom: 1.0,
             dark: false,
             show_chord_diagrams: true,
+            multirests: false,
             show_all_tracks: false,
             focus_active_track: false,
             horizontal_mode: false,
             design_mode: false,
             drag_bar: None,
+            selecting: false,
+            page_rects: Vec::new(),
             snapshot: score.clone(),
             seen_cursor: None,
             seen_playback: None,
@@ -191,9 +198,15 @@ impl ScoreView {
     }
 
     fn rebuild(&mut self) {
-        let view = ScreenView { track: self.track, all_tracks: self.show_all_tracks, standard: self.standard, horizontal: self.horizontal_mode };
+        let view = ScreenView {
+            track: self.track,
+            all_tracks: self.show_all_tracks,
+            standard: self.standard,
+            horizontal: self.horizontal_mode,
+            multirests: self.multirests,
+            chord_diagrams: self.show_chord_diagrams,
+        };
         self.pages = render_screen(&self.snapshot, view);
-        self.chords = collect_score_chords(&self.snapshot, self.track);
     }
 
     /// What a screen reader says the pages show.
@@ -236,6 +249,17 @@ impl ScoreView {
 
     pub fn toggle_chord_diagrams(&mut self) {
         self.show_chord_diagrams = !self.show_chord_diagrams;
+        self.rebuild();
+    }
+
+    /// Whether runs of empty bars are drawn as one bar with their count (one track only).
+    pub fn multirests(&self) -> bool {
+        self.multirests
+    }
+
+    pub fn toggle_multirests(&mut self) {
+        self.multirests = !self.multirests;
+        self.rebuild();
     }
 
     pub fn show_all_tracks(&self) -> bool {
@@ -306,22 +330,6 @@ impl ScoreView {
         }
     }
 
-    fn paint_chord_strip(&self, ui: &mut Ui) {
-        if !self.show_chord_diagrams || self.chords.is_empty() {
-            return;
-        }
-        egui::ScrollArea::horizontal().id_salt("score-chord-strip").auto_shrink([false, true]).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                for chord in &self.chords {
-                    paint_mini_chord_diagram(ui, chord, self.dark);
-                }
-                ui.add_space(8.0);
-            });
-        });
-        ui.add_space(4.0);
-    }
-
     /// The drum staff's noteheads and what they stand for.
     fn paint_drum_legend(&self, ui: &mut Ui) {
         if !self.standard || !self.snapshot.tracks.get(self.track).is_some_and(|t| t.is_percussion) {
@@ -344,24 +352,25 @@ impl ScoreView {
         ui.add_space(4.0);
     }
 
-    /// Draws the score with the cursor and selection of `editor` and the playback position `(bar, beat)`, moves the
-    /// editor's cursor on a click (Shift extends the selection), and returns `Some(track)` when clicking another track.
-    pub fn show(&mut self, ui: &mut Ui, editor: &mut ScoreEditor, playback: Option<(i32, i32)>) -> Option<usize> {
+    /// Draws the score with the cursor and selection of `editor`, the playback position `(bar, beat)` and the looped bars
+    /// (from 0, either order), moves the editor's cursor on a click (Shift or a drag extends the selection), and returns
+    /// `Some(track)` when clicking another track.
+    pub fn show(&mut self, ui: &mut Ui, editor: &mut ScoreEditor, playback: Option<(i32, i32)>, loop_bars: Option<(i32, i32)>) -> Option<usize> {
         if self.snapshot != *editor.score() {
             self.snapshot = editor.score().clone();
             self.rebuild();
         }
         self.zoom_input(ui);
-        self.paint_chord_strip(ui);
         self.paint_drum_legend(ui);
-        let cursor = Some(editor.cursor()).filter(|c| c.track_index == self.track && c.voice_index == 0);
-        let selection = editor.selection().filter(|s| s.track_index == self.track && s.voice_index == 0);
+        // The cursor and the selection are shown whichever voice they are in, over the beats of voice 1, as the Kotlin view does.
+        let cursor = Some(editor.cursor()).filter(|c| c.track_index == self.track);
+        let selection = editor.selection().filter(|s| s.track_index == self.track);
         let follow = playback.is_some() && playback != self.seen_playback;
         let moved = cursor != self.seen_cursor;
-        let mut drag = DragState { active: self.drag_bar.take(), committed: None };
+        let mut drag = DragState { active: self.drag_bar.take(), committed: None, pages: Vec::new() };
         let mut click = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            let marks = PageMarks { cursor, selection, playback, follow, moved };
+            let marks = PageMarks { cursor, selection, playback, looped: loop_span(loop_bars), follow, moved };
             let mut paint_all = |ui: &mut Ui| {
                 // The systems of a multi-track score join into one sheet.
                 let gap = if self.many_tracks() { 0.0 } else { PAGE_GAP };
@@ -377,7 +386,16 @@ impl ScoreView {
                 ui.vertical_centered(|ui| paint_all(ui));
             }
         });
+        // A drag goes on over the pages it started on or crossed to, until the button is up.
+        if click.as_ref().is_some_and(|c| c.pointing == Pointing::Place) {
+            self.selecting = ui.input(|i| i.pointer.primary_down());
+        } else if self.selecting {
+            self.selecting = ui.input(|i| i.pointer.primary_down());
+            let pointer = ui.input(|i| i.pointer.latest_pos()).filter(|_| self.selecting);
+            click = pointer.and_then(|pos| self.drag_target(&drag.pages, pos));
+        }
         self.drag_bar = drag.active;
+        self.page_rects = drag.pages;
         self.seen_playback = playback;
         self.seen_cursor = cursor;
         if let Some((bar_index, scale)) = drag.committed {
@@ -386,31 +404,50 @@ impl ScoreView {
         self.apply_click(editor, click)
     }
 
+    /// The beat of the active track under `pos` (in screen points) on the page it is over, for a drag that left where it began.
+    fn drag_target(&self, pages: &[Rect], pos: Pos2) -> Option<Click> {
+        let z = self.zoom;
+        let (index, rect) = pages.iter().enumerate().find(|(_, r)| r.contains(pos)).or_else(|| {
+            // Above or below the sheet the drag keeps to the nearest page.
+            pages.iter().enumerate().min_by(|a, b| a.1.distance_to_pos(pos).total_cmp(&b.1.distance_to_pos(pos)))
+        })?;
+        let p = (pos - rect.min) / z;
+        let strip = self.pages.get(index)?.strips.iter().find(|s| s.track_index == self.track)?;
+        // Past the ends of the page the nearest bar is the one the drag is at.
+        let bar = strip
+            .bars
+            .iter()
+            .find(|b| b.contains(p.x, p.y))
+            .or_else(|| strip.bars.iter().min_by(|a, b| a.distance(p.x, p.y).total_cmp(&b.distance(p.x, p.y))))?;
+        Some(Click {
+            track_index: self.track,
+            hit: Hit { bar: bar.bar_index, beat: bar.beat_at(p.x).unwrap_or(0), string: bar.string_at(p.y) },
+            pointing: Pointing::DragTo,
+        })
+    }
+
     fn apply_click(&mut self, editor: &mut ScoreEditor, click: Option<Click>) -> Option<usize> {
-        let Click { track_index, hit, extend } = click?;
+        let Click { track_index, hit, pointing } = click?;
+        // The editor stays in the voice it is in, as in the Kotlin app; its beat is clamped to that voice's.
         if track_index != self.track {
             editor.select_track(track_index);
-            if editor.cursor().voice_index != 0 {
-                editor.select_voice(0);
-            }
             editor.set_cursor(hit.bar, hit.beat, hit.string);
             self.set_track(track_index);
             return Some(track_index);
         }
-        if extend {
-            editor.extend_selection_to(hit.bar, hit.beat);
-        } else {
-            if editor.cursor().voice_index != 0 {
-                editor.select_voice(0);
-            }
-            editor.set_cursor(hit.bar, hit.beat, hit.string);
+        match pointing {
+            Pointing::Place => editor.set_cursor(hit.bar, hit.beat, hit.string),
+            Pointing::Extend | Pointing::DragTo => editor.extend_selection_to(hit.bar, hit.beat),
         }
         None
     }
 
     fn page(&self, ui: &mut Ui, page: &ScreenPage, index: usize, marks: PageMarks, drag: &mut DragState) -> Option<Click> {
         let z = self.zoom;
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(page.width, page.height) * z, Sense::CLICK);
+        // A finger drags to scroll; only the mouse drags to select.
+        let sense = if ui.input(|i| i.any_touches()) { Sense::CLICK } else { Sense::click_and_drag() };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(page.width, page.height) * z, sense);
+        drag.pages.push(rect);
         response.widget_info(|| {
             let (n, count) = ((index + 1).to_string(), self.pages.len().to_string());
             WidgetInfo::labeled(
@@ -420,10 +457,15 @@ impl ScoreView {
             )
         });
         let mut click = None;
-        if let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked()) {
+        let at = |pos: Pos2, pointing| {
             let p = (pos - rect.min) / z;
-            let extend = ui.input(|i| i.modifiers.shift);
-            click = page.strips.iter().find_map(|s| hit(&s.bars, p.x, p.y).map(|hit| Click { track_index: s.track_index, hit, extend }));
+            page.strips.iter().find_map(|s| hit(&s.bars, p.x, p.y).map(|hit| Click { track_index: s.track_index, hit, pointing }))
+        };
+        if let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked()) {
+            click = at(pos, if ui.input(|i| i.modifiers.shift) { Pointing::Extend } else { Pointing::Place });
+        } else if response.drag_started_by(PointerButton::Primary) {
+            // Where the button went down, not where the drag was noticed.
+            click = ui.input(|i| i.pointer.press_origin()).and_then(|pos| at(pos, Pointing::Place));
         }
         let active = page.strips.iter().find(|s| s.track_index == self.track);
         if ui.is_rect_visible(rect) {
@@ -438,7 +480,7 @@ impl ScoreView {
             }
         }
         if let Some(strip) = active {
-            self.scroll_to_target(ui, rect, strip, marks, click.is_some());
+            self.scroll_to_target(ui, rect, strip, marks, click.is_some() || self.selecting);
         }
         click
     }
@@ -479,8 +521,13 @@ impl ScoreView {
 
     fn scroll_to_target(&self, ui: &Ui, rect: Rect, strip: &TrackStrip, marks: PageMarks, clicked: bool) {
         let z = self.zoom;
-        let beat_rect =
-            |bar: &BarBox, beat: usize| bar.beats.iter().find(|b| b.beat_index == beat).map(|b| beat_rect(bar, b.x, b.width, rect.min, z));
+        // Inside a multi-bar rest the whole bar is the place.
+        let beat_rect = |bar: &BarBox, beat: usize| {
+            if bar.rest_bars > 1 {
+                return Some(bar_rect(bar, rect.min, z));
+            }
+            bar.beats.iter().find(|b| b.beat_index == beat).map(|b| beat_rect(bar, b.x, b.width, rect.min, z))
+        };
         let target = marks
             .playback
             .filter(|_| marks.follow)
@@ -501,7 +548,26 @@ impl ScoreView {
     fn overlays(&self, ui: &Ui, painter: &egui::Painter, rect: Rect, (page, strip): (&ScreenPage, &TrackStrip), marks: PageMarks) {
         let z = self.zoom;
         let playback_color = ui.visuals().selection.stroke.color;
+        let several = page.strips.len() > 1;
+        // The line runs through every track of the system.
+        let end = |s: Option<&TrackStrip>, y: fn(&BarBox) -> f32| s.and_then(|s| s.bars.first()).map_or(0.0, y);
+        let loop_color = color(if self.dark { LOOP_DARK } else { LOOP_LIGHT });
         for bar in &strip.bars {
+            if looped(bar, marks.looped) {
+                let (top, bottom) =
+                    if several { (end(page.strips.first(), |b| b.top), end(page.strips.last(), |b| b.bottom)) } else { (bar.top, bar.bottom) };
+                let (top, bottom) = (rect.min.y + top * z, rect.min.y + bottom * z);
+                let x = Rect::from_x_y_ranges(rect.min.x + bar.x * z..=rect.min.x + (bar.x + bar.width) * z, top..=bottom);
+                painter.rect_filled(x, 0.0, loop_color.gamma_multiply(0.10));
+                painter.rect_filled(Rect::from_x_y_ranges(x.x_range(), top..=top + 2.5 * z), 0.0, loop_color.gamma_multiply(0.85));
+            }
+            if bar.rest_bars > 1 {
+                // A multi-bar rest has no beats to follow: the playback fills the bar, there is no cursor and no selection.
+                if marks.playback.is_some_and(|(b, _)| bar_of_playback(bar, b)) {
+                    painter.rect_filled(bar_rect(bar, rect.min, z), 0.0, playback_color.gamma_multiply(0.18));
+                }
+                continue;
+            }
             for beat in &bar.beats {
                 let r = beat_rect(bar, beat.x, beat.width, rect.min, z);
                 if marks.selection.is_some_and(|s| s.contains(bar.bar_index, beat.beat_index)) {
@@ -510,9 +576,6 @@ impl ScoreView {
                 if marks.playback.is_some_and(|(b, n)| usize::try_from(b) == Ok(bar.bar_index) && usize::try_from(n) == Ok(beat.beat_index)) {
                     painter.rect_filled(r, 0.0, playback_color.gamma_multiply(0.18));
                     let x = rect.min.x + beat.center_x * z;
-                    // The line runs through every track of the system.
-                    let end = |s: Option<&TrackStrip>, y: fn(&BarBox) -> f32| s.and_then(|s| s.bars.first()).map_or(0.0, y);
-                    let several = page.strips.len() > 1;
                     let top = if several { rect.min.y + end(page.strips.first(), |b| b.top) * z } else { r.top() };
                     let bottom = if several { rect.min.y + end(page.strips.last(), |b| b.bottom) * z } else { r.bottom() };
                     painter.line_segment([Pos2::new(x, top), Pos2::new(x, bottom)], Stroke::new(2.0, playback_color));
@@ -606,52 +669,6 @@ impl ScoreView {
     }
 }
 
-fn paint_mini_chord_diagram(ui: &mut Ui, chord: &ChordDiagramShape, dark: bool) {
-    let (rect, response) = ui.allocate_exact_size(CHORD_CARD_SIZE, Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, crate::i18n::tr_fmt("Chord {name}", &[("name", chord.name)])));
-    if !ui.is_rect_visible(rect) {
-        return;
-    }
-    let painter = ui.painter_at(rect);
-    let bg = color(if dark { INK } else { LIGHT_PAGE });
-    let fg = color(if dark { PAPER } else { INK });
-    let border = if dark { AMBER.gamma_multiply(0.45) } else { color(INK).gamma_multiply(0.25) };
-    let title_color = if dark { AMBER } else { color(INK) };
-    painter.rect_filled(rect, 4.0, bg);
-    painter.rect_stroke(rect, 4.0, Stroke::new(1.0, border), StrokeKind::Inside);
-    painter.text(Pos2::new(rect.center().x, rect.top() + 3.0), Align2::CENTER_TOP, chord.name, FontId::proportional(11.0), title_color);
-
-    let grid = Rect::from_min_max(Pos2::new(rect.left() + 14.0, rect.top() + 26.0), Pos2::new(rect.right() - 10.0, rect.bottom() - 6.0));
-    let strings = chord.frets.len().max(2);
-    let x = |s: usize| grid.left() + s as f32 / (strings - 1) as f32 * grid.width();
-    let y = |row: i32| grid.top() + row as f32 / CHORD_ROWS as f32 * grid.height();
-    let line = Stroke::new(1.0, fg);
-    for s in 0..strings {
-        painter.line_segment([Pos2::new(x(s), grid.top()), Pos2::new(x(s), grid.bottom())], line);
-    }
-    for row in 0..=CHORD_ROWS {
-        let width = if row == 0 && chord.base_fret <= 1 { 2.5 } else { 1.0 };
-        painter.line_segment([Pos2::new(grid.left(), y(row)), Pos2::new(grid.right(), y(row))], Stroke::new(width, fg));
-    }
-    if chord.base_fret > 1 {
-        painter.text(Pos2::new(grid.left() - 3.0, y(0) + 4.0), Align2::RIGHT_CENTER, format!("{}", chord.base_fret), FontId::monospace(8.5), fg);
-    }
-    for (s, &fret) in chord.frets.iter().enumerate() {
-        match fret {
-            -1 => {
-                painter.text(Pos2::new(x(s), grid.top() - 5.0), Align2::CENTER_CENTER, "x", FontId::monospace(8.5), fg);
-            }
-            0 => {
-                painter.circle_stroke(Pos2::new(x(s), grid.top() - 5.0), 2.2, line);
-            }
-            f => {
-                let row = (f - chord.base_fret).clamp(0, CHORD_ROWS - 1);
-                painter.circle_filled(Pos2::new(x(s), (y(row) + y(row + 1)) * 0.5), 2.8, title_color);
-            }
-        }
-    }
-}
-
 /// Whether the operation may paint between these x positions of its page.
 fn overlaps(op: &Op, seen: &std::ops::RangeInclusive<f32>) -> bool {
     let (from, to) = match op {
@@ -684,8 +701,19 @@ fn paint_bar_drag_preview(painter: &egui::Painter, page_rect: Rect, preview_x: f
     painter.text(pill_center, Align2::CENTER_CENTER, pct, FontId::proportional(11.0), color(INK));
 }
 
+/// The bar of `strip` that shows bar `bar_index`: a multi-bar rest shows all the bars it stands for.
 fn bar_of(strip: &TrackStrip, bar_index: i32) -> Option<&BarBox> {
-    strip.bars.iter().find(|b| i32::try_from(b.bar_index) == Ok(bar_index))
+    let index = usize::try_from(bar_index).ok()?;
+    strip.bars.iter().find(|b| (b.bar_index..b.bar_index + b.rest_bars.max(1)).contains(&index))
+}
+
+/// Whether playback is in one of the bars `bar` stands for.
+fn bar_of_playback(bar: &BarBox, playback_bar: i32) -> bool {
+    usize::try_from(playback_bar).is_ok_and(|b| (bar.bar_index..bar.bar_index + bar.rest_bars.max(1)).contains(&b))
+}
+
+fn bar_rect(bar: &BarBox, origin: Pos2, zoom: f32) -> Rect {
+    beat_rect(bar, bar.x, bar.width, origin, zoom)
 }
 
 fn beat_rect(bar: &BarBox, x: f32, width: f32, origin: Pos2, zoom: f32) -> Rect {
@@ -851,7 +879,7 @@ mod tests {
         let found: Vec<_> = strips.iter().filter_map(|s| Some((s.track_index, hit(&s.bars, x, y)?))).collect();
         assert_eq!(found.len(), 1, "no two tracks answer the same click");
         let (track_index, hit) = found[0];
-        assert_eq!(view.apply_click(&mut editor, Some(Click { track_index, hit, extend: false })), Some(2));
+        assert_eq!(view.apply_click(&mut editor, Some(Click { track_index, hit, pointing: Pointing::Place })), Some(2));
         let c = editor.cursor();
         assert_eq!((c.track_index, c.bar_index, c.beat_index, c.string), (2, bar.bar_index, 0, 2));
         assert_eq!(view.pages[0].strips.len(), score.tracks.len(), "every track stays on the sheet");
@@ -897,37 +925,6 @@ mod tests {
     }
 
     #[test]
-    fn collect_score_chords_deduplicates_preserving_first_order() {
-        let mut score = band();
-        let names = [
-            Some("  C  "),
-            Some("UnknownChord"),
-            Some("Am"),
-            Some("c"),
-            Some("G"),
-            Some("   "),
-            Some("Dm"),
-            Some("Em"),
-            Some("F"),
-            Some("D"),
-            Some("E"),
-            Some("A"),
-            Some("Bm"),
-            Some("C7"),
-            Some("D7"),
-            Some("G7"),
-        ];
-        let bar = &mut score.tracks[0].bars[0];
-        let beats = names.into_iter().map(|c| Beat { chord_name: c.map(str::to_owned), ..Beat::default() }).collect();
-        bar.voices = vec![guitarcraft_model::Voice { beats }];
-        for extra in &mut score.tracks[0].bars[1..] {
-            extra.voices.clear();
-        }
-        let found: Vec<&str> = collect_score_chords(&score, 0).into_iter().map(|c| c.name).collect();
-        assert_eq!(found, ["C", "Am", "G", "Dm", "Em", "F", "D", "E", "A", "Bm", "C7", "D7"]);
-    }
-
-    #[test]
     fn view_mode_toggles_flip_canvas_flags() {
         let mut view = ScoreView::new(&band(), 0);
         assert!(view.show_chord_diagrams());
@@ -961,5 +958,206 @@ mod tests {
         assert_eq!(clamped_bar_width_scale(1.25), 1.25);
         assert_eq!(clamped_bar_width_scale(f32::NAN), 1.0);
         assert_eq!(clamped_bar_width_scale(f32::INFINITY), 1.0);
+    }
+
+    /// One guitar track of `bars` bars, each a single rest unless listed in `plays`.
+    fn sparse(bars: usize, plays: &[usize]) -> Score {
+        use guitarcraft_model::{Bar, Track, Voice};
+        let beat = |play: bool| {
+            if play {
+                Beat { notes: vec![Note { string: 1, fret: 3, ..Note::default() }], ..Beat::default() }
+            } else {
+                Beat { is_rest: true, ..Beat::default() }
+            }
+        };
+        let master_bars = (0..bars).map(|i| MasterBar { index: i32::try_from(i).unwrap(), ..MasterBar::default() }).collect();
+        let bars = (0..bars)
+            .map(|i| Bar { master_bar_index: i32::try_from(i).unwrap(), voices: vec![Voice { beats: vec![beat(plays.contains(&i))] }] })
+            .collect();
+        Score { master_bars, tracks: vec![Track { strings: vec![64, 59, 55, 50, 45, 40], bars, ..Track::default() }], ..Score::default() }
+    }
+
+    /// Runs frames of the view in a headless egui context, the pointer going through `inputs` one frame each.
+    struct Harness {
+        ctx: egui::Context,
+        time: f64,
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            Harness { ctx: egui::Context::default(), time: 0.0 }
+        }
+
+        fn frame(&mut self, view: &mut ScoreView, editor: &mut ScoreEditor, events: Vec<egui::Event>, loop_bars: Option<(i32, i32)>) -> Vec<Shape> {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1400.0, 1000.0))),
+                time: Some(self.time),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut out = self.ctx.run_ui(input, |ui| {
+                view.show(ui, editor, None, loop_bars);
+            });
+            out.textures_delta.clear();
+            fn flat(shape: &Shape, out: &mut Vec<Shape>) {
+                match shape {
+                    Shape::Vec(v) => v.iter().for_each(|s| flat(s, out)),
+                    s => out.push(s.clone()),
+                }
+            }
+            let mut shapes = Vec::new();
+            out.shapes.iter().for_each(|c| flat(&c.shape, &mut shapes));
+            shapes
+        }
+
+        fn settle(&mut self, view: &mut ScoreView, editor: &mut ScoreEditor, loop_bars: Option<(i32, i32)>) -> Vec<Shape> {
+            let mut shapes = Vec::new();
+            for _ in 0..3 {
+                shapes = self.frame(view, editor, Vec::new(), loop_bars);
+            }
+            shapes
+        }
+    }
+
+    fn filled_with(shapes: &[Shape], fill: Color32) -> usize {
+        shapes.iter().filter(|s| matches!(s, Shape::Rect(r) if r.fill == fill)).count()
+    }
+
+    #[test]
+    fn the_looped_bars_are_highlighted_whichever_order_the_loop_was_given_in() {
+        let score = sparse(6, &[0, 1, 2, 3, 4, 5]);
+        let mut editor = ScoreEditor::new(score.clone(), ScoreCursor::default());
+        let mut view = ScoreView::new(&score, 0);
+        let mut harness = Harness::new();
+        let wash = color(LOOP_LIGHT).gamma_multiply(0.10);
+        assert_eq!(filled_with(&harness.settle(&mut view, &mut editor, None), wash), 0);
+        assert_eq!(filled_with(&harness.settle(&mut view, &mut editor, Some((1, 2))), wash), 2);
+        assert_eq!(filled_with(&harness.settle(&mut view, &mut editor, Some((4, 3))), wash), 2, "a loop from 4 back to 3 is bars 3 and 4");
+        assert_eq!(loop_span(Some((-1, -1))), None);
+        view.set_dark(true);
+        assert_eq!(filled_with(&harness.settle(&mut view, &mut editor, Some((0, 0))), color(LOOP_DARK).gamma_multiply(0.10)), 1);
+    }
+
+    #[test]
+    fn a_looped_bar_inside_a_multi_bar_rest_highlights_the_whole_rest() {
+        let score = sparse(8, &[0, 7]);
+        let mut view = ScoreView::new(&score, 0);
+        view.toggle_multirests();
+        let rest = view.pages[0].strips[0].bars.iter().find(|b| b.rest_bars > 1).unwrap();
+        assert_eq!((rest.bar_index, rest.rest_bars), (1, 6));
+        assert!(looped(rest, loop_span(Some((4, 4)))) && looped(rest, loop_span(Some((6, 9)))));
+        assert!(!looped(rest, loop_span(Some((7, 7)))) && !looped(rest, loop_span(Some((0, 0)))));
+    }
+
+    #[test]
+    fn a_multi_bar_rest_takes_clicks_and_playback_for_every_bar_it_stands_for() {
+        let score = sparse(8, &[0, 7]);
+        let mut view = ScoreView::new(&score, 0);
+        let all = view.pages[0].strips[0].bars.len();
+        view.toggle_multirests();
+        assert!(view.multirests());
+        let strip = &view.pages[0].strips[0];
+        assert!(strip.bars.len() < all);
+        let rest = strip.bars.iter().find(|b| b.rest_bars > 1).unwrap();
+        let found = hit(&strip.bars, rest.x + rest.width / 2.0, rest.string_y(2));
+        assert_eq!(found, Some(Hit { bar: 1, beat: 0, string: 2 }), "the cursor goes to the rest's first bar");
+        assert_eq!(bar_of(strip, 5).map(|b| b.bar_index), Some(1), "playback in the fifth bar shows on the rest");
+        assert_eq!(bar_of(strip, 7).map(|b| b.bar_index), Some(7));
+        view.toggle_multirests();
+        assert!(view.pages[0].strips[0].bars.iter().all(|b| b.rest_bars == 1));
+    }
+
+    #[test]
+    fn the_cursor_and_clicks_stay_in_the_voice_the_editor_is_in() {
+        use guitarcraft_model::Voice;
+        let mut score = band();
+        for bar in &mut score.tracks[0].bars {
+            bar.voices.resize(4, Voice { beats: Vec::new() });
+            bar.voices[1].beats = bar.voices[0].beats.clone();
+        }
+        let mut editor = ScoreEditor::new(score.clone(), ScoreCursor::default());
+        editor.select_voice(1);
+        let mut view = ScoreView::new(&score, 0);
+        let bar = view.pages[0].strips[0].bars[1].clone();
+        let click = Click { track_index: 0, hit: Hit { bar: bar.bar_index, beat: 0, string: 2 }, pointing: Pointing::Place };
+        assert_eq!(view.apply_click(&mut editor, Some(click)), None);
+        let c = editor.cursor();
+        assert_eq!((c.voice_index, c.bar_index, c.beat_index, c.string), (1, bar.bar_index, 0, 2));
+        let extend = Click { track_index: 0, hit: Hit { bar: bar.bar_index, beat: 1, string: 2 }, pointing: Pointing::Extend };
+        view.apply_click(&mut editor, Some(extend));
+        assert!(editor.selection().is_some_and(|s| s.voice_index == 1), "the selection is in voice 2");
+
+        let mut harness = Harness::new();
+        let shapes = harness.settle(&mut view, &mut editor, None);
+        let amber = |s: &Shape| matches!(s, Shape::Rect(r) if r.stroke.color == AMBER);
+        assert!(shapes.iter().any(amber), "the cursor of voice 2 is on the score");
+        assert!(filled_with(&shapes, AMBER.gamma_multiply(0.3)) > 0, "so is its selection");
+    }
+
+    #[test]
+    fn dragging_the_mouse_over_beats_selects_them_and_a_plain_click_does_not() {
+        let score = band();
+        let mut editor = ScoreEditor::new(score.clone(), ScoreCursor::default());
+        let mut view = ScoreView::new(&score, 0);
+        let mut harness = Harness::new();
+        harness.settle(&mut view, &mut editor, None);
+        let (origin, z) = (view.page_rects[0].min, view.zoom());
+        let bars = view.pages[0].strips[0].bars.clone();
+        let point = |bar: usize, beat: usize| {
+            let b = &bars[bar];
+            origin + Vec2::new(b.beats[beat].center_x, b.string_y(2)) * z
+        };
+        let (from, to) = (point(0, 0), point(2, 1));
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let frame = |harness: &mut Harness, view: &mut ScoreView, editor: &mut ScoreEditor, events| {
+            harness.frame(view, editor, events, None);
+        };
+
+        // A click puts the cursor and selects nothing.
+        frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(to)]);
+        frame(&mut harness, &mut view, &mut editor, vec![button(to, true)]);
+        frame(&mut harness, &mut view, &mut editor, vec![button(to, false)]);
+        assert!(editor.selection().is_none());
+        assert_eq!((editor.cursor().bar_index, editor.cursor().beat_index), (2, 1));
+
+        // Press on one beat, drag to another.
+        frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(from)]);
+        frame(&mut harness, &mut view, &mut editor, vec![button(from, true)]);
+        frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(from + Vec2::new(12.0, 0.0))]);
+        frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(to)]);
+        frame(&mut harness, &mut view, &mut editor, Vec::new());
+        frame(&mut harness, &mut view, &mut editor, vec![button(to, false)]);
+        let selection = editor.selection().expect("the drag selects");
+        assert_eq!((selection.start().bar_index, selection.start().beat_index), (0, 0));
+        assert_eq!((selection.end().bar_index, selection.end().beat_index), (2, 1));
+        assert!(!view.selecting, "the button is up");
+    }
+
+    #[test]
+    fn dragging_a_design_handle_resizes_the_bar_and_selects_nothing() {
+        let score = band();
+        let mut editor = ScoreEditor::new(score.clone(), ScoreCursor::default());
+        let mut view = ScoreView::new(&score, 0);
+        view.toggle_design_mode();
+        let mut harness = Harness::new();
+        harness.settle(&mut view, &mut editor, None);
+        let (origin, z) = (view.page_rects[0].min, view.zoom());
+        let bar = view.pages[0].strips[0].bars[1].clone();
+        let handle = origin + Vec2::new(bar.x + bar.width, (bar.top + bar.bottom) / 2.0) * z;
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let before = editor.score().master_bars[bar.bar_index].width_scale;
+        for events in [
+            vec![egui::Event::PointerMoved(handle)],
+            vec![button(handle, true)],
+            vec![egui::Event::PointerMoved(handle + Vec2::new(14.0, 0.0))],
+            vec![egui::Event::PointerMoved(handle + Vec2::new(40.0, 0.0))],
+            vec![button(handle + Vec2::new(40.0, 0.0), false)],
+        ] {
+            harness.frame(&mut view, &mut editor, events, None);
+        }
+        harness.settle(&mut view, &mut editor, None);
+        assert!(editor.selection().is_none(), "the handle took the drag");
+        assert!(editor.score().master_bars[bar.bar_index].width_scale > before, "the bar is wider");
     }
 }
