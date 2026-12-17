@@ -8,8 +8,8 @@ mod percussion;
 
 pub use layout::{
     BarLayout, BeamGroup, BeatLayout, DEFAULT_SYSTEM_WIDTH, NoteLayout, PPQ, ScoreLayout, StavePitch, SystemLayout, TupletSpan, WHOLE_TICKS,
-    beam_count, beam_groups, beat_ticks, beat_width, is_bass_staff_pitch, layout, midi_pitch, midi_to_stave_pitch, percussion_stave_pitch,
-    tuplet_spans,
+    beam_count, beam_groups, beat_ticks, beat_width, is_bass_staff_pitch, layout, layout_all, midi_pitch, midi_to_stave_pitch,
+    percussion_stave_pitch, tuplet_spans,
 };
 pub use multirest::{MultirestGroup, multirest_groups};
 pub use percussion::{PercussionNoteHead, PercussionPiece, legend_summary, percussion_piece};

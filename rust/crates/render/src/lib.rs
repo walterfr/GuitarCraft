@@ -5,7 +5,7 @@
 mod page;
 mod text;
 
-pub use page::{COLOR_TEXT, render, render_annotated, render_with_map};
+pub use page::{COLOR_TEXT, note_head, render, render_annotated, render_screen};
 pub use text::{estimate_text_width, take_utf16};
 
 /// Print page sizes in points (72 to the inch).
@@ -120,6 +120,36 @@ pub struct Document {
     pub pages: Vec<Vec<Op>>,
 }
 
+/// What [`render_screen`] draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenView {
+    /// The active track; the only one shown unless `all_tracks` is set.
+    pub track: usize,
+    pub all_tracks: bool,
+    pub standard: bool,
+    /// All bars in one line instead of systems under each other.
+    pub horizontal: bool,
+}
+
+/// A page of the screen view, in points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScreenPage {
+    pub width: f32,
+    pub height: f32,
+    pub ops: Vec<Op>,
+    /// The tracks on the page, from the top.
+    pub strips: Vec<TrackStrip>,
+}
+
+/// One track's part of a page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrackStrip {
+    pub track_index: usize,
+    pub top: f32,
+    pub bottom: f32,
+    pub bars: Vec<BarBox>,
+}
+
 /// Where one beat sits on its page, in points from the page's top left.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BeatBox {
@@ -178,9 +208,8 @@ mod tests {
     #[test]
     fn every_beat_is_found_again_from_its_own_centre_and_first_string() {
         for f in guitarcraft_testkit::fixtures() {
-            let (doc, maps) = render_with_map(&f.score, 0, true, PageSize::A4);
-            assert_eq!(doc.pages.len(), maps.len());
-            let bars: Vec<_> = maps.iter().flatten().collect();
+            let pages = render_screen(&f.score, ScreenView { track: 0, all_tracks: false, standard: true, horizontal: false });
+            let bars: Vec<_> = pages.iter().flat_map(|p| &p.strips).flat_map(|s| &s.bars).collect();
             assert!(!bars.is_empty(), "{}", f.name);
             for bar in bars {
                 for beat in &bar.beats {
@@ -192,6 +221,55 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn band() -> guitarcraft_model::Score {
+        guitarcraft_testkit::fixtures().into_iter().find(|f| f.name == "gp5_v510_band.gp5").unwrap().score
+    }
+
+    #[test]
+    fn all_tracks_share_the_place_of_every_bar_and_do_not_overlap() {
+        let mut score = band();
+        score.tracks[1].bars.truncate(3);
+        let view = ScreenView { track: 0, all_tracks: true, standard: true, horizontal: false };
+        let pages = render_screen(&score, view);
+        assert!(pages.len() > 1);
+        for page in &pages {
+            assert_eq!(page.strips.len(), score.tracks.len());
+            let places = |s: &TrackStrip| s.bars.iter().map(|b| (b.bar_index, b.x, b.width)).collect::<Vec<_>>();
+            for pair in page.strips.windows(2) {
+                assert_eq!(places(&pair[0]), places(&pair[1]));
+                assert!(pair[0].bottom <= pair[1].top);
+            }
+            assert!(page.strips.iter().flat_map(|s| &s.bars).all(|b| b.x + b.width <= page.width && b.bottom <= page.height));
+            assert!(
+                page.strips.iter().flat_map(|s| &s.bars).flat_map(|b| b.beats.iter().map(move |t| (b, t))).all(|(b, t)| t.center_x < b.x + b.width)
+            );
+        }
+    }
+
+    #[test]
+    fn the_horizontal_view_is_one_system_with_every_bar_in_order() {
+        let score = band();
+        for all_tracks in [false, true] {
+            let pages = render_screen(&score, ScreenView { track: 0, all_tracks, standard: true, horizontal: true });
+            assert_eq!(pages.len(), 1);
+            for strip in &pages[0].strips {
+                assert_eq!(strip.bars.len(), score.master_bars.len());
+                assert!(strip.bars.windows(2).all(|b| b[0].x < b[1].x && b[0].top == b[1].top));
+            }
+        }
+    }
+
+    #[test]
+    fn drums_get_a_staff_with_their_own_heads_on_screen_only() {
+        let score = band();
+        let drums = score.tracks.iter().position(|t| t.is_percussion).unwrap();
+        let count = |doc: &Document, pick: fn(&Op) -> bool| doc.pages.iter().flatten().filter(|op| pick(op)).count();
+        let oval = |op: &Op| matches!(op, Op::Oval { .. });
+        assert!(count(&render_annotated(&score, drums, true, PageSize::A4), oval) > 0, "kicks and snares");
+        assert_eq!(count(&render_annotated(&score, drums, false, PageSize::A4), oval), 0);
+        assert_eq!(count(&render(&score, drums, true, PageSize::A4), oval), 0, "render stays the Kotlin vector drawing");
     }
 
     fn texts(doc: &Document) -> Vec<(String, f32)> {
@@ -217,10 +295,10 @@ mod tests {
 
         let with = render_annotated(&score, track, true, PageSize::A4);
         let with_texts = texts(&with);
-        let (_, maps) = render_with_map(&score, track, true, PageSize::A4);
+        let pages = render_screen(&score, ScreenView { track, all_tracks: false, standard: true, horizontal: false });
         for syllable in ["la", "sol"] {
             let (_, y) = with_texts.iter().find(|(t, _)| t.starts_with(syllable)).unwrap();
-            assert!(*y > maps[0][0].bottom, "{syllable} sits below the stems");
+            assert!(*y > pages[0].strips[0].bars[0].bottom, "{syllable} sits below the stems");
         }
         for cue in ["17", "3", "m"] {
             assert!(with_texts.iter().any(|(t, _)| t == cue), "{cue}");

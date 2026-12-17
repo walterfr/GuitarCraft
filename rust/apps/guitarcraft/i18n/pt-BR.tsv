@@ -978,3 +978,11 @@
 @id	settingsNotices.readOnly	As preferências não serão salvas: {reason}
 
 # ---- end: dialogs, printing, tools, transport and updates ----
+	Drums:	Bateria:
+	Kick	Bumbo
+	Snare	Caixa
+	Tom	Tom
+	HH	Chimbal
+	Open	Aberto
+	Crash	Ataque
+	Ride	Condução

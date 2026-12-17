@@ -1,14 +1,13 @@
-//! The score's pages for one track, drawn from the same display list the SVG and PDF exports write, with the editor
+//! The score's pages for one track or all of them, drawn from the same display list the SVG and PDF exports write, with the editor
 //! cursor, the selection and the playback position on top, mouse placement of the cursor and screen reader names.
 
 use egui::epaint::{CircleShape, CubicBezierShape, PathShape, QuadraticBezierShape, RectShape};
-use egui::{
-    Align, Align2, Color32, CursorIcon, FontId, Key, Modifiers, Pos2, Rect, RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-};
+use egui::{Align, Align2, Color32, CursorIcon, FontId, Key, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 use guitarcraft_edit::{BeatSelection, ScoreCursor, ScoreEditor};
 use guitarcraft_model::theory::{ChordDiagramShape, find_chord_diagram};
 use guitarcraft_model::{Beat, MasterBar, Note, Score};
-use guitarcraft_render::{Anchor, BarBox, Op, PageSize, render_with_map};
+use guitarcraft_notation::legend_summary;
+use guitarcraft_render::{Anchor, BarBox, Op, ScreenPage, ScreenView, TrackStrip, note_head, render_screen};
 
 /// Gap between pages, in points.
 const PAGE_GAP: f32 = 24.0;
@@ -117,19 +116,6 @@ fn beat_label(bar: usize, beat: usize, b: &Beat) -> String {
     crate::i18n::tr_fmt("{prefix}, {notes}", &[("prefix", &prefix), ("notes", &notes.join(", "))])
 }
 
-struct Page {
-    ops: Vec<Op>,
-    bars: Vec<BarBox>,
-}
-
-struct TrackRender {
-    pages: Vec<Page>,
-    size: Vec2,
-    track_name: String,
-    label: String,
-    strings: i32,
-}
-
 #[derive(Clone, Copy)]
 struct BarDrag {
     bar_index: usize,
@@ -145,19 +131,11 @@ struct DragState {
 
 #[derive(Clone, Copy)]
 struct PageMarks {
-    track_index: usize,
-    is_active: bool,
     cursor: Option<ScoreCursor>,
     selection: Option<BeatSelection>,
     playback: Option<(i32, i32)>,
     follow: bool,
     moved: bool,
-}
-
-struct TrackPages<'a> {
-    pages: &'a [Page],
-    size: Vec2,
-    track_name: &'a str,
 }
 
 /// A click on the score, to apply to the editor once the frame is drawn.
@@ -168,11 +146,7 @@ struct Click {
 }
 
 pub struct ScoreView {
-    pages: Vec<Page>,
-    size: Vec2,
-    /// The track the pages show, for what a screen reader says for each page.
-    track_name: String,
-    all_tracks: Vec<TrackRender>,
+    pages: Vec<ScreenPage>,
     chords: Vec<&'static ChordDiagramShape>,
     track: usize,
     standard: bool,
@@ -192,25 +166,11 @@ pub struct ScoreView {
     seen_playback: Option<(i32, i32)>,
 }
 
-fn build_track_render(score: &Score, track_index: usize, standard: bool) -> TrackRender {
-    let (document, maps) = render_with_map(score, track_index, standard, PageSize::A4);
-    let size = Vec2::new(document.page_size.width_pt() as f32, document.page_size.height_pt() as f32);
-    let track = score.tracks.get(track_index);
-    let track_name = track.map_or("", |t| t.name.as_str());
-    let pages = document.pages.into_iter().zip(maps).map(|(ops, bars)| Page { ops, bars }).collect();
-    let label = format!("{}. {track_name}", track_index + 1);
-    let strings = track.map_or(6, |t| i32::try_from(t.strings.len()).unwrap_or(i32::MAX).max(1));
-    TrackRender { pages, size, track_name: track_name.to_owned(), label, strings }
-}
-
 impl ScoreView {
     /// Track `track` of `score` with standard notation, on A4 pages at 100%.
     pub fn new(score: &Score, track: usize) -> Self {
         let mut view = ScoreView {
             pages: Vec::new(),
-            size: Vec2::ZERO,
-            track_name: String::new(),
-            all_tracks: Vec::new(),
             chords: Vec::new(),
             track,
             standard: true,
@@ -231,16 +191,22 @@ impl ScoreView {
     }
 
     fn rebuild(&mut self) {
-        let render = build_track_render(&self.snapshot, self.track, self.standard);
-        self.size = render.size;
-        self.track_name = render.track_name;
-        self.pages = render.pages;
+        let view = ScreenView { track: self.track, all_tracks: self.show_all_tracks, standard: self.standard, horizontal: self.horizontal_mode };
+        self.pages = render_screen(&self.snapshot, view);
         self.chords = collect_score_chords(&self.snapshot, self.track);
-        self.all_tracks = if self.show_all_tracks && self.snapshot.tracks.len() > 1 {
-            (0..self.snapshot.tracks.len()).map(|i| build_track_render(&self.snapshot, i, self.standard)).collect()
-        } else {
-            Vec::new()
-        };
+    }
+
+    /// What a screen reader says the pages show.
+    fn shown(&self) -> String {
+        if self.many_tracks() {
+            return crate::i18n::tr("Multi-track view");
+        }
+        self.snapshot.tracks.get(self.track).map_or_else(String::new, |t| t.name.clone())
+    }
+
+    /// Whether the pages show every track.
+    fn many_tracks(&self) -> bool {
+        self.show_all_tracks && self.snapshot.tracks.len() > 1
     }
 
     pub fn set_track(&mut self, track: usize) {
@@ -295,6 +261,7 @@ impl ScoreView {
 
     pub fn toggle_horizontal_mode(&mut self) {
         self.horizontal_mode = !self.horizontal_mode;
+        self.rebuild();
     }
 
     pub fn design_mode(&self) -> bool {
@@ -355,6 +322,28 @@ impl ScoreView {
         ui.add_space(4.0);
     }
 
+    /// The drum staff's noteheads and what they stand for.
+    fn paint_drum_legend(&self, ui: &mut Ui) {
+        if !self.standard || !self.snapshot.tracks.get(self.track).is_some_and(|t| t.is_percussion) {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(8.0);
+            ui.weak(crate::i18n::tr("Drums:"));
+            let ink = ui.visuals().text_color();
+            let [r, g, b, _] = ink.to_array();
+            for piece in legend_summary() {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                let c = rect.center();
+                for op in note_head(piece.note_head, (0.0, 0.0), false, u32::from_be_bytes([0, r, g, b])) {
+                    ui.painter().add(shape(&op, c, 1.2));
+                }
+                ui.label(crate::i18n::tr(&piece.short_label));
+            }
+        });
+        ui.add_space(4.0);
+    }
+
     /// Draws the score with the cursor and selection of `editor` and the playback position `(bar, beat)`, moves the
     /// editor's cursor on a click (Shift extends the selection), and returns `Some(track)` when clicking another track.
     pub fn show(&mut self, ui: &mut Ui, editor: &mut ScoreEditor, playback: Option<(i32, i32)>) -> Option<usize> {
@@ -364,6 +353,7 @@ impl ScoreView {
         }
         self.zoom_input(ui);
         self.paint_chord_strip(ui);
+        self.paint_drum_legend(ui);
         let cursor = Some(editor.cursor()).filter(|c| c.track_index == self.track && c.voice_index == 0);
         let selection = editor.selection().filter(|s| s.track_index == self.track && s.voice_index == 0);
         let follow = playback.is_some() && playback != self.seen_playback;
@@ -371,30 +361,20 @@ impl ScoreView {
         let mut drag = DragState { active: self.drag_bar.take(), committed: None };
         let mut click = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            if self.show_all_tracks && !self.all_tracks.is_empty() {
-                for (track_index, tr) in self.all_tracks.iter().enumerate() {
-                    let is_active = track_index == self.track;
-                    let marks = PageMarks {
-                        track_index,
-                        is_active,
-                        cursor: is_active.then_some(cursor).flatten(),
-                        selection: is_active.then_some(selection).flatten(),
-                        playback,
-                        follow: follow && is_active,
-                        moved: moved && is_active,
-                    };
-                    let header_color = if is_active { AMBER } else { ui.visuals().text_color() };
-                    ui.horizontal(|ui| {
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(&tr.label).strong().color(header_color));
-                    });
-                    let tp = TrackPages { pages: &tr.pages, size: tr.size, track_name: &tr.track_name };
-                    click = ui.push_id(("track-pages", track_index), |ui| self.show_track_pages(ui, tp, marks, &mut drag)).inner.or(click.take());
+            let marks = PageMarks { cursor, selection, playback, follow, moved };
+            let mut paint_all = |ui: &mut Ui| {
+                // The systems of a multi-track score join into one sheet.
+                let gap = if self.many_tracks() { 0.0 } else { PAGE_GAP };
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (index, page) in self.pages.iter().enumerate() {
+                    click = self.page(ui, page, index, marks, &mut drag).or(click.take());
+                    ui.add_space(gap);
                 }
+            };
+            if self.horizontal_mode {
+                ui.vertical(|ui| paint_all(ui));
             } else {
-                let marks = PageMarks { track_index: self.track, is_active: true, cursor, selection, playback, follow, moved };
-                let tp = TrackPages { pages: &self.pages, size: self.size, track_name: &self.track_name };
-                click = self.show_track_pages(ui, tp, marks, &mut drag);
+                ui.vertical_centered(|ui| paint_all(ui));
             }
         });
         self.drag_bar = drag.active;
@@ -406,32 +386,14 @@ impl ScoreView {
         self.apply_click(editor, click)
     }
 
-    fn show_track_pages(&self, ui: &mut Ui, track_pages: TrackPages<'_>, marks: PageMarks, drag: &mut DragState) -> Option<Click> {
-        let mut click = None;
-        let mut paint_all = |ui: &mut Ui| {
-            for index in 0..track_pages.pages.len() {
-                let page = &track_pages.pages[index];
-                let name = (index, track_pages.pages.len(), track_pages.track_name);
-                click = self.page(ui, page, track_pages.size, name, marks, drag).or(click.take());
-            }
-        };
-        if self.horizontal_mode {
-            ui.horizontal(|ui| paint_all(ui));
-        } else {
-            ui.vertical_centered(|ui| paint_all(ui));
-        }
-        click
-    }
-
     fn apply_click(&mut self, editor: &mut ScoreEditor, click: Option<Click>) -> Option<usize> {
         let Click { track_index, hit, extend } = click?;
         if track_index != self.track {
-            let max_string = self.all_tracks.get(track_index).map_or(i32::MAX, |t| t.strings);
             editor.select_track(track_index);
             if editor.cursor().voice_index != 0 {
                 editor.select_voice(0);
             }
-            editor.set_cursor(hit.bar, hit.beat, hit.string.min(max_string));
+            editor.set_cursor(hit.bar, hit.beat, hit.string);
             self.set_track(track_index);
             return Some(track_index);
         }
@@ -446,44 +408,49 @@ impl ScoreView {
         None
     }
 
-    fn page(&self, ui: &mut Ui, page: &Page, size: Vec2, name: (usize, usize, &str), marks: PageMarks, drag: &mut DragState) -> Option<Click> {
+    fn page(&self, ui: &mut Ui, page: &ScreenPage, index: usize, marks: PageMarks, drag: &mut DragState) -> Option<Click> {
         let z = self.zoom;
-        let (rect, response) = ui.allocate_exact_size(size * z, Sense::CLICK);
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(page.width, page.height) * z, Sense::CLICK);
         response.widget_info(|| {
-            let (n, count, track) = name;
-            let (n, count) = ((n + 1).to_string(), count.to_string());
+            let (n, count) = ((index + 1).to_string(), self.pages.len().to_string());
             WidgetInfo::labeled(
                 Role::Image,
                 true,
-                crate::i18n::tr_fmt("Page {n} of {count}, {track}", &[("n", &n), ("count", &count), ("track", track)]),
+                crate::i18n::tr_fmt("Page {n} of {count}, {track}", &[("n", &n), ("count", &count), ("track", &self.shown())]),
             )
         });
         let mut click = None;
         if let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked()) {
             let p = (pos - rect.min) / z;
-            click = hit(&page.bars, p.x, p.y).map(|hit| Click { track_index: marks.track_index, hit, extend: ui.input(|i| i.modifiers.shift) });
+            let extend = ui.input(|i| i.modifiers.shift);
+            click = page.strips.iter().find_map(|s| hit(&s.bars, p.x, p.y).map(|hit| Click { track_index: s.track_index, hit, extend }));
         }
+        let active = page.strips.iter().find(|s| s.track_index == self.track);
         if ui.is_rect_visible(rect) {
             let painter = ui.painter_at(rect);
-            self.paint_page(&painter, rect, page, marks.is_active);
-            self.overlays(ui, &painter, rect, page, marks);
-            if self.design_mode && marks.is_active {
-                self.design_handles(ui, &painter, rect, page, drag);
-            }
-            if marks.is_active {
-                self.accessibility(ui, rect, page, marks.cursor, marks.moved);
+            self.paint_page(&painter, rect, page);
+            if let Some(strip) = active {
+                self.overlays(ui, &painter, rect, (page, strip), marks);
+                if self.design_mode {
+                    self.design_handles(ui, &painter, rect, strip, drag);
+                }
+                self.accessibility(ui, rect, strip, marks.cursor, marks.moved);
             }
         }
-        self.scroll_to_target(ui, rect, page, marks, click.is_some());
-        ui.add_space(PAGE_GAP);
+        if let Some(strip) = active {
+            self.scroll_to_target(ui, rect, strip, marks, click.is_some());
+        }
         click
     }
 
-    fn paint_page(&self, painter: &egui::Painter, rect: Rect, page: &Page, is_active: bool) {
+    fn paint_page(&self, painter: &egui::Painter, rect: Rect, page: &ScreenPage) {
         let z = self.zoom;
         painter.rect_filled(rect, 0.0, color(if self.dark { INK } else { LIGHT_PAGE }));
         let paint = |op: &Op| if self.dark { dark_op(op) } else { op.clone() };
-        for op in &page.ops {
+        // A horizontal page is as wide as the score: skip what is off screen.
+        let clip = painter.clip_rect();
+        let seen = (clip.left() - rect.left()) / z..=(clip.right() - rect.left()) / z;
+        for op in page.ops.iter().filter(|op| overlaps(op, &seen)) {
             let op = &paint(op);
             match op {
                 Op::Text { x, baseline_y, text, font_size, color: c, anchor, .. } => {
@@ -501,29 +468,29 @@ impl ScoreView {
                 }
             }
         }
-        if self.focus_active_track && !is_active {
+        if self.focus_active_track {
             let veil = if self.dark { color(INK).gamma_multiply(0.35) } else { Color32::WHITE.gamma_multiply(0.55) };
-            painter.rect_filled(rect, 0.0, veil);
+            for strip in page.strips.iter().filter(|s| s.track_index != self.track) {
+                let band = Rect::from_x_y_ranges(rect.x_range(), rect.top() + strip.top * z..=rect.top() + strip.bottom * z);
+                painter.rect_filled(band, 0.0, veil);
+            }
         }
     }
 
-    fn scroll_to_target(&self, ui: &Ui, rect: Rect, page: &Page, marks: PageMarks, clicked: bool) {
-        if !marks.is_active {
-            return;
-        }
+    fn scroll_to_target(&self, ui: &Ui, rect: Rect, strip: &TrackStrip, marks: PageMarks, clicked: bool) {
         let z = self.zoom;
         let beat_rect =
             |bar: &BarBox, beat: usize| bar.beats.iter().find(|b| b.beat_index == beat).map(|b| beat_rect(bar, b.x, b.width, rect.min, z));
         let target = marks
             .playback
             .filter(|_| marks.follow)
-            .and_then(|(b, n)| bar_of(page, b).zip(usize::try_from(n).ok()))
+            .and_then(|(b, n)| bar_of(strip, b).zip(usize::try_from(n).ok()))
             .and_then(|(bar, n)| beat_rect(bar, n));
         let target = target.or_else(|| {
             marks
                 .cursor
                 .filter(|_| marks.moved && !clicked)
-                .and_then(|c| bar_of(page, i32::try_from(c.bar_index).ok()?).zip(Some(c.beat_index)))
+                .and_then(|c| bar_of(strip, i32::try_from(c.bar_index).ok()?).zip(Some(c.beat_index)))
                 .and_then(|(bar, n)| beat_rect(bar, n))
         });
         if let Some(r) = target {
@@ -531,10 +498,10 @@ impl ScoreView {
         }
     }
 
-    fn overlays(&self, ui: &Ui, painter: &egui::Painter, rect: Rect, page: &Page, marks: PageMarks) {
+    fn overlays(&self, ui: &Ui, painter: &egui::Painter, rect: Rect, (page, strip): (&ScreenPage, &TrackStrip), marks: PageMarks) {
         let z = self.zoom;
         let playback_color = ui.visuals().selection.stroke.color;
-        for bar in &page.bars {
+        for bar in &strip.bars {
             for beat in &bar.beats {
                 let r = beat_rect(bar, beat.x, beat.width, rect.min, z);
                 if marks.selection.is_some_and(|s| s.contains(bar.bar_index, beat.beat_index)) {
@@ -543,7 +510,12 @@ impl ScoreView {
                 if marks.playback.is_some_and(|(b, n)| usize::try_from(b) == Ok(bar.bar_index) && usize::try_from(n) == Ok(beat.beat_index)) {
                     painter.rect_filled(r, 0.0, playback_color.gamma_multiply(0.18));
                     let x = rect.min.x + beat.center_x * z;
-                    painter.line_segment([Pos2::new(x, r.top()), Pos2::new(x, r.bottom())], Stroke::new(2.0, playback_color));
+                    // The line runs through every track of the system.
+                    let end = |s: Option<&TrackStrip>, y: fn(&BarBox) -> f32| s.and_then(|s| s.bars.first()).map_or(0.0, y);
+                    let several = page.strips.len() > 1;
+                    let top = if several { rect.min.y + end(page.strips.first(), |b| b.top) * z } else { r.top() };
+                    let bottom = if several { rect.min.y + end(page.strips.last(), |b| b.bottom) * z } else { r.bottom() };
+                    painter.line_segment([Pos2::new(x, top), Pos2::new(x, bottom)], Stroke::new(2.0, playback_color));
                 }
                 if marks.cursor.is_some_and(|c| c.bar_index == bar.bar_index && c.beat_index == beat.beat_index) {
                     painter.rect_stroke(r, 2.0, Stroke::new(1.5, AMBER), StrokeKind::Inside);
@@ -554,9 +526,9 @@ impl ScoreView {
         }
     }
 
-    fn design_handles(&self, ui: &mut Ui, painter: &egui::Painter, rect: Rect, page: &Page, drag: &mut DragState) {
+    fn design_handles(&self, ui: &mut Ui, painter: &egui::Painter, rect: Rect, strip: &TrackStrip, drag: &mut DragState) {
         let z = self.zoom;
-        for bar in &page.bars {
+        for bar in &strip.bars {
             let edge_x = rect.min.x + (bar.x + bar.width) * z;
             let y_top = rect.min.y + bar.top * z;
             let y_bot = rect.min.y + bar.bottom * z;
@@ -595,12 +567,12 @@ impl ScoreView {
 
     /// One screen reader node per bar, beat and note on screen. Only the beat under the cursor can take the keyboard
     /// focus, so Tab stops once on the score and the focus follows the cursor.
-    fn accessibility(&self, ui: &mut Ui, rect: Rect, page: &Page, cursor: Option<ScoreCursor>, moved: bool) {
+    fn accessibility(&self, ui: &mut Ui, rect: Rect, strip: &TrackStrip, cursor: Option<ScoreCursor>, moved: bool) {
         let Some(track) = self.snapshot.tracks.get(self.track) else { return };
         let z = self.zoom;
         let cursor_id = ui.scope_id().with("score cursor");
         let nobody_has_focus = ui.memory(|m| m.focused().is_none_or(|f| f == cursor_id));
-        for bar in &page.bars {
+        for bar in &strip.bars {
             let bar_rect = Rect::from_min_max(rect.min + Vec2::new(bar.x, bar.top) * z, rect.min + Vec2::new(bar.x + bar.width, bar.bottom) * z);
             if !ui.is_rect_visible(bar_rect) {
                 continue;
@@ -680,6 +652,23 @@ fn paint_mini_chord_diagram(ui: &mut Ui, chord: &ChordDiagramShape, dark: bool) 
     }
 }
 
+/// Whether the operation may paint between these x positions of its page.
+fn overlaps(op: &Op, seen: &std::ops::RangeInclusive<f32>) -> bool {
+    let (from, to) = match op {
+        Op::Rect { x, width, .. } => (*x, x + width),
+        Op::Line { x1, x2, .. } => (x1.min(*x2), x1.max(*x2)),
+        Op::Circle { cx, radius, .. } => (cx - radius, cx + radius),
+        Op::Oval { cx, rx, ry, .. } => (cx - rx.max(*ry), cx + rx.max(*ry)),
+        Op::Quad { x0, cx, x1, .. } => (x0.min(*cx).min(*x1), x0.max(*cx).max(*x1)),
+        Op::Cubic { x0, c1x, c2x, x1, .. } => (x0.min(*c1x).min(*c2x).min(*x1), x0.max(*c1x).max(*c2x).max(*x1)),
+        Op::Text { x, text, font_size, .. } => {
+            let reach = font_size * text.len() as f32;
+            (x - reach, x + reach)
+        }
+    };
+    to >= *seen.start() - 4.0 && from <= *seen.end() + 4.0
+}
+
 #[allow(clippy::cast_possible_truncation)]
 fn paint_bar_drag_preview(painter: &egui::Painter, page_rect: Rect, preview_x: f32, (y_top, y_bot): (f32, f32), preview_scale: f32) {
     let mut y = y_top;
@@ -695,8 +684,8 @@ fn paint_bar_drag_preview(painter: &egui::Painter, page_rect: Rect, preview_x: f
     painter.text(pill_center, Align2::CENTER_CENTER, pct, FontId::proportional(11.0), color(INK));
 }
 
-fn bar_of(page: &Page, bar_index: i32) -> Option<&BarBox> {
-    page.bars.iter().find(|b| i32::try_from(b.bar_index) == Ok(bar_index))
+fn bar_of(strip: &TrackStrip, bar_index: i32) -> Option<&BarBox> {
+    strip.bars.iter().find(|b| i32::try_from(b.bar_index) == Ok(bar_index))
 }
 
 fn beat_rect(bar: &BarBox, x: f32, width: f32, origin: Pos2, zoom: f32) -> Rect {
@@ -825,7 +814,7 @@ mod tests {
     #[test]
     fn every_page_op_but_text_becomes_a_shape_at_the_page_origin() {
         let view = ScoreView::new(&band(), 0);
-        assert!(!view.pages.is_empty() && view.size.x > 0.0 && view.size.y > 0.0);
+        assert!(view.pages.iter().all(|p| p.width > 0.0 && p.height > 0.0) && !view.pages.is_empty());
         let origin = Pos2::new(1000.0, 2000.0);
         for op in view.pages.iter().flat_map(|p| &p.ops) {
             let shape = shape(op, origin, 1.0);
@@ -842,12 +831,30 @@ mod tests {
     #[test]
     fn a_point_on_a_beat_and_string_hits_that_bar_beat_and_string() {
         let view = ScoreView::new(&band(), 0);
-        let bars = &view.pages[0].bars;
+        let bars = &view.pages[0].strips[0].bars;
         let bar = &bars[1];
         let beat = &bar.beats[bar.beats.len() - 1];
         let found = hit(bars, beat.center_x, bar.string_y(3) + 1.0);
         assert_eq!(found, Some(Hit { bar: bar.bar_index, beat: beat.beat_index, string: 3 }));
         assert_eq!(hit(bars, -50.0, -50.0), None);
+    }
+
+    #[test]
+    fn clicking_another_track_of_the_sheet_moves_the_cursor_there() {
+        let score = band();
+        let mut editor = ScoreEditor::new(score.clone(), ScoreCursor::default());
+        let mut view = ScoreView::new(&score, 0);
+        view.toggle_all_tracks();
+        let bar = view.pages[1].strips[2].bars[0].clone();
+        let (x, y) = (bar.beats[0].center_x, bar.string_y(2));
+        let strips = &view.pages[1].strips;
+        let found: Vec<_> = strips.iter().filter_map(|s| Some((s.track_index, hit(&s.bars, x, y)?))).collect();
+        assert_eq!(found.len(), 1, "no two tracks answer the same click");
+        let (track_index, hit) = found[0];
+        assert_eq!(view.apply_click(&mut editor, Some(Click { track_index, hit, extend: false })), Some(2));
+        let c = editor.cursor();
+        assert_eq!((c.track_index, c.bar_index, c.beat_index, c.string), (2, bar.bar_index, 0, 2));
+        assert_eq!(view.pages[0].strips.len(), score.tracks.len(), "every track stays on the sheet");
     }
 
     #[test]
@@ -940,11 +947,11 @@ mod tests {
         assert!(view.focus_active_track());
         assert!(view.horizontal_mode());
         assert!(view.design_mode());
-        assert!(!view.all_tracks.is_empty());
+        assert_eq!(view.pages[0].strips.len(), band().tracks.len());
 
         view.toggle_all_tracks();
         assert!(!view.show_all_tracks());
-        assert!(view.all_tracks.is_empty());
+        assert_eq!(view.pages[0].strips.len(), 1);
     }
 
     #[test]

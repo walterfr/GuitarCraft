@@ -116,43 +116,79 @@ pub fn is_bass_staff_pitch(midi_pitch: i32) -> bool {
 
 /// Lays `track` out in systems at most `max_system_width` wide (the default width when it is not a positive number).
 pub fn layout<'a>(score: &'a Score, track: &'a Track, max_system_width: f32) -> ScoreLayout<'a> {
-    let max_width = if max_system_width.is_finite() && max_system_width > 0.0 { max_system_width } else { DEFAULT_SYSTEM_WIDTH };
-    let grand_staff = track.grand_staff && !track.is_percussion;
-    let sum = track.strings.iter().fold(0i32, |a, &s| a.wrapping_add(s));
-    #[allow(clippy::cast_precision_loss)]
-    let use_bass_clef =
-        !grand_staff && !track.is_percussion && !track.strings.is_empty() && f64::from(sum) / track.strings.len() as f64 <= BASS_CLEF_MAX_AVG_MIDI;
-    let master_bar = |bar_index: usize, master_index: i32| {
-        usize::try_from(master_index).ok().and_then(|i| score.master_bars.get(i)).or_else(|| score.master_bars.get(bar_index))
-    };
-    let raw: Vec<RawBar<'a>> = track
-        .bars
-        .iter()
-        .enumerate()
-        .map(|(bar_index, bar)| {
-            let mb = master_bar(bar_index, bar.master_bar_index)
-                .map_or_else(|| Cow::Owned(MasterBar { index: i32::try_from(bar_index).unwrap_or(i32::MAX), ..MasterBar::default() }), Cow::Borrowed);
-            let prev = bar_index.checked_sub(1).and_then(|p| master_bar(p, track.bars[p].master_bar_index));
-            let ctx = BarContext { track, use_bass_clef, grand_staff };
-            raw_bar(bar_index, bar.voices.first().map_or(&[][..], |v| &v.beats), mb, prev, &ctx)
-        })
-        .collect();
-    let systems = pack(raw, max_width);
-    ScoreLayout {
-        track_index: track.index,
-        string_count: track.strings.len().max(1),
-        is_percussion: track.is_percussion,
-        use_bass_clef,
-        grand_staff,
-        total_width: systems.iter().map(|s| s.width).fold(None, |m: Option<f32>, w| Some(m.map_or(w, |m| m.max(w)))).unwrap_or(0.0),
-        systems,
+    let ctx = BarContext::of(track);
+    let raw = raw_bars(score, &ctx, track.bars.len());
+    ctx.score_layout(pack(raw, usable_width(max_system_width)))
+}
+
+/// Lays every track out so that the same bars share each system, at the same x and width: a bar is as wide as the
+/// fullest track needs. A track with fewer bars than the others gets empty ones.
+pub fn layout_all(score: &Score, max_system_width: f32) -> Vec<ScoreLayout<'_>> {
+    let count = score.tracks.iter().map(|t| t.bars.len()).max().unwrap_or(0).max(score.master_bars.len());
+    let contexts: Vec<BarContext<'_>> = score.tracks.iter().map(BarContext::of).collect();
+    let mut tracks: Vec<Vec<RawBar<'_>>> = contexts.iter().map(|ctx| raw_bars(score, ctx, count)).collect();
+    for i in 0..count {
+        let content = tracks.iter().map(|bars| bars[i].content()).fold(1.0, f32::max);
+        let Some(pads) = tracks.first().map(|bars| bars[i].pads()) else { break };
+        for bars in &mut tracks {
+            bars[i].fit(pads, content);
+        }
     }
+    let width = usable_width(max_system_width);
+    contexts.iter().zip(tracks).map(|(ctx, raw)| ctx.score_layout(pack(raw, width))).collect()
+}
+
+fn usable_width(max_system_width: f32) -> f32 {
+    if max_system_width.is_finite() && max_system_width > 0.0 { max_system_width } else { DEFAULT_SYSTEM_WIDTH }
+}
+
+/// The first `count` bars of the track, empty past its end.
+fn raw_bars<'a>(score: &'a Score, ctx: &BarContext<'a>, count: usize) -> Vec<RawBar<'a>> {
+    let track = ctx.track;
+    let master_bar = |bar_index: usize| {
+        let own = track.bars.get(bar_index).and_then(|b| usize::try_from(b.master_bar_index).ok()).and_then(|i| score.master_bars.get(i));
+        own.or_else(|| score.master_bars.get(bar_index))
+    };
+    (0..count)
+        .map(|bar_index| {
+            let mb = master_bar(bar_index)
+                .map_or_else(|| Cow::Owned(MasterBar { index: i32::try_from(bar_index).unwrap_or(i32::MAX), ..MasterBar::default() }), Cow::Borrowed);
+            let prev = bar_index.checked_sub(1).and_then(master_bar);
+            let beats = track.bars.get(bar_index).and_then(|b| b.voices.first()).map_or(&[][..], |v| &v.beats);
+            raw_bar(bar_index, beats, mb, prev, ctx)
+        })
+        .collect()
 }
 
 struct BarContext<'a> {
     track: &'a Track,
     use_bass_clef: bool,
     grand_staff: bool,
+}
+
+impl<'a> BarContext<'a> {
+    fn of(track: &'a Track) -> Self {
+        let grand_staff = track.grand_staff && !track.is_percussion;
+        let sum = track.strings.iter().fold(0i32, |a, &s| a.wrapping_add(s));
+        #[allow(clippy::cast_precision_loss)]
+        let use_bass_clef = !grand_staff
+            && !track.is_percussion
+            && !track.strings.is_empty()
+            && f64::from(sum) / track.strings.len() as f64 <= BASS_CLEF_MAX_AVG_MIDI;
+        Self { track, use_bass_clef, grand_staff }
+    }
+
+    fn score_layout(&self, systems: Vec<SystemLayout<'a>>) -> ScoreLayout<'a> {
+        ScoreLayout {
+            track_index: self.track.index,
+            string_count: self.track.strings.len().max(1),
+            is_percussion: self.track.is_percussion,
+            use_bass_clef: self.use_bass_clef,
+            grand_staff: self.grand_staff,
+            total_width: systems.iter().map(|s| s.width).fold(None, |m: Option<f32>, w| Some(m.map_or(w, |m| m.max(w)))).unwrap_or(0.0),
+            systems,
+        }
+    }
 }
 
 struct RawBar<'a> {
@@ -165,6 +201,29 @@ struct RawBar<'a> {
     beats: Vec<BeatLayout<'a>>,
     beam_groups: Vec<BeamGroup>,
     tuplet_spans: Vec<TupletSpan>,
+}
+
+impl RawBar<'_> {
+    /// Width between the paddings.
+    fn content(&self) -> f32 {
+        1.0f32.max(self.natural_width - self.base_left_pad - self.right_pad)
+    }
+
+    /// Left, system start and right padding.
+    fn pads(&self) -> [f32; 3] {
+        [self.base_left_pad, self.system_start_extra_pad, self.right_pad]
+    }
+
+    /// Takes these paddings and stretches the beats over a content of `content`.
+    fn fit(&mut self, [left, start, right]: [f32; 3], content: f32) {
+        let scale = content / self.content();
+        for b in &mut self.beats {
+            b.x_in_bar = left + (b.x_in_bar - self.base_left_pad) * scale;
+            b.width *= scale;
+        }
+        (self.base_left_pad, self.system_start_extra_pad, self.right_pad) = (left, start, right);
+        self.natural_width = left + content + right;
+    }
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -257,15 +316,14 @@ fn justify(system_index: usize, group: Vec<RawBar<'_>>, is_last: bool, max_width
         group.iter().enumerate().fold(0.0f32, |acc, (i, raw)| acc + raw.natural_width + if i == 0 { raw.system_start_extra_pad } else { 0.0 });
     let justify = natural_total < max_width && (!is_last || natural_total >= max_width * LAST_SYSTEM_JUSTIFY_THRESHOLD);
     let total_extra = if justify { max_width - natural_total } else { 0.0 };
-    let content = |raw: &RawBar<'_>| 1.0f32.max(raw.natural_width - raw.base_left_pad - raw.right_pad);
-    let total_content = (group.iter().map(|raw| f64::from(content(raw))).sum::<f64>() as f32).max(1.0);
+    let total_content = (group.iter().map(|raw| f64::from(raw.content())).sum::<f64>() as f32).max(1.0);
 
     let mut bar_x = 0.0f32;
     let mut bars = Vec::with_capacity(group.len());
     for (i, raw) in group.into_iter().enumerate() {
         let header_extra = if i == 0 { raw.system_start_extra_pad } else { 0.0 };
         let left_pad = raw.base_left_pad + header_extra;
-        let content_natural = content(&raw);
+        let content_natural = raw.content();
         let bar_extra = total_extra * (content_natural / total_content);
         let width = raw.natural_width + header_extra + bar_extra;
         let target = (width - left_pad - raw.right_pad).max(content_natural);
