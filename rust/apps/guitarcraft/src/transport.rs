@@ -1,6 +1,7 @@
 //! Playback transport: the audio output and its player, the settings that survive a restart of playback (tempo, count-in,
 //! metronome, loop, speed trainer, backing track) and the options-bar controls.
 
+use crate::i18n::{tr, tr_fmt};
 use craft_ui::buttons::{Button, ToggleButton};
 use craft_ui::contract::{Bind, Props as _, Show as _};
 use craft_ui::form::SliderField;
@@ -263,23 +264,23 @@ impl Transport {
     pub fn show_bar(&mut self, ui: &mut Ui, score: Option<&Score>) -> Option<String> {
         let mut problem = None;
         self.follow_trainer();
-        let label = if self.playing() { "Pause" } else { "Play" };
+        let label = if self.playing() { tr("Pause") } else { tr("Play") };
         if Button::new(label).enabled(score.is_some()).show(ui).clicked()
             && let Some(score) = score
         {
             problem = self.toggle_play(score).err();
         }
-        if Button::new("Stop").enabled(self.active()).show(ui).clicked() {
+        if Button::new(tr("Stop")).enabled(self.active()).show(ui).clicked() {
             self.stop();
         }
         ui.label(self.time_text());
-        for (text, delta) in [("Slower", -5.0), ("Faster", 5.0)] {
+        for (text, delta) in [(tr("Slower"), -5.0), (tr("Faster"), 5.0)] {
             if Button::new(text).show(ui).clicked() {
                 self.settings.tempo_pct = (self.settings.tempo_pct + delta).clamp(25.0, 200.0);
                 self.apply_live();
             }
         }
-        ui.label(format!("Tempo {:.0}%", self.settings.tempo_pct));
+        ui.label(tr_fmt("Tempo {pct}%", &[("pct", &format!("{:.0}", self.settings.tempo_pct))]));
         problem
     }
 
@@ -287,30 +288,30 @@ impl Transport {
     pub fn show_panel(&mut self, ui: &mut Ui, bars: i32) {
         let before = self.settings.clone();
         let s = &mut self.settings;
-        SliderField::new("Tempo (%)", Bind::bound(&mut s.tempo_pct), 25.0..=200.0).step(5.0).show(ui);
+        SliderField::new(tr("Tempo (%)"), Bind::bound(&mut s.tempo_pct), 25.0..=200.0).step(5.0).show(ui);
         ui.horizontal(|ui| {
-            ToggleButton::new("Count-in", Bind::bound(&mut s.count_in)).id_salt("count_in").show(ui);
-            ToggleButton::new("Metronome while playing", Bind::bound(&mut s.metronome)).id_salt("metro_play").show(ui);
+            ToggleButton::new(tr("Count-in"), Bind::bound(&mut s.count_in)).id_salt("count_in").show(ui);
+            ToggleButton::new(tr("Metronome while playing"), Bind::bound(&mut s.metronome)).id_salt("metro_play").show(ui);
         });
         let last = f64::from((bars - 1).max(0));
         let (mut a, mut b) = s.loop_bars.map_or((1.0, f64::from(bars.max(1))), |(a, b)| (f64::from(a.min(b) + 1), f64::from(a.max(b) + 1)));
-        SliderField::new("Loop from bar", Bind::bound(&mut a), 1.0..=last + 1.0).step(1.0).show(ui);
-        SliderField::new("Loop to bar", Bind::bound(&mut b), 1.0..=last + 1.0).step(1.0).show(ui);
+        SliderField::new(tr("Loop from bar"), Bind::bound(&mut a), 1.0..=last + 1.0).step(1.0).show(ui);
+        SliderField::new(tr("Loop to bar"), Bind::bound(&mut b), 1.0..=last + 1.0).step(1.0).show(ui);
         let looping = s.loop_bars.is_some();
         let (new_a, new_b) = (a as i32 - 1, b as i32 - 1);
-        if looping && s.loop_bars != Some((new_a, new_b)) || (!looping && ui.button("Loop these bars").clicked()) {
+        if looping && s.loop_bars != Some((new_a, new_b)) || (!looping && ui.button(tr("Loop these bars")).clicked()) {
             s.loop_bars = Some((new_a, new_b));
         }
-        if looping && ui.button("Clear loop").clicked() {
+        if looping && ui.button(tr("Clear loop")).clicked() {
             s.loop_bars = None;
         }
         ui.separator();
         let t = &mut s.trainer;
-        ToggleButton::new("Speed trainer", Bind::bound(&mut t.enabled)).id_salt("trainer").show(ui);
-        SliderField::new("Start (%)", Bind::bound(&mut t.start_pct), 25.0..=200.0).step(5.0).show(ui);
-        SliderField::new("Step (%)", Bind::bound(&mut t.step_pct), 1.0..=25.0).step(1.0).show(ui);
-        SliderField::new("Every N loops", Bind::bound(&mut t.every_loops), 1.0..=16.0).step(1.0).show(ui);
-        SliderField::new("Maximum (%)", Bind::bound(&mut t.max_pct), 25.0..=200.0).step(5.0).show(ui);
+        ToggleButton::new(tr("Speed trainer"), Bind::bound(&mut t.enabled)).id_salt("trainer").show(ui);
+        SliderField::new(tr("Start (%)"), Bind::bound(&mut t.start_pct), 25.0..=200.0).step(5.0).show(ui);
+        SliderField::new(tr("Step (%)"), Bind::bound(&mut t.step_pct), 1.0..=25.0).step(1.0).show(ui);
+        SliderField::new(tr("Every N loops"), Bind::bound(&mut t.every_loops), 1.0..=16.0).step(1.0).show(ui);
+        SliderField::new(tr("Maximum (%)"), Bind::bound(&mut t.max_pct), 25.0..=200.0).step(5.0).show(ui);
         if !before.trainer.enabled && s.trainer.enabled {
             s.tempo_pct = s.trainer.start_pct;
         }

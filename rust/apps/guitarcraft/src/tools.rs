@@ -1,5 +1,7 @@
 //! The tools panel: backing track, microphone tuner and a standalone metronome with tap tempo.
 
+use crate::dialogs::decimal;
+use crate::i18n::{tr, tr_fmt, tr_message};
 use crate::panels::{AMBER, INK};
 use crate::transport::{BackingState, Transport, click_sequence};
 use craft_ui::buttons::{Button, ToggleButton};
@@ -103,16 +105,16 @@ impl Tools {
     }
 
     pub fn show(&mut self, ui: &mut Ui, transport: &mut Transport) {
-        ui.collapsing("Backing track", |ui| self.backing(ui, transport));
-        ui.collapsing("Tuner", |ui| self.tuner(ui));
-        ui.collapsing("Metronome", |ui| self.metronome(ui));
+        ui.collapsing(tr("Backing track"), |ui| self.backing(ui, transport));
+        ui.collapsing(tr("Tuner"), |ui| self.tuner(ui));
+        ui.collapsing(tr("Metronome"), |ui| self.metronome(ui));
     }
 
     fn backing(&mut self, ui: &mut Ui, transport: &mut Transport) {
-        let label = ui.label("Audio file path (WAV, MP3, OGG, FLAC, …)");
+        let label = ui.label(tr("Audio file path (WAV, MP3, OGG, FLAC, …)"));
         ui.horizontal(|ui| {
             ui.text_edit_singleline(&mut self.backing_path).labelled_by(label.id);
-            if Button::new("Load").show(ui).clicked() {
+            if Button::new(tr("Load")).show(ui).clicked() {
                 let path = std::path::PathBuf::from(self.backing_path.trim().trim_matches('"'));
                 let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                 match std::fs::read(&path).map_err(|e| format!("Cannot read {name}: {e}")).and_then(|b| decode_backing(&name, &b)) {
@@ -124,23 +126,23 @@ impl Tools {
                     Err(e) => self.backing_problem = Some(e),
                 }
             }
-            if Button::new("Remove").enabled(transport.settings.backing.is_some()).show(ui).clicked() {
+            if Button::new(tr("Remove")).enabled(transport.settings.backing.is_some()).show(ui).clicked() {
                 transport.settings.backing = None;
                 transport.apply_live();
             }
         });
         if let Some(problem) = &self.backing_problem {
-            ui.colored_label(ui.visuals().error_fg_color, problem);
+            ui.colored_label(ui.visuals().error_fg_color, tr_message(problem));
         }
         let fraction = transport.backing_fraction();
         let Some(b) = &mut transport.settings.backing else {
-            ui.label("No backing track loaded.");
+            ui.label(tr("No backing track loaded."));
             return;
         };
-        ui.label(format!("{} · plays at its own speed, so it stays in step with the score at 100 % tempo", b.name));
+        ui.label(tr_fmt("{name} · plays at its own speed, so it stays in step with the score at 100 % tempo", &[("name", &b.name)]));
         let before = (b.volume, b.offset_ms);
-        SliderField::new("Backing volume", Bind::bound(&mut b.volume), 0.0..=1.0).show(ui);
-        SliderField::new("Backing offset (ms)", Bind::bound(&mut b.offset_ms), -5000.0..=5000.0).step(10.0).show(ui);
+        SliderField::new(tr("Backing volume"), Bind::bound(&mut b.volume), 0.0..=1.0).show(ui);
+        SliderField::new(tr("Backing offset (ms)"), Bind::bound(&mut b.offset_ms), -5000.0..=5000.0).step(10.0).show(ui);
         let changed = before != (b.volume, b.offset_ms);
         waveform(ui, &b.peaks, fraction);
         if changed {
@@ -151,7 +153,7 @@ impl Tools {
     fn tuner(&mut self, ui: &mut Ui) {
         let on = self.tuner.is_some();
         let mut want = on;
-        ToggleButton::new("Listen to the microphone", Bind::bound(&mut want)).id_salt("tuner_on").show(ui);
+        ToggleButton::new(tr("Listen to the microphone"), Bind::bound(&mut want)).id_salt("tuner_on").show(ui);
         if want && !on {
             match AudioIn::start() {
                 Ok(input) => {
@@ -165,16 +167,16 @@ impl Tools {
             self.reading = None;
         }
         if let Some(problem) = &self.tuner_problem {
-            ui.colored_label(ui.visuals().error_fg_color, problem);
+            ui.colored_label(ui.visuals().error_fg_color, tr_message(problem));
         }
         let a4 = self.a4_hz.get_or_insert(f64::from(A4_HZ));
-        SliderField::new("Concert pitch A4 (Hz)", Bind::bound(a4), 415.0..=466.0).step(1.0).show(ui);
+        SliderField::new(tr("Concert pitch A4 (Hz)"), Bind::bound(a4), 415.0..=466.0).step(1.0).show(ui);
         let a4 = *a4 as f32;
         let names: Vec<&str> = PRESETS.iter().map(|p| p.name).collect();
         ui.horizontal_wrapped(|ui| {
             for (i, name) in names.iter().enumerate() {
                 let mut selected = self.tuning == i;
-                if ToggleButton::new(*name, Bind::bound(&mut selected)).id_salt(("tuning", i)).show(ui).clicks > 0 {
+                if ToggleButton::new(tr(name), Bind::bound(&mut selected)).id_salt(("tuning", i)).show(ui).clicks > 0 {
                     self.tuning = i;
                 }
             }
@@ -191,20 +193,28 @@ impl Tools {
         }
         match (&self.reading, self.tuner.is_some()) {
             (Some(r), _) => {
-                ui.label(format!("{}{} · {:.1} Hz · {:+.0} cents · {}", r.note_name, r.octave, r.frequency_hz, r.cents_off, cents_word(r)));
+                ui.label(tr_fmt(
+                    "{note} · {hz} Hz · {cents} cents · {word}",
+                    &[
+                        ("note", &format!("{}{}", r.note_name, r.octave)),
+                        ("hz", &decimal(&format!("{:.1}", r.frequency_hz))),
+                        ("cents", &format!("{:+.0}", r.cents_off)),
+                        ("word", &cents_word(r)),
+                    ],
+                ));
                 cents_meter(ui, r.cents_off);
                 if let Some(preset) = PRESETS.get(self.tuning) {
                     let nearest = preset.midi_pitches.iter().zip(preset.string_labels).min_by_key(|(m, _)| (**m - r.midi_note).abs());
                     if let Some((_, label)) = nearest {
-                        ui.label(format!("Nearest string in {}: {label}", preset.name));
+                        ui.label(tr_fmt("Nearest string in {tuning}: {string}", &[("tuning", &tr(preset.name)), ("string", label)]));
                     }
                 }
             }
             (None, true) => {
-                ui.label("Listening… play a single note.");
+                ui.label(tr("Listening… play a single note."));
             }
             (None, false) => {
-                ui.label("Tuner off.");
+                ui.label(tr("Tuner off."));
             }
         }
     }
@@ -212,12 +222,12 @@ impl Tools {
     fn metronome(&mut self, ui: &mut Ui) {
         let bpm = self.metronome_bpm.get_or_insert(100.0);
         let before = *bpm;
-        SliderField::new("Tempo (bpm)", Bind::bound(bpm), 30.0..=240.0).step(1.0).show(ui);
+        SliderField::new(tr("Tempo (bpm)"), Bind::bound(bpm), 30.0..=240.0).step(1.0).show(ui);
         let bpm = *bpm;
         let running = self.metronome.is_some();
         let mut problem = None;
         ui.horizontal(|ui| {
-            if Button::new(if running { "Stop metronome" } else { "Start metronome" }).show(ui).clicked() {
+            if Button::new(if running { tr("Stop metronome") } else { tr("Start metronome") }).show(ui).clicked() {
                 if running {
                     self.metronome = None;
                 } else {
@@ -235,7 +245,7 @@ impl Tools {
                     }
                 }
             }
-            if Button::new("Tap tempo").show(ui).clicked() {
+            if Button::new(tr("Tap tempo")).show(ui).clicked() {
                 let now = self.now_s();
                 if let Some(tapped) = self.tap.tap(now) {
                     self.metronome_bpm = Some(tapped.clamp(30.0, 240.0).round());
@@ -243,7 +253,7 @@ impl Tools {
             }
         });
         if let Some(problem) = problem {
-            ui.colored_label(ui.visuals().error_fg_color, problem);
+            ui.colored_label(ui.visuals().error_fg_color, tr_message(&problem));
         }
         let bpm = self.metronome_bpm.unwrap_or(bpm);
         if (bpm - before).abs() > f64::EPSILON
@@ -255,13 +265,13 @@ impl Tools {
     }
 }
 
-fn cents_word(r: &TunerReading) -> &'static str {
+fn cents_word(r: &TunerReading) -> String {
     if r.in_tune {
-        "in tune"
+        tr("in tune")
     } else if r.cents_off < 0.0 {
-        "flat, tune up"
+        tr("flat, tune up")
     } else {
-        "sharp, tune down"
+        tr("sharp, tune down")
     }
 }
 
@@ -298,7 +308,7 @@ fn target_string_pills(ui: &mut Ui, preset_index: usize, reading: Option<&TunerR
 fn cents_meter(ui: &mut Ui, cents: f32) {
     let width = 260.0_f32.min(ui.available_width().max(240.0));
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("Tuner needle, {cents:+.0} cents")));
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr_fmt("Tuner needle, {cents} cents", &[("cents", &format!("{cents:+.0}"))])));
     let v = ui.visuals();
     let text = v.text_color();
     let p = ui.painter();
@@ -338,8 +348,11 @@ fn cents_meter(ui: &mut Ui, cents: f32) {
 
 fn waveform(ui: &mut Ui, peaks: &[f32], fraction: Option<f32>) {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::hover());
-    let at = fraction.map_or_else(String::new, |f| format!(", at {:.0}%", f * 100.0));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Backing track waveform{at}")));
+    let name = match fraction {
+        Some(f) => tr_fmt("Backing track waveform, at {pct}%", &[("pct", &format!("{:.0}", f * 100.0))]),
+        None => tr("Backing track waveform"),
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &name));
     let p = ui.painter();
     let color: Color32 = ui.visuals().text_color();
     p.rect_stroke(rect, 2.0, Stroke::new(1.0, color), egui::StrokeKind::Inside);

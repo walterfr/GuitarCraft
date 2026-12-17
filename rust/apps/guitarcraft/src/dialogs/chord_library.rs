@@ -1,6 +1,7 @@
 //! Chord library: pick a diagram to name the chord of the cursor beat, or remove its chord.
 
 use super::{Action, Body, Btn, beat_under_cursor};
+use crate::i18n::{tr, tr_fmt};
 use craft_ui::buttons::ToggleButton;
 use craft_ui::contract::{Bind, Props as _, Show as _};
 use egui::{Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
@@ -8,7 +9,7 @@ use guitarcraft_engine::Document;
 use guitarcraft_model::theory::{CHORD_LIBRARY, ChordDiagramShape};
 use serde_json::json;
 
-const ROOTS: [&str; 8] = ["All", "C", "D", "E", "F", "G", "A", "B"];
+pub(super) const ROOTS: [&str; 8] = ["All", "C", "D", "E", "F", "G", "A", "B"];
 const CARD: Vec2 = Vec2::new(96.0, 118.0);
 /// Fret rows a diagram draws.
 const ROWS: i32 = 5;
@@ -31,7 +32,7 @@ fn shapes(root: &str) -> Vec<&'static ChordDiagramShape> {
 
 fn card(ui: &mut Ui, shape: &ChordDiagramShape, selected: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(CARD, Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, format!("Chord {}", shape.name)));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, tr_fmt("Chord {name}", &[("name", shape.name)])));
     let visuals = ui.visuals();
     let ink = visuals.text_color();
     // The chosen card has a heavier edge, so it is not colour alone.
@@ -75,29 +76,29 @@ fn card(ui: &mut Ui, shape: &ChordDiagramShape, selected: bool) -> bool {
 }
 
 impl Body for ChordLibrary {
-    fn title(&self) -> &'static str {
-        "Chord library"
+    fn title(&self) -> String {
+        tr("Chord library")
     }
 
     fn buttons(&self) -> Vec<Btn> {
         vec![
-            Btn::accept("Use chord").enabled(self.selected.is_some()),
-            Btn::other("Remove chord").enabled(self.current.is_some()),
-            Btn::cancel("Close"),
+            Btn::accept(tr("Use chord")).enabled(self.selected.is_some()),
+            Btn::other(tr("Remove chord")).enabled(self.current.is_some()),
+            Btn::cancel(tr("Close")),
         ]
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut Vec<Action>) {
         ui.set_min_width(460.0);
         ui.label(match (&self.current, self.selected) {
-            (_, Some(chosen)) => format!("Chosen: {chosen}"),
-            (Some(current), None) => format!("This beat: {current}"),
-            (None, None) => "This beat has no chord.".to_owned(),
+            (_, Some(chosen)) => tr_fmt("Chosen: {name}", &[("name", chosen)]),
+            (Some(current), None) => tr_fmt("This beat: {name}", &[("name", current)]),
+            (None, None) => tr("This beat has no chord."),
         });
         ui.horizontal_wrapped(|ui| {
             for (i, root) in ROOTS.iter().enumerate() {
                 let mut on = self.root == i;
-                if ToggleButton::new((*root).to_owned(), Bind::bound(&mut on)).id_salt(("chord-root", i)).show(ui).clicks > 0 {
+                if ToggleButton::new(tr(root), Bind::bound(&mut on)).id_salt(("chord-root", i)).show(ui).clicks > 0 {
                     self.root = i;
                 }
             }

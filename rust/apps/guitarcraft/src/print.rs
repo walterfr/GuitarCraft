@@ -3,6 +3,7 @@
 //! Printer discovery (`craft_print::printer_queues`) and job submission (`craft_print::submit`)
 //! run on background threads so the UI thread never blocks on spooler or driver queries.
 
+use crate::i18n::{tr, tr_fmt};
 use craft_print::ui::{Destination, Duplex as UiDuplex, PrintPanel, Printer as UiPrinter, State as UiPrintState};
 use craft_print::{Duplex, Job, Scaling, printer_queues, submit};
 use craft_ui::buttons::ToggleButton;
@@ -68,7 +69,7 @@ impl PrintState {
         self.track = track;
         self.standard = standard;
         self.page_size = PageSize::A4;
-        self.title = if title.trim().is_empty() { "Untitled".to_owned() } else { title.to_owned() };
+        self.title = if title.trim().is_empty() { tr("Untitled") } else { title.to_owned() };
         self.track_name = score.tracks.get(track).map_or_else(String::new, |t| t.name.clone());
         self.rebuild_pdf();
         self.start_discovery();
@@ -141,13 +142,13 @@ impl PrintState {
         let summary = self.summary();
         let mut actions = BodyActions { page_size: self.page_size, standard: self.standard, refresh: false };
         let buttons =
-            [FooterButton::new("Print", DialogRole::Accept).enabled(!busy && !discovering), FooterButton::new("Cancel", DialogRole::Cancel)];
+            [FooterButton::new(tr("Print"), DialogRole::Accept).enabled(!busy && !discovering), FooterButton::new(tr("Cancel"), DialogRole::Cancel)];
         let shown = egui::Area::new(egui::Id::NULL.with("guitarcraft.print.dialog_host"))
             .fixed_pos(egui::Pos2::ZERO)
             .order(egui::Order::Background)
             .interactable(false)
             .show(ctx, |ui| {
-                Dialog::new("Print")
+                Dialog::new(tr("Print"))
                     .close_on_enter(true)
                     .buttons(buttons)
                     .opened(Bind::bound(&mut self.open))
@@ -170,11 +171,13 @@ impl PrintState {
     }
 
     fn summary(&self) -> String {
-        let page_word = if self.page_count == 1 { "page" } else { "pages" };
-        if self.track_name.is_empty() {
-            format!("{} · {} {page_word}", self.title, self.page_count)
-        } else {
-            format!("{} · {} · {} {page_word}", self.title, self.track_name, self.page_count)
+        let count = self.page_count.to_string();
+        let args = [("title", self.title.as_str()), ("track", self.track_name.as_str()), ("count", count.as_str())];
+        match (self.track_name.is_empty(), self.page_count == 1) {
+            (true, true) => tr_fmt("{title} · {count} page", &args),
+            (true, false) => tr_fmt("{title} · {count} pages", &args),
+            (false, true) => tr_fmt("{title} · {track} · {count} page", &args),
+            (false, false) => tr_fmt("{title} · {track} · {count} pages", &args),
         }
     }
 
@@ -259,7 +262,7 @@ fn dialog_body(ui: &mut egui::Ui, panel: &mut UiPrintState, summary: &str, actio
     let busy = panel.busy();
     Text::new(summary.to_owned()).shade(Shade::Muted).show(ui);
     Row::new().show(ui, |ui, _| {
-        Text::new("Paper size").show(ui);
+        Text::new(tr("Paper size")).show(ui);
         let mut a4 = actions.page_size == PageSize::A4;
         if ToggleButton::new("A4", Bind::bound(&mut a4)).enabled(!busy).show(ui).clicks > 0 {
             actions.page_size = PageSize::A4;
@@ -269,17 +272,17 @@ fn dialog_body(ui: &mut egui::Ui, panel: &mut UiPrintState, summary: &str, actio
             actions.page_size = PageSize::Letter;
         }
     });
-    Checkbox::new(Bind::bound(&mut actions.standard)).label("Standard notation").enabled(!busy).show(ui);
+    Checkbox::new(Bind::bound(&mut actions.standard)).label(tr("Standard notation")).enabled(!busy).show(ui);
     let panel_out = PrintPanel::new(Bind::bound(&mut panel.settings), &panel.printers).discovering(discovering).busy(busy).show(ui);
     if panel_out.refresh {
         actions.refresh = true;
     }
     if busy {
-        Text::new("Sending print job…").shade(Shade::Muted).show(ui);
+        Text::new(tr("Sending print job…")).shade(Shade::Muted).show(ui);
     } else if discovering {
-        Text::new("Finding printers…").shade(Shade::Muted).show(ui);
+        Text::new(tr("Finding printers…")).shade(Shade::Muted).show(ui);
     } else if panel.printers.is_empty() {
-        Text::new("No printers available.").shade(Shade::Muted).show(ui);
+        Text::new(tr("No printers available.")).shade(Shade::Muted).show(ui);
     }
 }
 
@@ -393,6 +396,7 @@ mod tests {
 
     #[test]
     fn dialog_renders_controls_and_closes_on_escape() {
+        crate::i18n::set_thread_language(Some(crate::i18n::LanguageChoice::En));
         let score = ScoreEditor::blank_score("Dialog Test", 120, 2);
         let state = Rc::new(RefCell::new(PrintState::default()));
         state.borrow_mut().open_for_score(&score, 0, true, "Dialog Test");

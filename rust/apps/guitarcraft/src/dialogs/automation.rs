@@ -1,6 +1,7 @@
 //! Tempo, volume and pan changes that start at the cursor beat.
 
 use super::{Action, Body, Btn, beat_under_cursor, check, int_field};
+use crate::i18n::{tr, tr_fmt};
 use egui::Ui;
 use guitarcraft_engine::Document;
 use serde_json::{Map, Value, json};
@@ -31,25 +32,25 @@ pub fn open(doc: &Document) -> Result<Box<dyn Body>, String> {
 fn row(ui: &mut Ui, name: &str, field: &mut (bool, i32), range: (i32, i32)) {
     ui.horizontal(|ui| {
         check(ui, name, &mut field.0);
-        ui.add_enabled_ui(field.0, |ui| int_field(ui, &format!("{name} value"), &mut field.1, range.0, range.1));
+        ui.add_enabled_ui(field.0, |ui| int_field(ui, &tr_fmt("{name} value", &[("name", name)]), &mut field.1, range.0, range.1));
     });
 }
 
 impl Body for Automation {
-    fn title(&self) -> &'static str {
-        "Tempo and mix change"
+    fn title(&self) -> String {
+        tr("Tempo and mix change")
     }
 
     fn buttons(&self) -> Vec<Btn> {
         let any = self.tempo.0 || self.volume.0 || self.balance.0;
-        vec![Btn::accept("Apply").enabled(any), Btn::other("Remove change").enabled(self.existing), Btn::cancel("Cancel")]
+        vec![Btn::accept(tr("Apply")).enabled(any), Btn::other(tr("Remove change")).enabled(self.existing), Btn::cancel(tr("Cancel"))]
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut Vec<Action>) {
-        ui.label("Tick what changes from this beat on.");
-        row(ui, "Tempo (BPM)", &mut self.tempo, BPM);
-        row(ui, "Volume (0-127)", &mut self.volume, MIDI);
-        row(ui, "Pan (0 left, 64 centre, 127 right)", &mut self.balance, MIDI);
+        ui.label(tr("Tick what changes from this beat on."));
+        row(ui, &tr("Tempo (BPM)"), &mut self.tempo, BPM);
+        row(ui, &tr("Volume (0-127)"), &mut self.volume, MIDI);
+        row(ui, &tr("Pan (0 left, 64 centre, 127 right)"), &mut self.balance, MIDI);
     }
 
     fn answer(&self, picked: usize) -> Vec<Action> {

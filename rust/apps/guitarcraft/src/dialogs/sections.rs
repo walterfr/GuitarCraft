@@ -1,6 +1,7 @@
 //! Sections: the markers of the score with a filter and jump, and the marker of the cursor's bar.
 
 use super::{Action, Body, Btn, text_field};
+use crate::i18n::{tr, tr_fmt};
 use craft_ui::buttons::Button;
 use craft_ui::contract::Show as _;
 use egui::Ui;
@@ -24,37 +25,37 @@ pub fn open(doc: &Document) -> Box<dyn Body> {
 }
 
 impl Body for Sections {
-    fn title(&self) -> &'static str {
-        "Sections"
+    fn title(&self) -> String {
+        tr("Sections")
     }
 
     fn buttons(&self) -> Vec<Btn> {
         vec![
-            Btn::accept("Save section").enabled(!self.title.trim().is_empty()),
-            Btn::other("Remove section").enabled(self.had_marker),
-            Btn::cancel("Close"),
+            Btn::accept(tr("Save section")).enabled(!self.title.trim().is_empty()),
+            Btn::other(tr("Remove section")).enabled(self.had_marker),
+            Btn::cancel(tr("Close")),
         ]
     }
 
     fn ui(&mut self, ui: &mut Ui, now: &mut Vec<Action>) {
         ui.set_min_width(380.0);
-        text_field(ui, "Filter sections", &mut self.filter);
+        text_field(ui, &tr("Filter sections"), &mut self.filter);
         let needle = self.filter.to_lowercase();
         let shown: Vec<&(i32, String)> =
             self.list.iter().filter(|(i, t)| needle.is_empty() || t.to_lowercase().contains(&needle) || format!("{}", i + 1) == needle).collect();
         if shown.is_empty() {
-            ui.label(if self.list.is_empty() { "No sections in the score." } else { "No section matches the filter." });
+            ui.label(if self.list.is_empty() { tr("No sections in the score.") } else { tr("No section matches the filter.") });
         }
         egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
             for (i, title) in shown {
-                if Button::new(format!("Bar {}: {title}", i + 1)).show(ui).clicked() {
+                if Button::new(tr_fmt("Bar {n}: {title}", &[("n", &(i + 1).to_string()), ("title", title)])).show(ui).clicked() {
                     now.push(Action::Run("navigate.go_to", json!({ "bar": i + 1 })));
                 }
             }
         });
         ui.separator();
-        ui.label(format!("Section of bar {}", self.bar + 1));
-        text_field(ui, "Section title (Intro, Verse, Chorus…)", &mut self.title);
+        ui.label(tr_fmt("Section of bar {n}", &[("n", &(self.bar + 1).to_string())]));
+        text_field(ui, &tr("Section title (Intro, Verse, Chorus…)"), &mut self.title);
     }
 
     fn answer(&self, picked: usize) -> Vec<Action> {

@@ -1,6 +1,7 @@
 //! Bar duration check: the bars whose beats do not fill the time signature, with the two ways to fix them.
 
-use super::{Action, Body, Btn};
+use super::{Action, Body, Btn, decimal};
+use crate::i18n::{tr, tr_fmt};
 use craft_ui::buttons::Button;
 use craft_ui::contract::Show as _;
 use egui::Ui;
@@ -24,43 +25,53 @@ fn beats(ticks: i64) -> String {
     let hundredths = (ticks * 100 + ticks.signum() * PPQ / 2) / PPQ;
     let (whole, rem) = (hundredths.abs() / 100, hundredths.abs() % 100);
     let sign = if hundredths < 0 { "-" } else { "" };
-    match rem {
+    decimal(&match rem {
         0 => format!("{sign}{whole}"),
         r if r % 10 == 0 => format!("{sign}{whole}.{}", r / 10),
         r => format!("{sign}{whole}.{r:02}"),
-    }
+    })
 }
 
 impl Body for BarCheck {
-    fn title(&self) -> &'static str {
-        "Bar check"
+    fn title(&self) -> String {
+        tr("Bar check")
     }
 
     fn buttons(&self) -> Vec<Btn> {
         let fix = !self.issues.is_empty();
-        vec![Btn::other("Complete or trim with rests").enabled(fix), Btn::other("Rearrange current track").enabled(fix), Btn::cancel("Close")]
+        vec![
+            Btn::other(tr("Complete or trim with rests")).enabled(fix),
+            Btn::other(tr("Rearrange current track")).enabled(fix),
+            Btn::cancel(tr("Close")),
+        ]
     }
 
     fn ui(&mut self, ui: &mut Ui, now: &mut Vec<Action>) {
         ui.set_min_width(420.0);
         if self.issues.is_empty() {
-            ui.label("Every bar has the exact length of its time signature.");
+            ui.label(tr("Every bar has the exact length of its time signature."));
             return;
         }
-        ui.label(format!("{} bars with the wrong length. Choose one to go to it.", self.issues.len()));
+        ui.label(tr_fmt("{count} bars with the wrong length. Choose one to go to it.", &[("count", &self.issues.len().to_string())]));
         egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
             for issue in &self.issues {
                 let diff = issue.actual_ticks - issue.expected_ticks;
                 let sign = if diff > 0 { "+" } else { "" };
-                let kind = if diff > 0 { "too long" } else { "too short" };
-                let label = format!(
-                    "Track {} · Bar {} · Voice {}: {} of {} beats ({sign}{} beats, {kind})",
-                    issue.track_index + 1,
-                    issue.bar_index + 1,
-                    issue.voice_index + 1,
-                    beats(issue.actual_ticks),
-                    beats(issue.expected_ticks),
-                    beats(diff)
+                let kind = if diff > 0 { tr("too long") } else { tr("too short") };
+                let (track, bar, voice) =
+                    ((issue.track_index + 1).to_string(), (issue.bar_index + 1).to_string(), (issue.voice_index + 1).to_string());
+                let (actual, expected, diff) = (beats(issue.actual_ticks), beats(issue.expected_ticks), format!("{sign}{}", beats(diff)));
+                let label = tr_fmt(
+                    "Track {track} · Bar {bar} · Voice {voice}: {actual} of {expected} beats ({diff} beats, {kind})",
+                    &[
+                        ("track", &track),
+                        ("bar", &bar),
+                        ("voice", &voice),
+                        ("actual", &actual),
+                        ("expected", &expected),
+                        ("diff", &diff),
+                        ("kind", &kind),
+                    ],
                 );
                 if Button::new(label).show(ui).clicked() {
                     now.push(Action::Run("navigate.select_track", json!({ "track": issue.track_index + 1 })));
@@ -86,7 +97,15 @@ mod tests {
 
     #[test]
     fn beat_counts_read_as_beats() {
+        crate::i18n::set_thread_language(Some(crate::i18n::LanguageChoice::En));
         assert_eq!((beats(PPQ), beats(PPQ / 2), beats(-PPQ / 4), beats(0)), ("1".into(), "0.5".into(), "-0.25".into(), "0".into()));
+    }
+
+    #[test]
+    fn beat_counts_use_the_decimal_comma_in_portuguese() {
+        crate::i18n::set_thread_language(Some(crate::i18n::LanguageChoice::PtBr));
+        assert_eq!((beats(PPQ / 2), beats(-PPQ / 4), beats(PPQ)), ("0,5".to_owned(), "-0,25".to_owned(), "1".to_owned()));
+        crate::i18n::set_thread_language(None);
     }
 
     #[test]

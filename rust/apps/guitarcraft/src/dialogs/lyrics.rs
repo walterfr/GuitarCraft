@@ -1,6 +1,7 @@
 //! The lyrics of the current track: lines of syllables, each starting at a bar.
 
 use super::{Action, Body, Btn, int_field, text_field};
+use crate::i18n::{tr, tr_fmt};
 use craft_ui::buttons::Button;
 use craft_ui::contract::Show as _;
 use egui::Ui;
@@ -26,28 +27,32 @@ pub fn open(doc: &Document) -> Result<Box<dyn Body>, String> {
 }
 
 impl Body for Lyrics {
-    fn title(&self) -> &'static str {
-        "Lyrics"
+    fn title(&self) -> String {
+        tr("Lyrics")
     }
 
     fn buttons(&self) -> Vec<Btn> {
-        vec![Btn::accept("Save"), Btn::cancel("Cancel")]
+        vec![Btn::accept(tr("Save")), Btn::cancel(tr("Cancel"))]
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut Vec<Action>) {
         ui.set_min_width(460.0);
-        ui.label(format!("Track: {}. Syllables separated by spaces or hyphens, one per note (rests are skipped), from the bar given.", self.track));
+        ui.label(tr_fmt(
+            "Track: {track}. Syllables separated by spaces or hyphens, one per note (rests are skipped), from the bar given.",
+            &[("track", &self.track)],
+        ));
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             for (i, (bar, text)) in self.lines.iter_mut().enumerate() {
                 ui.push_id(i, |ui| {
                     ui.horizontal(|ui| {
-                        int_field(ui, &format!("Bar of line {}", i + 1), bar, 1, self.bars);
-                        text_field(ui, &format!("Line {}", i + 1), text);
+                        let n = (i + 1).to_string();
+                        int_field(ui, &tr_fmt("Bar of line {n}", &[("n", &n)]), bar, 1, self.bars);
+                        text_field(ui, &tr_fmt("Line {n}", &[("n", &n)]), text);
                     });
                 });
             }
         });
-        if Button::new("Add line").show(ui).clicked() {
+        if Button::new(tr("Add line")).show(ui).clicked() {
             self.lines.push((1, String::new()));
         }
     }

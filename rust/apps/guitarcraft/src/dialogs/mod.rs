@@ -16,6 +16,7 @@ mod sections;
 mod soundfont;
 mod whammy;
 
+use crate::i18n::{tr, tr_fmt};
 use craft_ui::choice::Checkbox;
 use craft_ui::contract::{Bind, BodyCx, Props as _, Show as _, ShowContainer as _};
 use craft_ui::dialog::{Dialog, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
@@ -99,21 +100,21 @@ pub enum SoundFontRequest {
 
 /// A footer button.
 pub struct Btn {
-    pub label: &'static str,
+    pub label: String,
     pub role: DialogRole,
     pub enabled: bool,
 }
 
 impl Btn {
-    pub fn accept(label: &'static str) -> Self {
+    pub fn accept(label: String) -> Self {
         Btn { label, role: DialogRole::Accept, enabled: true }
     }
 
-    pub fn cancel(label: &'static str) -> Self {
+    pub fn cancel(label: String) -> Self {
         Btn { label, role: DialogRole::Cancel, enabled: true }
     }
 
-    pub fn other(label: &'static str) -> Self {
+    pub fn other(label: String) -> Self {
         Btn { label, role: DialogRole::Other, enabled: true }
     }
 
@@ -126,11 +127,11 @@ impl Btn {
 
 /// One dialog's content. It reads a snapshot of the score taken when it opened and never touches the document.
 pub trait Body: Send {
-    fn title(&self) -> &'static str;
+    fn title(&self) -> String;
 
     /// The footer buttons, in the order [`answer`](Body::answer) counts them. The first accepting one answers Enter.
     fn buttons(&self) -> Vec<Btn> {
-        vec![Btn::accept("OK"), Btn::cancel("Cancel")]
+        vec![Btn::accept(tr("OK")), Btn::cancel(tr("Cancel"))]
     }
 
     /// Draws the dialog; actions pushed to `now` run at once while the dialog stays open (jump to a bar).
@@ -268,6 +269,14 @@ pub(crate) fn beat_under_cursor(doc: &Document) -> Option<&Beat> {
     doc.score().tracks.get(c.track_index)?.bars.get(c.bar_index)?.voices.get(c.voice_index)?.beats.get(c.beat_index)
 }
 
+/// `text` with its decimal point written the way the interface language writes it (`0.5` or `0,5`).
+pub(crate) fn decimal(text: &str) -> String {
+    match text.split_once('.') {
+        Some((whole, frac)) => tr_fmt("{whole}.{frac}", &[("whole", whole), ("frac", frac)]),
+        None => text.to_owned(),
+    }
+}
+
 /// A whole-number field named `label`, kept in `min..=max`.
 pub(crate) fn int_field(ui: &mut Ui, label: &str, value: &mut i32, min: i32, max: i32) {
     let mut shown = Some(f64::from(*value));
@@ -283,4 +292,43 @@ pub(crate) fn text_field(ui: &mut Ui, label: &str, value: &mut String) {
 
 pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) {
     Checkbox::new(Bind::bound(value)).label(label.to_owned()).show(ui);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{LanguageChoice, tr_for};
+    use guitarcraft_model::theory::SCALES;
+    use guitarcraft_tuner::PRESETS as TUNINGS;
+
+    /// Texts that reach `tr` through a variable or a table, which the catalog coverage test cannot see.
+    fn table_texts() -> Vec<&'static str> {
+        let mut texts: Vec<&'static str> = Open::ALL.iter().map(|o| o.label()).collect();
+        texts.extend(bend::PRESETS.iter().chain(whammy::PRESETS).map(|(name, _)| *name));
+        texts.extend(chord_library::ROOTS.iter().filter(|r| r.len() > 1));
+        texts.extend(SCALES.iter().map(|s| s.name));
+        texts.extend(TUNINGS.iter().map(|t| t.name));
+        texts
+    }
+
+    #[test]
+    fn every_table_text_has_a_catalog_row() {
+        let (rows, problems) = craft_i18n::catalog::parse(include_str!("../../i18n/pt-BR.tsv"), craft_i18n::plural_forms("pt-BR"));
+        assert!(problems.is_empty(), "{problems:?}");
+        let missing: Vec<_> = table_texts().into_iter().filter(|t| !rows.iter().any(|r| r.context.is_empty() && r.source == *t)).collect();
+        assert!(missing.is_empty(), "no pt-BR row for {missing:?}");
+        // Words that differ between the languages really come out translated.
+        assert_eq!(tr_for(LanguageChoice::PtBr, "Dorian"), "dórico");
+        assert_eq!(tr_for(LanguageChoice::En, "Dorian"), "Dorian");
+    }
+
+    #[test]
+    fn decimals_follow_the_language() {
+        let _ = LanguageChoice::En;
+        crate::i18n::set_thread_language(Some(LanguageChoice::PtBr));
+        assert_eq!((decimal("-0.25"), decimal("3")), ("-0,25".to_owned(), "3".to_owned()));
+        crate::i18n::set_thread_language(Some(LanguageChoice::En));
+        assert_eq!(decimal("-0.25"), "-0.25");
+        crate::i18n::set_thread_language(None);
+    }
 }
