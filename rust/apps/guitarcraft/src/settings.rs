@@ -11,6 +11,29 @@ fn default_true() -> bool {
     true
 }
 
+/// Most strings a saved tuning may have (the editor's limit).
+const MAX_TUNING_STRINGS: usize = 10;
+
+/// A tuning the user saved under a name, strings high to low as MIDI pitches.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct SavedTuning {
+    pub name: String,
+    pub strings: Vec<i32>,
+}
+
+impl SavedTuning {
+    /// Whether a hand-edited or damaged file left something the editor can use.
+    fn is_usable(&self) -> bool {
+        !self.name.trim().is_empty() && (1..=MAX_TUNING_STRINGS).contains(&self.strings.len()) && self.strings.iter().all(|p| (0..=127).contains(p))
+    }
+}
+
+/// Reads the saved tunings one by one, dropping each that is malformed or out of range instead of failing the whole file.
+fn lenient_tunings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedTuning>, D::Error> {
+    let raw = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(raw.into_iter().filter_map(|v| serde_json::from_value::<SavedTuning>(v).ok()).filter(SavedTuning::is_usable).collect())
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Prefs {
@@ -25,11 +48,14 @@ pub struct Prefs {
     /// Whether GuitarCraft checks GitHub releases on startup.
     #[serde(default = "default_true")]
     pub check_updates: bool,
+    /// Tunings saved from the track inspector, in the order they were saved.
+    #[serde(deserialize_with = "lenient_tunings")]
+    pub custom_tunings: Vec<SavedTuning>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { recent: Vec::new(), soundfont: None, dark_paper: false, language: String::new(), check_updates: true }
+        Self { recent: Vec::new(), soundfont: None, dark_paper: false, language: String::new(), check_updates: true, custom_tunings: Vec::new() }
     }
 }
 
@@ -44,6 +70,15 @@ impl Prefs {
         self.recent.retain(|p| p != path);
         self.recent.insert(0, path.to_path_buf());
         self.recent.truncate(MAX_RECENT);
+    }
+}
+
+/// Saves `strings` under `name`, replacing a tuning of the same name; nothing when the name is blank or the strings unusable.
+pub fn save_tuning(list: &mut Vec<SavedTuning>, name: &str, strings: &[i32]) {
+    let tuning = SavedTuning { name: name.trim().to_owned(), strings: strings.to_vec() };
+    if tuning.is_usable() {
+        list.retain(|t| t.name != tuning.name);
+        list.push(tuning);
     }
 }
 
@@ -73,6 +108,7 @@ mod tests {
             dark_paper: true,
             language: "pt-BR".to_owned(),
             check_updates: false,
+            custom_tunings: vec![SavedTuning { name: "Open D".to_owned(), strings: vec![62, 57, 54, 50, 45, 38] }],
         };
         let (mut store, _) = SettingsStore::<Prefs>::open_at(&dir);
         store.set(wanted.clone());
@@ -80,5 +116,24 @@ mod tests {
         let (reopened, _) = SettingsStore::<Prefs>::open_at(&dir);
         assert_eq!(reopened.get(), &wanted);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_old_settings_file_loads_and_saving_a_tuning_replaces_the_same_name() {
+        let old: Prefs = serde_json::from_str(r#"{"recent":["a.gp"],"dark_paper":true}"#).unwrap_or_default();
+        assert!(old.dark_paper && old.custom_tunings.is_empty());
+        let mut list = Vec::new();
+        save_tuning(&mut list, " Drop C ", &[60, 55, 51, 46, 41, 36]);
+        save_tuning(&mut list, "Drop C", &[62, 57, 53, 48, 43, 38]);
+        save_tuning(&mut list, "  ", &[60]);
+        assert_eq!(list, vec![SavedTuning { name: "Drop C".to_owned(), strings: vec![62, 57, 53, 48, 43, 38] }]);
+    }
+
+    #[test]
+    fn damaged_or_out_of_range_saved_tunings_are_ignored_not_fatal() {
+        let json = r#"{"custom_tunings":[{"name":"ok","strings":[64,59]},{"name":"high","strings":[64,200]},{"name":"","strings":[40]},
+            {"name":"none","strings":[]},{"name":"junk","strings":"x"},7,{"name":"long","strings":[1,2,3,4,5,6,7,8,9,10,11]}]}"#;
+        let prefs: Prefs = serde_json::from_str(json).unwrap_or_default();
+        assert_eq!(prefs.custom_tunings, vec![SavedTuning { name: "ok".to_owned(), strings: vec![64, 59] }]);
     }
 }

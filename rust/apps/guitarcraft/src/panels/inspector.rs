@@ -2,9 +2,11 @@
 //! Every edit runs through [`ScoreEditor`](guitarcraft_edit::ScoreEditor) or [`guitarcraft_engine::run`] as one undo step.
 
 use super::Outcome;
+use crate::settings::{SavedTuning, save_tuning};
 use craft_ui::buttons::{Button, ToggleButton};
-use craft_ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft_ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _};
 use craft_ui::sections::Section;
+use craft_ui::text::TextField;
 use egui::Ui;
 use guitarcraft_edit::{MasterBarUpdate, TrackUpdate};
 use guitarcraft_engine::Document;
@@ -130,7 +132,7 @@ fn clean_fx(fx: TrackFx) -> TrackFx {
     }
 }
 
-pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
+pub fn show(ui: &mut Ui, doc: &mut Document, tunings: &mut Vec<SavedTuning>) -> Outcome {
     ui.set_min_width(280.0);
     let tab = active_tab(ui);
     ui.separator();
@@ -138,7 +140,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         outcome = match tab {
             Tab::Song => Outcome { edited: song_tab(ui, doc), track: None },
-            Tab::Track => track_tab(ui, doc),
+            Tab::Track => track_tab(ui, doc, tunings),
         };
     });
     outcome
@@ -342,7 +344,7 @@ fn width(ui: &mut Ui, doc: &mut Document, mb: &MasterBar) -> bool {
     changed
 }
 
-fn track_tab(ui: &mut Ui, doc: &mut Document) -> Outcome {
+fn track_tab(ui: &mut Ui, doc: &mut Document, tunings: &mut Vec<SavedTuning>) -> Outcome {
     if doc.score().tracks.is_empty() {
         ui.label(crate::i18n::tr("No track."));
         return Outcome::default();
@@ -357,7 +359,7 @@ fn track_tab(ui: &mut Ui, doc: &mut Document) -> Outcome {
     Section::new(crate::i18n::tr("Track & Instrument")).show(ui, |ui, _| outcome.edited |= track_instrument(ui, doc, index, &track));
     Section::new(crate::i18n::tr("Track Effects (Amp & Pedalboard)")).show(ui, |ui, _| outcome.edited |= fx_pedalboard(ui, doc, index, track.fx));
     if !track.is_percussion {
-        Section::new(crate::i18n::tr("Tuning")).show(ui, |ui, _| outcome.edited |= track_tuning(ui, doc, &track.strings));
+        Section::new(crate::i18n::tr("Tuning")).show(ui, |ui, _| outcome.edited |= track_tuning(ui, doc, &track.strings, tunings));
     }
     outcome
 }
@@ -442,7 +444,7 @@ fn track_transpose_and_fingering(ui: &mut Ui, doc: &mut Document, has_strings: b
             }
         }
         if Button::new(crate::i18n::tr("Optimize fingerings")).enabled(has_strings).show(ui).clicked()
-            && guitarcraft_engine::run(doc, "track.optimize_fingering", &json!({ "selection_only": false })).is_ok()
+            && guitarcraft_engine::run(doc, "track.optimize_fingering", &json!({ "selection_only": doc.editor().selection().is_some() })).is_ok()
         {
             changed = true;
         }
@@ -500,7 +502,7 @@ fn fx_pedalboard(ui: &mut Ui, doc: &mut Document, track_index: usize, fx: TrackF
 }
 
 /// The tuning editor: a preset list, string count stepper, and one row per string with semitone steppers.
-fn track_tuning(ui: &mut Ui, doc: &mut Document, strings: &[i32]) -> bool {
+fn track_tuning(ui: &mut Ui, doc: &mut Document, strings: &[i32], tunings: &mut Vec<SavedTuning>) -> bool {
     let mut next: Option<Vec<i32>> = None;
     let preset = TUNING_PRESETS.iter().find(|(_, p)| *p == strings).map_or("Custom", |(n, _)| *n);
     egui::ComboBox::from_label(crate::i18n::tr("Tuning preset")).selected_text(crate::i18n::tr(preset)).show_ui(ui, |ui| {
@@ -536,11 +538,50 @@ fn track_tuning(ui: &mut Ui, doc: &mut Document, strings: &[i32]) -> bool {
             });
         });
     }
+    saved_tunings(ui, strings, tunings, &mut next);
     if let Some(updated) = next {
         doc.editor_mut().update_current_track(TrackUpdate { strings: Some(updated), ..TrackUpdate::default() });
         return true;
     }
     false
+}
+
+/// The user's saved tunings: pick one for this track, save the current one under a name, or delete one.
+fn saved_tunings(ui: &mut Ui, strings: &[i32], tunings: &mut Vec<SavedTuning>, next: &mut Option<Vec<i32>>) {
+    for t in tunings.iter() {
+        if ui
+            .selectable_label(
+                t.strings == strings,
+                format!("{}  {}", t.name, t.strings.iter().rev().map(|&p| note_name(p)).collect::<Vec<_>>().join(" ")),
+            )
+            .clicked()
+        {
+            *next = Some(t.strings.clone());
+        }
+    }
+    let draft_id = ui.scope_id().with("tuning-name");
+    let mut name: String = ui.data_mut(|d| d.get_temp(draft_id).unwrap_or_default());
+    let label = crate::i18n::tr("Tuning name");
+    super::labelled(ui, label.clone(), FieldLayout::Above, |ui| TextField::new(label.clone(), Bind::bound(&mut name)).show(ui));
+    if Button::new(crate::i18n::tr("Save tuning")).enabled(!name.trim().is_empty()).show(ui).clicked() {
+        save_tuning(tunings, &name, strings);
+        name.clear();
+    }
+    ui.data_mut(|d| d.insert_temp(draft_id, name));
+    if !tunings.is_empty() {
+        ui.label(crate::i18n::tr("Delete saved tuning:"));
+        let mut doomed = None;
+        ui.horizontal_wrapped(|ui| {
+            for (i, t) in tunings.iter().enumerate() {
+                if Button::new(format!("× {}", t.name)).show(ui).clicked() {
+                    doomed = Some(i);
+                }
+            }
+        });
+        if let Some(i) = doomed {
+            tunings.remove(i);
+        }
+    }
 }
 
 #[cfg(test)]

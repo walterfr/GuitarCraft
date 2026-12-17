@@ -517,8 +517,13 @@ fn palette_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
 
 fn inspector_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let Some(open) = &mut state.open else { return };
-    let out = side_panel(ui, |ui| panels::show_inspector(ui, &mut open.doc));
+    let mut tunings = state.files.prefs().custom_tunings.clone();
+    let saved = tunings.clone();
+    let out = side_panel(ui, |ui| panels::show_inspector(ui, &mut open.doc, &mut tunings));
     state.apply(out);
+    if tunings != saved {
+        state.change_prefs(|p| p.custom_tunings = tunings);
+    }
 }
 
 fn dock_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {

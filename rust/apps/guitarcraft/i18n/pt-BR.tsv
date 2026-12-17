@@ -146,6 +146,8 @@
 	Triplet	Tercina
 	Quintuplet	Quintina
 	Septuplet	Septina
+	Sextuplet	Séxtupla
+	Nonuplet	Nônupla
 	Rest	Pausa
 	Del note	Apagar nota
 	+Beat	+Tempo
@@ -557,6 +559,9 @@
 	Transpose:	Transpor:
 	Strings:	Cordas:
 	Tuning preset	Afinação predefinida
+	Tuning name	Nome da afinação
+	Save tuning	Salvar afinação
+	Delete saved tuning:	Excluir afinação salva:
 	Custom	Personalizada
 	Percussion / Drums	Percussão / Bateria
 	Drive (%)	Drive (%)

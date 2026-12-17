@@ -177,26 +177,40 @@ fn section_duration(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mut 
         ("Triplet", tuplet == Some((3, 2)), is_enabled(doc, "beat.toggle_triplet")),
         ("Quintuplet", tuplet == Some((5, 4)), is_enabled(doc, "beat.set_tuplet")),
         ("Septuplet", tuplet == Some((7, 4)), is_enabled(doc, "beat.set_tuplet")),
+        ("Sextuplet", tuplet == Some((6, 4)), is_enabled(doc, "beat.set_tuplet")),
+        ("Nonuplet", tuplet == Some((9, 8)), is_enabled(doc, "beat.set_tuplet")),
         ("Rest", beat.is_some_and(|b| b.is_rest), is_enabled(doc, "beat.toggle_rest")),
     ];
     match group(ui, "rhythm", "Rhythm", &rhythm) {
         Some(0) => ask(out, "beat.toggle_dot", json!({})),
         Some(1) => ask(out, "beat.toggle_double_dot", json!({})),
         Some(2) => ask(out, "beat.toggle_triplet", json!({})),
-        Some(i @ (3 | 4)) if tuplet == Some(if i == 3 { (5, 4) } else { (7, 4) }) => ask(out, "beat.clear_tuplet", json!({})),
-        Some(3) => ask(out, "beat.set_tuplet", json!({ "enters": 5, "times": 4 })),
-        Some(4) => ask(out, "beat.set_tuplet", json!({ "enters": 7, "times": 4 })),
-        Some(5) => ask(out, "beat.toggle_rest", json!({})),
+        Some(i @ 3..=6) => {
+            let (enters, times) = EXTRA_TUPLETS[i - 3];
+            if tuplet == Some((enters, times)) {
+                ask(out, "beat.clear_tuplet", json!({}));
+            } else {
+                ask(out, "beat.set_tuplet", json!({ "enters": enters, "times": times }));
+            }
+        }
+        Some(7) => ask(out, "beat.toggle_rest", json!({})),
         _ => {}
     }
 }
 
+/// The tuplets the rhythm buttons after the triplet set, in button order: 5:4, 7:4, 6:4, 9:8.
+const EXTRA_TUPLETS: [(i32, i32); 4] = [(5, 4), (7, 4), (6, 4), (9, 8)];
+
+/// Highest fret a button is drawn for, as in the reference palette.
+const PALETTE_FRETS: i32 = 24;
+
 fn section_frets(ui: &mut Ui, doc: &Document, note: Option<&Note>, out: &mut Outcome) {
     let fret_enabled = is_enabled(doc, "note.set_fret");
+    let frets = doc.score().tracks.get(doc.editor().cursor().track_index).map_or(PALETTE_FRETS, |t| t.fret_count);
     ui.horizontal_wrapped(|ui| {
-        for fret in 0..=12 {
+        for fret in 0..=PALETTE_FRETS {
             let active = note.is_some_and(|n| n.fret == fret);
-            if toggle(ui, ("fret", fret), &fret.to_string(), active, fret_enabled) {
+            if toggle(ui, ("fret", fret), &fret.to_string(), active, fret_enabled && fret <= frets) {
                 ask(out, "note.set_fret", json!({ "fret": fret }));
             }
         }
