@@ -11,5 +11,5 @@ pub use layout::{
     beam_count, beam_groups, beat_ticks, beat_width, is_bass_staff_pitch, layout, layout_all, midi_pitch, midi_to_stave_pitch,
     percussion_stave_pitch, tuplet_spans,
 };
-pub use multirest::{MultirestGroup, multirest_groups};
+pub use multirest::{MultirestGroup, collapse_multirests, multirest_groups};
 pub use percussion::{PercussionNoteHead, PercussionPiece, legend_summary, percussion_piece};

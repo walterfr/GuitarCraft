@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use guitarcraft_formats::load;
 use guitarcraft_model::{Bar, BarDirection, Beat, MasterBar, Note, Score, TimeSignature, Track, Voice};
-use guitarcraft_notation::{PercussionNoteHead, layout, legend_summary, multirest_groups, percussion_piece};
+use guitarcraft_notation::{PercussionNoteHead, collapse_multirests, layout, legend_summary, multirest_groups, percussion_piece};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 
 fn repo(path: &str) -> PathBuf {
@@ -106,6 +106,33 @@ fn empty_bars_collapse_into_multirests_until_something_is_marked() {
     let groups: Vec<_> = multirest_groups(&score, &score.tracks[0]).into_values().map(|g| (g.start_bar_index, g.count)).collect();
     // 0-2 rest; 3 plays; 4 has a segno; 5-6 rest; 7-8 rest in 3/4.
     assert_eq!(groups, [(0, 3), (5, 2), (7, 2)]);
+}
+
+#[test]
+fn a_multirest_leaves_one_wide_bar_and_the_others_keep_their_place_in_the_run() {
+    let rest = || Beat { is_rest: true, ..Beat::default() };
+    let note = || Beat { notes: vec![Note { string: 1, fret: 3, ..Note::default() }], ..Beat::default() };
+    let master_bars: Vec<MasterBar> = (0..8).map(|i| MasterBar { index: i, ..MasterBar::default() }).collect();
+    let beats = [vec![note()], vec![rest()], vec![rest()], vec![rest()], vec![note()], vec![note()], vec![note()], vec![note()]];
+    let bars = beats.into_iter().enumerate().map(|(i, b)| bar_of(b, i32::try_from(i).unwrap())).collect();
+    let score = Score { master_bars, tracks: vec![Track { strings: vec![64], bars, ..Track::default() }], ..Score::default() };
+    let track = &score.tracks[0];
+    let groups = multirest_groups(&score, track);
+    assert_eq!(groups.values().map(|g| (g.start_bar_index, g.count)).collect::<Vec<_>>(), [(1, 3)]);
+    let collapsed = collapse_multirests(layout(&score, track, 920.0), &groups, 920.0);
+    let shown: Vec<usize> = collapsed.systems.iter().flat_map(|s| s.bars.iter().map(|b| b.bar_index)).collect();
+    assert_eq!(shown, [0, 1, 4, 5, 6, 7], "bars 2 and 3 are inside the rest that bar 1 starts");
+    for system in &collapsed.systems {
+        let mut x = 0.0;
+        for bar in &system.bars {
+            assert_eq!(bar.x, x, "bars follow each other");
+            x += bar.width;
+        }
+        assert_eq!(system.width, x);
+    }
+    let rest_bar = collapsed.systems.iter().flat_map(|s| &s.bars).find(|b| b.bar_index == 1).unwrap();
+    assert!(rest_bar.width >= 96.0, "room for the count");
+    assert_eq!(collapse_multirests(layout(&score, track, 920.0), &Default::default(), 920.0), layout(&score, track, 920.0));
 }
 
 #[test]
