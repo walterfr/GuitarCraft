@@ -890,6 +890,16 @@ impl ScoreEditor {
         updated.capo = update.capo.map_or(track.capo, |v| v.max(0));
         updated.fret_count = update.fret_count.map_or(track.fret_count, |v| v.max(1));
         updated.is_percussion = update.is_percussion.unwrap_or(track.is_percussion);
+        if updated.is_percussion != track.is_percussion {
+            // Drums live on channel 10; a melodic track must never keep it.
+            if updated.is_percussion {
+                (updated.channel, updated.effect_channel) = (10, 10);
+            } else if updated.channel == 10 {
+                let others: Vec<Track> = self.score.tracks.iter().filter(|t| t.index != track.index).cloned().collect();
+                updated.channel = allocate_channel(&others, false);
+                updated.effect_channel = next_non_percussion_channel(updated.channel);
+            }
+        }
         updated.color_rgb = update.color_rgb.unwrap_or(track.color_rgb);
         let label = format!("Update track {}", updated.name);
         let mut next = self.score.clone();
