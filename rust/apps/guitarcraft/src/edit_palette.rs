@@ -10,7 +10,7 @@ use egui::Ui;
 use guitarcraft_edit::BendPreset;
 use guitarcraft_engine::{Document, is_enabled};
 use guitarcraft_model::{
-    Beat, BrushDirection, Duration, ForcedAccidental, HarmonicType, LeftHandFinger, Note, PickStroke, RightHandFinger, SlideType,
+    Beat, BrushDirection, Duration, ForcedAccidental, HarmonicType, LeftHandFinger, Note, PickStroke, RightHandFinger, SlideType, dynamic_name,
 };
 use serde_json::{Value, json};
 
@@ -104,19 +104,6 @@ fn under_cursor(doc: &Document) -> (Option<&Beat>, Option<&Note>) {
 
 fn ask(out: &mut Outcome, id: &'static str, args: Value) {
     out.request = Some(Request { id, args });
-}
-
-fn dynamic_label(dynamic: i32) -> &'static str {
-    match dynamic {
-        ..=23 => "ppp",
-        24..=39 => "pp",
-        40..=55 => "p",
-        56..=71 => "mp",
-        72..=87 => "mf",
-        88..=103 => "f",
-        104..=119 => "ff",
-        _ => "fff",
-    }
 }
 
 /// One toggle button showing `on`; true when it was clicked.
@@ -373,7 +360,7 @@ fn section_grace_fingering(ui: &mut Ui, doc: &Document, note: Option<&Note>, out
 }
 
 fn section_dynamics(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mut Outcome) {
-    let active = beat.map(|b| dynamic_label(b.dynamic));
+    let active = beat.map(|b| dynamic_name(b.dynamic));
     let enabled = beat.is_some() && is_enabled(doc, "beat.set_dynamic");
     let buttons: Vec<_> = DYNAMICS.iter().map(|(label, _)| (*label, active == Some(*label), enabled)).collect();
     if let Some(i) = group(ui, "dynamics", "", &buttons) {
@@ -621,7 +608,7 @@ mod tests {
 
         // Section 6: Dynamics
         for (label, vel) in DYNAMICS {
-            assert_eq!(dynamic_label(vel), label);
+            assert_eq!(dynamic_name(vel), label);
             run("beat.set_dynamic", json!({ "dynamic": vel }));
         }
 

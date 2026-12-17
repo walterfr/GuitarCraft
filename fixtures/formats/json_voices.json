@@ -1,0 +1,1183 @@
+{
+ "songName": "Four Voices",
+ "author": "GuitarCraft",
+ "bpm": 96,
+ "tracks": [
+  {
+   "name": "Guitar",
+   "program": 25,
+   "tuning": [
+    "E2",
+    "A2",
+    "D3",
+    "G3",
+    "B3",
+    "E4"
+   ],
+   "measures": [
+    {
+     "signature": "4/4",
+     "marker": {
+      "text": "Voices"
+     },
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 4,
+         "velocity": 63,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 0
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "velocity": 63,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 3
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "velocity": 63,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 5
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "velocity": 63,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 3
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 2,
+         "velocity": 63,
+         "notes": [
+          {
+           "string": 6,
+           "fret": 0
+          }
+         ]
+        },
+        {
+         "type": 2,
+         "velocity": 63,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 0
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 1,
+         "velocity": 111,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 7
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 0
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 2
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 3
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 2
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 0
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 2
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 3
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 5
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": []
+      },
+      {
+       "beats": [
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 2
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "rest": true
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 2
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 4
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 5
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 2,
+         "velocity": 31,
+         "notes": [
+          {
+           "string": 2,
+           "fret": 1
+          }
+         ]
+        },
+        {
+         "type": 2,
+         "rest": true
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 4,
+         "rest": true
+        },
+        {
+         "type": 8,
+         "tuplet": 3,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 0
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "tuplet": 3,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 2
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "tuplet": 3,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 3
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 3
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 5,
+           "fret": 2
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 1,
+         "notes": [
+          {
+           "string": 6,
+           "fret": 3
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 2,
+         "velocity": 95,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 2,
+           "fret": 3
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 2,
+           "fret": 5
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 0
+          }
+         ]
+        },
+        {
+         "type": 16,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 0
+          }
+         ]
+        },
+        {
+         "type": 16,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 2
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 4
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 4,
+         "velocity": 95,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 3
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "velocity": 95,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 2
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "velocity": 95,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 0
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "velocity": 95,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 0
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Drum Kit",
+   "isPercussion": true,
+   "measures": [
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "voices": [
+      {
+       "beats": [
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        },
+        {
+         "type": 8,
+         "notes": [
+          {
+           "string": 1,
+           "fret": 42
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "beats": [
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 4,
+           "fret": 36
+          }
+         ]
+        },
+        {
+         "type": 4,
+         "notes": [
+          {
+           "string": 3,
+           "fret": 38
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

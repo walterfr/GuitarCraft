@@ -3,11 +3,21 @@ use std::path::{Path, PathBuf};
 
 use guitarcraft_formats::load;
 use guitarcraft_model::{Bar, BarDirection, Beat, MasterBar, Note, Score, TimeSignature, Track, Voice};
-use guitarcraft_notation::{PercussionNoteHead, collapse_multirests, layout, legend_summary, multirest_groups, percussion_piece};
+use guitarcraft_notation::{BeatLayout, PercussionNoteHead, collapse_multirests, layout, legend_summary, multirest_groups, percussion_piece};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 
 fn repo(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(path)
+}
+
+fn dump_beats(out: &mut String, beats: &[BeatLayout<'_>]) {
+    for b in beats {
+        let _ = write!(out, "beat {} x {:08x} width {:08x} ticks {} notes", b.beat_index, b.x_in_bar.to_bits(), b.width.to_bits(), b.ticks);
+        for n in &b.notes {
+            let _ = write!(out, " {}:{}:{}:{}", n.midi_pitch, n.stave_pitch.staff_step, n.stave_pitch.accidental, u8::from(n.on_bass_staff));
+        }
+        out.push('\n');
+    }
 }
 
 /// The same text as `dumpLayout` in the Kotlin `ScoreDumpTest`.
@@ -43,19 +53,18 @@ fn dump(score: &Score) -> String {
                         let _ = write!(out, " {}-{}/{}", t.start_beat_index, t.end_beat_index, t.enters);
                     }
                     out.push('\n');
-                    for b in &bar.beats {
-                        let _ = write!(out, "beat {} x {} width {} ticks {} notes", b.beat_index, f(b.x_in_bar), f(b.width), b.ticks);
-                        for n in &b.notes {
-                            let _ = write!(
-                                out,
-                                " {}:{}:{}:{}",
-                                n.midi_pitch,
-                                n.stave_pitch.staff_step,
-                                n.stave_pitch.accidental,
-                                u8::from(n.on_bass_staff)
-                            );
+                    dump_beats(&mut out, &bar.beats);
+                    for v in &bar.extra_voices {
+                        let _ = write!(out, "voice {} beams", v.voice_index);
+                        for g in &v.beam_groups {
+                            let _ = write!(out, " {}-{}/{}", g.start_beat_index, g.end_beat_index, g.max_beams);
+                        }
+                        out.push_str(" tuplets");
+                        for t in &v.tuplet_spans {
+                            let _ = write!(out, " {}-{}/{}", t.start_beat_index, t.end_beat_index, t.enters);
                         }
                         out.push('\n');
+                        dump_beats(&mut out, &v.beats);
                     }
                 }
             }
@@ -71,7 +80,7 @@ fn layouts_match_the_kotlin_app_to_the_bit() {
         let path = entry.unwrap().path();
         inputs.push((path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&path).unwrap()));
     }
-    assert_eq!(inputs.len(), 19);
+    assert_eq!(inputs.len(), 20);
     for (name, bytes) in inputs {
         let expected = std::fs::read_to_string(repo(&format!("fixtures/dumps/{name}.layout.txt"))).unwrap();
         let actual = dump(&load(&bytes).unwrap());

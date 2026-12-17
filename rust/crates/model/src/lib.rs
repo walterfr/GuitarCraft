@@ -585,3 +585,17 @@ pub enum SlideType {
     InBelow,
     InAbove,
 }
+
+/// Name of the loudness `dynamic` (a MIDI velocity), from ppp to fff.
+pub fn dynamic_name(dynamic: i32) -> &'static str {
+    match dynamic {
+        ..=23 => "ppp",
+        24..=39 => "pp",
+        40..=55 => "p",
+        56..=71 => "mp",
+        72..=87 => "mf",
+        88..=103 => "f",
+        104..=119 => "ff",
+        _ => "fff",
+    }
+}

@@ -39,8 +39,10 @@ fun isBassStaffPitch(midiPitch: Int): Boolean = midiPitch < 60
  * View of this bar for one staff of a grand staff: notes of other staff are dropped (beats stay, so x positions
  * and beam groups are unchanged); rest beats are kept so both staves show the silence.
  */
-fun BarLayout.onStaff(bass: Boolean): BarLayout =
-    copy(beats = beats.map { bl -> if (bl.beat.isRest) bl else bl.copy(notes = bl.notes.filter { it.onBassStaff == bass }) })
+fun BarLayout.onStaff(bass: Boolean): BarLayout {
+    fun List<BeatLayout>.split() = map { bl -> if (bl.beat.isRest) bl else bl.copy(notes = bl.notes.filter { it.onBassStaff == bass }) }
+    return copy(beats = beats.split(), extraVoices = extraVoices.map { it.copy(beats = it.beats.split()) })
+}
 
 data class BeatLayout(
     val beatIndex: Int,
@@ -63,6 +65,14 @@ data class TupletSpan(
     val enters: Int,
 )
 
+/** One of voices 2 to 4 ([voiceIndex] 1..3), its beats placed at the x of their time in the bar. */
+data class VoiceLayout(
+    val voiceIndex: Int,
+    val beats: List<BeatLayout>,
+    val beamGroups: List<BeamGroup>,
+    val tupletSpans: List<TupletSpan>,
+)
+
 data class BarLayout(
     val barIndex: Int,
     val masterBar: MasterBar,
@@ -71,6 +81,8 @@ data class BarLayout(
     val beats: List<BeatLayout>,
     val beamGroups: List<BeamGroup>,
     val tupletSpans: List<TupletSpan>,
+    /** Voices 2 to 4 that play a note in this bar; [beats] and the rest above are voice 1. */
+    val extraVoices: List<VoiceLayout> = emptyList(),
 )
 
 data class SystemLayout(
@@ -168,6 +180,7 @@ class ScoreLayoutEngine(
         val beats: List<BeatLayout>,
         val beamGroups: List<BeamGroup>,
         val tupletSpans: List<TupletSpan>,
+        val extraVoices: List<VoiceLayout> = emptyList(),
     )
 
     private fun layoutRawBar(
@@ -180,6 +193,7 @@ class ScoreLayoutEngine(
         grandStaff: Boolean,
     ): RawBar {
         val beats = bar.voices.firstOrNull()?.beats.orEmpty()
+        val extras = bar.voices.withIndex().drop(1).filter { (_, v) -> v.beats.any { !it.isRest && !it.isEmpty && it.notes.isNotEmpty() } }
         val hasTimeChange = masterBar.showsTimeSignatureAfter(prevMasterBar)
         val hasKeyChange = prevMasterBar == null || prevMasterBar.keySignature != masterBar.keySignature
         val keyAccidentals = kotlin.math.abs(masterBar.keySignature).coerceAtMost(7)
@@ -197,15 +211,15 @@ class ScoreLayoutEngine(
         // manual Design Mode width: scales the content area only, paddings stay fixed
         val widthScale = masterBar.widthScale.coerceIn(MasterBar.MIN_WIDTH_SCALE, MasterBar.MAX_WIDTH_SCALE)
 
-        if (beats.isEmpty()) {
+        val emptyContent = max(EMPTY_BAR_WIDTH, baseLeftPad + rightPad + 48f) - baseLeftPad - rightPad
+        if (beats.isEmpty() && extras.isEmpty()) {
             return RawBar(
                 barIndex = barIndex,
                 masterBar = masterBar,
                 baseLeftPad = baseLeftPad,
                 systemStartExtraPad = systemStartExtraPad,
                 rightPad = rightPad,
-                naturalWidth = (baseLeftPad + rightPad) +
-                    (max(EMPTY_BAR_WIDTH, baseLeftPad + rightPad + 48f) - baseLeftPad - rightPad) * widthScale,
+                naturalWidth = (baseLeftPad + rightPad) + emptyContent * widthScale,
                 beats = emptyList(),
                 beamGroups = emptyList(),
                 tupletSpans = emptyList(),
@@ -216,11 +230,8 @@ class ScoreLayoutEngine(
         var cursorX = baseLeftPad
         val beatLayouts = ArrayList<BeatLayout>(beats.size)
 
-        for (i in beats.indices) {
-            val beat = beats[i]
-            val ticks = computeBeatTicks(beat)
-            val width = computeBeatWidth(ticks) * widthScale
-            val noteLayouts = beat.notes.map { note ->
+        fun noteLayouts(beat: Beat): List<NoteLayout> =
+            beat.notes.map { note ->
                 val midi = computeMidiPitch(track, note)
                 val onBass = grandStaff && isBassStaffPitch(midi)
                 val stavePitch = if (track.isPercussion) {
@@ -236,6 +247,30 @@ class ScoreLayoutEngine(
                     onBassStaff = onBass,
                 )
             }
+
+        // Room the other voices need between two times: each beat's own width, by the part of it that falls there.
+        fun roomNeeded(from: Long, to: Long): Float = extras.maxOfOrNull { (_, voice) ->
+            var start = 0L
+            var sum = 0f
+            for (beat in voice.beats) {
+                val ticks = computeBeatTicks(beat)
+                val overlap = minOf(to, start + ticks) - maxOf(from, start)
+                if (overlap > 0) sum += computeBeatWidth(ticks) * (overlap.toFloat() / ticks.toFloat())
+                start += ticks
+            }
+            sum
+        } ?: 0f
+
+        // Where voice 1 puts each time of the bar; the other voices are placed between these points.
+        val anchorTicks = ArrayList<Long>(beats.size + 2)
+        val anchorXs = ArrayList<Float>(beats.size + 2)
+        var tick = 0L
+        for (i in beats.indices) {
+            val beat = beats[i]
+            val ticks = computeBeatTicks(beat)
+            val width = max(computeBeatWidth(ticks), roomNeeded(tick, tick + ticks)) * widthScale
+            anchorTicks.add(tick)
+            anchorXs.add(cursorX)
             beatLayouts.add(
                 BeatLayout(
                     beatIndex = i,
@@ -243,10 +278,36 @@ class ScoreLayoutEngine(
                     xInBar = cursorX,
                     width = width,
                     ticks = ticks,
-                    notes = noteLayouts,
+                    notes = noteLayouts(beat),
                 ),
             )
             cursorX += width
+            tick += ticks
+        }
+        anchorTicks.add(tick)
+        anchorXs.add(cursorX)
+        val lastTick = extras.maxOfOrNull { (_, v) -> v.beats.sumOf { computeBeatTicks(it).toLong() } } ?: 0L
+        if (lastTick > tick) {
+            // Another voice goes on after voice 1 ended.
+            val needed = roomNeeded(tick, lastTick)
+            cursorX += (if (beats.isEmpty()) max(needed, emptyContent) else needed) * widthScale
+            anchorTicks.add(lastTick)
+            anchorXs.add(cursorX)
+        }
+        fun xAt(t: Long): Float {
+            val i = anchorTicks.indexOfLast { it <= t }
+            if (i == anchorTicks.lastIndex) return anchorXs[i]
+            return anchorXs[i] + (anchorXs[i + 1] - anchorXs[i]) * ((t - anchorTicks[i]).toFloat() / (anchorTicks[i + 1] - anchorTicks[i]).toFloat())
+        }
+        val extraVoices = extras.map { (voiceIndex, voice) ->
+            var start = 0L
+            val placed = voice.beats.mapIndexed { i, beat ->
+                val ticks = computeBeatTicks(beat)
+                val x = xAt(start)
+                start += ticks
+                BeatLayout(beatIndex = i, beat = beat, xInBar = x, width = xAt(start) - x, ticks = ticks, notes = noteLayouts(beat))
+            }
+            VoiceLayout(voiceIndex, placed, computeBeamGroups(placed, masterBar.timeSignature), computeTupletSpans(voice.beats))
         }
 
         val beamGroups = computeBeamGroups(beatLayouts, masterBar.timeSignature)
@@ -263,6 +324,7 @@ class ScoreLayoutEngine(
             beats = beatLayouts,
             beamGroups = beamGroups,
             tupletSpans = tupletSpans,
+            extraVoices = extraVoices,
         )
     }
 
@@ -313,18 +375,14 @@ class ScoreLayoutEngine(
                 val barExtra = totalExtra * (contentNatural / totalContentWidth)
                 val justifiedBarWidth = raw.naturalWidth + headerExtra + barExtra
 
-                val justifiedBeats = if (raw.beats.isEmpty()) {
-                    emptyList()
-                } else {
-                    val targetContent = (justifiedBarWidth - leftPad - raw.rightPad).coerceAtLeast(contentNatural)
-                    val scale = targetContent / contentNatural
-                    raw.beats.map { b ->
-                        val offsetFromContentStart = b.xInBar - raw.baseLeftPad
-                        b.copy(
-                            xInBar = leftPad + offsetFromContentStart * scale,
-                            width = b.width * scale,
-                        )
-                    }
+                val targetContent = (justifiedBarWidth - leftPad - raw.rightPad).coerceAtLeast(contentNatural)
+                val scale = targetContent / contentNatural
+                fun justified(beats: List<BeatLayout>) = beats.map { b ->
+                    val offsetFromContentStart = b.xInBar - raw.baseLeftPad
+                    b.copy(
+                        xInBar = leftPad + offsetFromContentStart * scale,
+                        width = b.width * scale,
+                    )
                 }
 
                 val layout = BarLayout(
@@ -332,9 +390,10 @@ class ScoreLayoutEngine(
                     masterBar = raw.masterBar,
                     x = barX,
                     width = justifiedBarWidth,
-                    beats = justifiedBeats,
+                    beats = justified(raw.beats),
                     beamGroups = raw.beamGroups,
                     tupletSpans = raw.tupletSpans,
+                    extraVoices = raw.extraVoices.map { it.copy(beats = justified(it.beats)) },
                 )
                 barX += justifiedBarWidth
                 layout

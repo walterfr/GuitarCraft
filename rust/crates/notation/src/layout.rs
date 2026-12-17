@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use guitarcraft_model::{Beat, Duration, ForcedAccidental, MasterBar, Note, Score, TimeSignature, Track, Tuplet};
+use guitarcraft_model::{Beat, Duration, ForcedAccidental, MasterBar, Note, Score, TimeSignature, Track, Tuplet, Voice};
 
 pub const PPQ: i32 = 960;
 pub const WHOLE_TICKS: i32 = PPQ * 4;
@@ -66,6 +66,15 @@ pub struct TupletSpan {
     pub enters: i32,
 }
 
+/// One of voices 2 to 4 (`voice_index` 1..=3), its beats placed at the x of their time in the bar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VoiceLayout<'a> {
+    pub voice_index: usize,
+    pub beats: Vec<BeatLayout<'a>>,
+    pub beam_groups: Vec<BeamGroup>,
+    pub tuplet_spans: Vec<TupletSpan>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct BarLayout<'a> {
     pub bar_index: usize,
@@ -75,6 +84,8 @@ pub struct BarLayout<'a> {
     pub beats: Vec<BeatLayout<'a>>,
     pub beam_groups: Vec<BeamGroup>,
     pub tuplet_spans: Vec<TupletSpan>,
+    /// Voices 2 to 4 that play a note in this bar; `beats` and the rest above are voice 1.
+    pub extra_voices: Vec<VoiceLayout<'a>>,
 }
 
 impl BarLayout<'_> {
@@ -83,7 +94,7 @@ impl BarLayout<'_> {
     #[must_use]
     pub fn on_staff(&self, bass: bool) -> Self {
         let mut bar = self.clone();
-        for b in bar.beats.iter_mut().filter(|b| !b.beat.is_rest) {
+        for b in bar.beats.iter_mut().chain(bar.extra_voices.iter_mut().flat_map(|v| &mut v.beats)).filter(|b| !b.beat.is_rest) {
             b.notes.retain(|n| n.on_bass_staff == bass);
         }
         bar
@@ -154,8 +165,8 @@ fn raw_bars<'a>(score: &'a Score, ctx: &BarContext<'a>, count: usize) -> Vec<Raw
             let mb = master_bar(bar_index)
                 .map_or_else(|| Cow::Owned(MasterBar { index: i32::try_from(bar_index).unwrap_or(i32::MAX), ..MasterBar::default() }), Cow::Borrowed);
             let prev = bar_index.checked_sub(1).and_then(master_bar);
-            let beats = track.bars.get(bar_index).and_then(|b| b.voices.first()).map_or(&[][..], |v| &v.beats);
-            raw_bar(bar_index, beats, mb, prev, ctx)
+            let voices = track.bars.get(bar_index).map_or(&[][..], |b| &b.voices);
+            raw_bar(bar_index, voices, mb, prev, ctx)
         })
         .collect()
 }
@@ -201,6 +212,7 @@ struct RawBar<'a> {
     beats: Vec<BeatLayout<'a>>,
     beam_groups: Vec<BeamGroup>,
     tuplet_spans: Vec<TupletSpan>,
+    extra_voices: Vec<VoiceLayout<'a>>,
 }
 
 impl RawBar<'_> {
@@ -217,7 +229,7 @@ impl RawBar<'_> {
     /// Takes these paddings and stretches the beats over a content of `content`.
     fn fit(&mut self, [left, start, right]: [f32; 3], content: f32) {
         let scale = content / self.content();
-        for b in &mut self.beats {
+        for b in self.beats.iter_mut().chain(self.extra_voices.iter_mut().flat_map(|v| &mut v.beats)) {
             b.x_in_bar = left + (b.x_in_bar - self.base_left_pad) * scale;
             b.width *= scale;
         }
@@ -227,7 +239,10 @@ impl RawBar<'_> {
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn raw_bar<'a>(bar_index: usize, beats: &'a [Beat], mb: Cow<'a, MasterBar>, prev: Option<&MasterBar>, ctx: &BarContext<'a>) -> RawBar<'a> {
+fn raw_bar<'a>(bar_index: usize, voices: &'a [Voice], mb: Cow<'a, MasterBar>, prev: Option<&MasterBar>, ctx: &BarContext<'a>) -> RawBar<'a> {
+    let beats = voices.first().map_or(&[][..], |v| &v.beats);
+    let plays = |v: &Voice| v.beats.iter().any(|b| !b.is_rest && !b.is_empty && !b.notes.is_empty());
+    let extras: Vec<(usize, &[Beat])> = voices.iter().enumerate().skip(1).filter(|(_, v)| plays(v)).map(|(i, v)| (i, &v.beats[..])).collect();
     let time_change = mb.shows_time_signature_after(prev);
     let key_change = prev.is_none_or(|p| p.key_signature != mb.key_signature);
     let key_accidentals = mb.key_signature.wrapping_abs().min(7);
@@ -252,21 +267,19 @@ fn raw_bar<'a>(bar_index: usize, beats: &'a [Beat], mb: Cow<'a, MasterBar>, prev
         beats: Vec::new(),
         beam_groups: Vec::new(),
         tuplet_spans: Vec::new(),
+        extra_voices: Vec::new(),
     };
-    if beats.is_empty() {
-        let pads = base_left_pad + right_pad;
-        raw.natural_width = pads + (EMPTY_BAR_WIDTH.max(pads + 48.0) - base_left_pad - right_pad) * width_scale;
+    let pads = base_left_pad + right_pad;
+    let empty_content = EMPTY_BAR_WIDTH.max(pads + 48.0) - base_left_pad - right_pad;
+    if beats.is_empty() && extras.is_empty() {
+        raw.natural_width = pads + empty_content * width_scale;
         return raw;
     }
 
     let prefer_flats = raw.master_bar.key_signature < 0;
     let track = ctx.track;
-    let mut cursor = base_left_pad;
-    for (i, beat) in beats.iter().enumerate() {
-        let ticks = beat_ticks(beat);
-        let width = beat_width(ticks) * width_scale;
-        let notes = beat
-            .notes
+    let note_layouts = |beat: &'a Beat| -> Vec<NoteLayout<'a>> {
+        beat.notes
             .iter()
             .map(|note| {
                 let midi = midi_pitch(track, note);
@@ -278,14 +291,83 @@ fn raw_bar<'a>(bar_index: usize, beats: &'a [Beat], mb: Cow<'a, MasterBar>, prev
                 };
                 NoteLayout { note, midi_pitch: midi, stave_pitch, is_percussion: track.is_percussion, on_bass_staff: on_bass }
             })
-            .collect();
-        raw.beats.push(BeatLayout { beat_index: i, beat, x_in_bar: cursor, width, ticks, notes });
+            .collect()
+    };
+    let mut cursor = base_left_pad;
+    // Where voice 1 puts each time of the bar; the other voices are placed between these points.
+    let mut anchors: Vec<(i64, f32)> = Vec::with_capacity(beats.len() + 2);
+    let mut tick = 0i64;
+    for (i, beat) in beats.iter().enumerate() {
+        let ticks = beat_ticks(beat);
+        let end = tick + i64::from(ticks);
+        let width = beat_width(ticks).max(room_needed(&extras, tick, end)) * width_scale;
+        anchors.push((tick, cursor));
+        raw.beats.push(BeatLayout { beat_index: i, beat, x_in_bar: cursor, width, ticks, notes: note_layouts(beat) });
         cursor += width;
+        tick = end;
     }
-    raw.beam_groups = beam_groups(&raw.beats, raw.master_bar.time_signature);
+    anchors.push((tick, cursor));
+    let last_tick = extras.iter().map(|(_, beats)| beats.iter().map(|b| i64::from(beat_ticks(b))).sum()).max().unwrap_or(0);
+    if last_tick > tick {
+        // Another voice goes on after voice 1 ended.
+        let needed = room_needed(&extras, tick, last_tick);
+        cursor += if beats.is_empty() { needed.max(empty_content) } else { needed } * width_scale;
+        anchors.push((last_tick, cursor));
+    }
+    let time_signature = raw.master_bar.time_signature;
+    for (voice_index, beats) in extras {
+        let mut start = 0i64;
+        let placed: Vec<BeatLayout<'a>> = beats
+            .iter()
+            .enumerate()
+            .map(|(beat_index, beat)| {
+                let ticks = beat_ticks(beat);
+                let x = x_at(&anchors, start);
+                start += i64::from(ticks);
+                BeatLayout { beat_index, beat, x_in_bar: x, width: x_at(&anchors, start) - x, ticks, notes: note_layouts(beat) }
+            })
+            .collect();
+        raw.extra_voices.push(VoiceLayout {
+            voice_index,
+            beam_groups: beam_groups(&placed, time_signature),
+            tuplet_spans: tuplet_spans(beats),
+            beats: placed,
+        });
+    }
+    raw.beam_groups = beam_groups(&raw.beats, time_signature);
     raw.tuplet_spans = tuplet_spans(beats);
     raw.natural_width = cursor + right_pad;
     raw
+}
+
+/// Room the `voices` need between two times: each beat's own width, by the part of it that falls there.
+#[allow(clippy::cast_precision_loss)]
+fn room_needed(voices: &[(usize, &[Beat])], from: i64, to: i64) -> f32 {
+    let room = |beats: &[Beat]| {
+        let (mut start, mut sum) = (0i64, 0.0f32);
+        for beat in beats {
+            let ticks = beat_ticks(beat);
+            let end = start + i64::from(ticks);
+            let overlap = to.min(end) - from.max(start);
+            if overlap > 0 {
+                sum += beat_width(ticks) * (overlap as f32 / ticks as f32);
+            }
+            start = end;
+        }
+        sum
+    };
+    voices.iter().map(|(_, beats)| room(beats)).fold(0.0, f32::max)
+}
+
+/// The x of time `tick` between the anchors (time, x), which are in order.
+#[allow(clippy::cast_precision_loss)]
+fn x_at(anchors: &[(i64, f32)], tick: i64) -> f32 {
+    let next = anchors.partition_point(|(t, _)| *t <= tick);
+    match (next.checked_sub(1).and_then(|i| anchors.get(i)), anchors.get(next)) {
+        (Some(&(t0, x0)), Some(&(t1, x1))) => x0 + (x1 - x0) * ((tick - t0) as f32 / (t1 - t0) as f32),
+        (Some(&(_, x)), None) | (None, Some(&(_, x))) => x,
+        (None, None) => 0.0,
+    }
 }
 
 fn pack(raw: Vec<RawBar<'_>>, max_width: f32) -> Vec<SystemLayout<'_>> {
@@ -328,11 +410,11 @@ fn justify(system_index: usize, group: Vec<RawBar<'_>>, is_last: bool, max_width
         let width = raw.natural_width + header_extra + bar_extra;
         let target = (width - left_pad - raw.right_pad).max(content_natural);
         let scale = target / content_natural;
-        let beats = raw
-            .beats
-            .into_iter()
-            .map(|b| BeatLayout { x_in_bar: left_pad + (b.x_in_bar - raw.base_left_pad) * scale, width: b.width * scale, ..b })
-            .collect();
+        let (mut beats, mut extra_voices) = (raw.beats, raw.extra_voices);
+        for b in beats.iter_mut().chain(extra_voices.iter_mut().flat_map(|v| &mut v.beats)) {
+            b.x_in_bar = left_pad + (b.x_in_bar - raw.base_left_pad) * scale;
+            b.width *= scale;
+        }
         bars.push(BarLayout {
             bar_index: raw.bar_index,
             master_bar: raw.master_bar,
@@ -341,6 +423,7 @@ fn justify(system_index: usize, group: Vec<RawBar<'_>>, is_last: bool, max_width
             beats,
             beam_groups: raw.beam_groups,
             tuplet_spans: raw.tuplet_spans,
+            extra_voices,
         });
         bar_x += width;
     }

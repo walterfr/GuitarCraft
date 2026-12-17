@@ -6,7 +6,7 @@ use std::fmt::Write;
 use craft_xml::{esc, esc_attr};
 use guitarcraft_model::{
     Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BeatEffects, BendPoint, BrushDirection, Duration, ForcedAccidental, HarmonicType,
-    LeftHandFinger, MasterBar, Note, NoteEffects, PickStroke, RightHandFinger, Score, SlideType, Track, TripletFeel, Tuplet,
+    LeftHandFinger, MasterBar, Note, NoteEffects, PickStroke, RightHandFinger, Score, SlideType, Track, TripletFeel, Tuplet, dynamic_name,
 };
 
 /// Appends a line. Writing to a `String` cannot fail.
@@ -299,7 +299,7 @@ impl Body {
         }
 
         let out = &mut self.beats;
-        line!(out, "    <Beat id=\"{id}\">\n      <Dynamic>{}</Dynamic>", dynamic_name(beat.dynamic));
+        line!(out, "    <Beat id=\"{id}\">\n      <Dynamic>{}</Dynamic>", &dynamic_name(beat.dynamic).to_uppercase());
         if let Some(text) = beat.text.as_deref().filter(|t| !t.trim().is_empty()) {
             line!(out, "      <FreeText>{}</FreeText>", esc(text));
         }
@@ -548,18 +548,5 @@ fn duration_name(duration: Duration) -> &'static str {
         Duration::Sixteenth => "16th",
         Duration::ThirtySecond => "32nd",
         Duration::SixtyFourth => "64th",
-    }
-}
-
-fn dynamic_name(dynamic: i32) -> &'static str {
-    match dynamic {
-        ..=23 => "PPP",
-        24..=39 => "PP",
-        40..=55 => "P",
-        56..=71 => "MP",
-        72..=87 => "MF",
-        88..=103 => "F",
-        104..=119 => "FF",
-        _ => "FFF",
     }
 }

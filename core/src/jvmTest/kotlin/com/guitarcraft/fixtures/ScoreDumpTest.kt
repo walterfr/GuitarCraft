@@ -10,6 +10,7 @@ import com.guitarcraft.export.ScorePageSize
 import com.guitarcraft.export.ScorePdfWriter
 import com.guitarcraft.export.ScoreSvgWriter
 import com.guitarcraft.io.musicxml.MusicXmlWriter
+import com.guitarcraft.layout.BeatLayout
 import com.guitarcraft.layout.MultirestGrouper
 import com.guitarcraft.layout.ScoreLayoutEngine
 import com.guitarcraft.model.*
@@ -100,10 +101,17 @@ class ScoreDumpTest {
                     append(" beams"); bar.beamGroups.forEach { append(" ${it.startBeatIndex}-${it.endBeatIndex}/${it.maxBeams}") }
                     append(" tuplets"); bar.tupletSpans.forEach { append(" ${it.startBeatIndex}-${it.endBeatIndex}/${it.enters}") }
                     append('\n')
-                    for (b in bar.beats) {
+                    fun beats(beats: List<BeatLayout>) = beats.forEach { b ->
                         append("beat ${b.beatIndex} x ${f(b.xInBar)} width ${f(b.width)} ticks ${b.ticks} notes")
                         b.notes.forEach { append(" ${it.midiPitch}:${it.stavePitch.staffStep}:${it.stavePitch.accidental}:${if (it.onBassStaff) 1 else 0}") }
                         append('\n')
+                    }
+                    beats(bar.beats)
+                    for (v in bar.extraVoices) {
+                        append("voice ${v.voiceIndex} beams"); v.beamGroups.forEach { append(" ${it.startBeatIndex}-${it.endBeatIndex}/${it.maxBeams}") }
+                        append(" tuplets"); v.tupletSpans.forEach { append(" ${it.startBeatIndex}-${it.endBeatIndex}/${it.enters}") }
+                        append('\n')
+                        beats(v.beats)
                     }
                 }
             }

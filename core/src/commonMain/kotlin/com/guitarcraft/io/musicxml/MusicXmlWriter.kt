@@ -568,7 +568,7 @@ class MusicXmlWriter {
         }
         sb.append("          </technical>\n")
         if (hasDynamic) {
-            val dynTag = mapDynamicTag(if (note.dynamic > 0) note.dynamic else beat.dynamic)
+            val dynTag = dynamicName(if (note.dynamic > 0) note.dynamic else beat.dynamic)
             sb.append("          <dynamics><").append(dynTag).append(" /></dynamics>\n")
         }
         sb.append("        </notations>\n")
@@ -726,17 +726,6 @@ class MusicXmlWriter {
         Duration.SIXTEENTH -> "16th"
         Duration.THIRTY_SECOND -> "32nd"
         Duration.SIXTY_FOURTH -> "64th"
-    }
-
-    private fun mapDynamicTag(dynamic: Int): String = when {
-        dynamic <= 23 -> "ppp"
-        dynamic <= 39 -> "pp"
-        dynamic <= 55 -> "p"
-        dynamic <= 71 -> "mp"
-        dynamic <= 87 -> "mf"
-        dynamic <= 103 -> "f"
-        dynamic <= 119 -> "ff"
-        else -> "fff"
     }
 
     private fun accidentalText(forced: ForcedAccidental, isPercussion: Boolean): String? =

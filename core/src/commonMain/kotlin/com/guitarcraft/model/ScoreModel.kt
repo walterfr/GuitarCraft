@@ -301,3 +301,15 @@ enum class SlideType {
     IN_BELOW,
     IN_ABOVE,
 }
+
+/** Name of the loudness [dynamic] (a MIDI velocity), from ppp to fff. */
+fun dynamicName(dynamic: Int): String = when {
+    dynamic <= 23 -> "ppp"
+    dynamic <= 39 -> "pp"
+    dynamic <= 55 -> "p"
+    dynamic <= 71 -> "mp"
+    dynamic <= 87 -> "mf"
+    dynamic <= 103 -> "f"
+    dynamic <= 119 -> "ff"
+    else -> "fff"
+}

@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use guitarcraft_model::{
     Bar, BarDirection, BarlineStyle, Beat, BendPoint, Duration, ForcedAccidental, GraceNote, HarmonicType, MasterBar, MidiChannel, Note, Score,
-    SlideType, TimeSignature, Track, lyric_syllables_by_beat,
+    SlideType, TimeSignature, Track, dynamic_name, lyric_syllables_by_beat,
 };
 
 use crate::round;
@@ -435,7 +435,7 @@ impl PartWriter<'_> {
         }
         self.out.push_str("          </technical>\n");
         if note.dynamic != 95 || beat.dynamic != 95 {
-            line!(self.out, "          <dynamics><{} /></dynamics>", dynamic_tag(if note.dynamic > 0 { note.dynamic } else { beat.dynamic }));
+            line!(self.out, "          <dynamics><{} /></dynamics>", dynamic_name(if note.dynamic > 0 { note.dynamic } else { beat.dynamic }));
         }
         self.out.push_str("        </notations>\n");
     }
@@ -682,19 +682,6 @@ fn xml_type(duration: Duration) -> &'static str {
         Duration::Sixteenth => "16th",
         Duration::ThirtySecond => "32nd",
         Duration::SixtyFourth => "64th",
-    }
-}
-
-fn dynamic_tag(dynamic: i32) -> &'static str {
-    match dynamic {
-        ..=23 => "ppp",
-        24..=39 => "pp",
-        40..=55 => "p",
-        56..=71 => "mp",
-        72..=87 => "mf",
-        88..=103 => "f",
-        104..=119 => "ff",
-        _ => "fff",
     }
 }
 

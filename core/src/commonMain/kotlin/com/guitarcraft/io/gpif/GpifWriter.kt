@@ -323,7 +323,7 @@ class GpifWriter {
         chordIds: Map<String, Int>,
     ) {
         sb.append("    <Beat id=\"").append(beatId).append("\">\n")
-        sb.append("      <Dynamic>").append(mapDynamic(beat.dynamic)).append("</Dynamic>\n")
+        sb.append("      <Dynamic>").append(dynamicName(beat.dynamic).uppercase()).append("</Dynamic>\n")
         if (!beat.text.isNullOrBlank()) {
             appendTag(sb, "      ", "FreeText", beat.text)
         }
@@ -557,17 +557,6 @@ class GpifWriter {
         Duration.SIXTEENTH -> "16th"
         Duration.THIRTY_SECOND -> "32nd"
         Duration.SIXTY_FOURTH -> "64th"
-    }
-
-    private fun mapDynamic(dynamic: Int): String = when {
-        dynamic <= 23 -> "PPP"
-        dynamic <= 39 -> "PP"
-        dynamic <= 55 -> "P"
-        dynamic <= 71 -> "MP"
-        dynamic <= 87 -> "MF"
-        dynamic <= 103 -> "F"
-        dynamic <= 119 -> "FF"
-        else -> "FFF"
     }
 
     private fun escapeXml(s: String): String = buildString(s.length) {

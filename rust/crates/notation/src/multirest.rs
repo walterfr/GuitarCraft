@@ -133,7 +133,7 @@ pub fn collapse_multirests<'a>(layout: ScoreLayout<'a>, groups: &BTreeMap<usize,
                     let shift = extra - item.was_first_pad;
                     let mut bar = item.bar;
                     if !item.opens_run && shift != 0.0 {
-                        bar.beats.iter_mut().for_each(|b| b.x_in_bar += shift);
+                        bar.beats.iter_mut().chain(bar.extra_voices.iter_mut().flat_map(|v| &mut v.beats)).for_each(|b| b.x_in_bar += shift);
                     }
                     bar.x = x;
                     bar.width = item.base_width + extra;
