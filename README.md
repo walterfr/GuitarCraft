@@ -8,6 +8,8 @@
 
 Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and standard score editor, player, and practice studio targeting **Windows Desktop (JVM)** and **Android**.
 
+A desktop-first rewrite in **Rust** (egui, shared Craft libraries) lives in [`rust/`](rust/README.md). The Kotlin app is the reference and the Android build; the Rust app is a pre-release (`2.4.0-alpha.2` in `rust/Cargo.toml`). Plan and status: [`docs/rust-migration-plan.md`](docs/rust-migration-plan.md).
+
 ---
 
 ## Key Features
@@ -17,6 +19,7 @@ Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and
   - **Export:** Guitar Pro `.gp` (`Gp7Writer` + `GpifWriter` with full Wave 3/4 round-trip), MusicXML 4.0 `.musicxml` (`MusicXmlWriter`), Standard MIDI `.mid` (`MidiWriter`), Vector **PDF 1.4** (`ScorePdfWriter`), **SVG** (`ScoreSvgWriter`), **high-DPI PNG** (`ScorePngExporter`), **ASCII Tab `.txt`** (`ScoreAsciiWriter`), and 44.1 kHz stereo **WAV** (`WavAudioRenderer`).
 - **Notation & Tablature Rendering:**
   - Proportional layout engine (`ScoreLayoutEngine`) with system wrapping, beaming, tuplets (including custom ratios `3:2`, `5:4`, `6:4`, `7:4`, `9:8`), staff pitch mapping, and dedicated GM percussion notation (`PercussionMap` with cross/circle-cross/diamond/triangle drum heads + drum legend).
+  - Voices 1 to 4 drawn on voice 1's time grid (stems up for voices 1 and 3, down for 2 and 4) and dynamics (`ppp` to `fff`) under the staff where they change, on screen, SVG, PDF, PNG and print. The `.txt` tab export shows voice 1 only.
   - SMuFL **Bravura** notation glyphs (`Bravura.otf`), clefs, key/time signatures, stems, rests, **H-bar multirests**, **musical directions** (`D.C.`, `D.S.`, `Segno`, `Coda`, `To Coda`, `Fine`), bends, slides, hammer-ons/pull-offs, harmonics, vibrato, palm mute, **grace notes (cue frets & slashed noteheads)**, **left/right-hand fingerings (`T/1-4`, `p/i/m/a/c`)**, repeats, chord diagrams, zoom, persistent light-paper mode, **Focus Active Track**, **Horizontal Continuous Layout**, and multi-track view.
 - **960 PPQ Playback, Backing Track & Mixer Engine:**
   - **Desktop (JVM):** `javax.sound` Gervill synthesizer with custom `.sf2` SoundFont picker, SoundFont setup guide, native **OS printing (`Ctrl+P`)**, fullscreen (`F11`), and drag-and-drop (`.gp*`, `.musicxml`, `.mxl`, `.json`, `.sf2`, `.wav`).
@@ -61,7 +64,7 @@ GuitarCraft/
 │       │                  # WavWaveformAnalyzer, PitchDetector, ScoreSvgWriter, ScorePdfWriter,
 │       │                  # ScoreAsciiWriter, PercussionMap, ScoreLoader, Gp3Gp4Reader, Gp5Reader,
 │       │                  # GpxReader, GpifReader/Writer, Gp7Reader/Writer, MusicXmlReader/Writer, JsonTabReader
-│       └── jvmTest/       # 20 unit & fixture test suites (108 tests)
+│       └── jvmTest/       # unit, fixture and reference-dump tests
 ├── composeApp/            # Compose Multiplatform UI + KMP Android/Desktop audio & file engines
 │   └── src/
 │       ├── commonMain/    # GP8-style workspace, TabView (Bravura SMuFL), StudioIcons,
@@ -72,7 +75,11 @@ GuitarCraft/
 │       ├── desktopMain/   # JVM Window, AWT dialogs, DesktopScorePrinter, Gervill/.sf2, MSI/EXE
 │       └── androidMain/   # AudioTrack Karplus-Strong synth, MediaPlayer backing, mic tuner
 ├── androidApp/            # Dedicated AGP 9 Android application module (MainActivity, manifest, assets)
-├── fixtures/              # README only: test files are generated in code (core/src/jvmTest/.../fixtures/)
+├── cli/                   # Kotlin headless CLI and MCP server (guitarcraft-cli: mcp, dump-score)
+├── rust/                  # Rust workspace: model, formats, notation, render, export, edit, engine, playback, tuner, desktop app, CLI
+├── fixtures/              # formats/ hand-written samples, dumps/ reference output for the Rust port; GP3-GPX test files are generated in code (core/src/jvmTest/.../fixtures/)
+├── docs/                  # Rust migration plan, handoff notes, automation, translations, feature names
+├── packaging/             # icons, Windows MSI, Linux and macOS packaging, community-app bundle
 └── .github/workflows/     # CI (Linux + Windows MSI) & tagged Release automation
 ```
 
@@ -111,6 +118,14 @@ GuitarCraft/
 
 ```bash
 ./gradlew :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug
+```
+
+**Rust app** (Rust `1.95+`, from `rust/`; see [`rust/README.md`](rust/README.md)):
+
+```powershell
+cargo xtask ci                # fmt, clippy -D warnings, tests, crate layers
+cargo run -p guitarcraft      # desktop app
+cargo run -p guitarcraft-cli -- --version
 ```
 
 Optional external corpus stress test (`CorpusStressTest`): set `GUITARCRAFT_CORPUS_DIR` to a local folder of `.gp3`/`.gp4`/`.gp5`/`.gpx` files before running `:core:jvmTest`.
