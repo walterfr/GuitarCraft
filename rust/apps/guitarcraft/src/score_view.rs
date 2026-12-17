@@ -87,26 +87,34 @@ fn collect_score_chords(score: &Score, track_index: usize) -> Vec<&'static Chord
 
 /// What a screen reader says for a note.
 fn note_label(bar: usize, beat: usize, note: &Note) -> String {
-    let what = if note.is_dead { "dead note".to_owned() } else { format!("fret {}", note.fret) };
-    let tied = if note.is_tied { ", tied" } else { "" };
-    format!("Bar {}, beat {}, {what} on string {}{tied}", bar + 1, beat + 1, note.string)
+    let text = crate::i18n::tr_fmt("{prefix}, {notes}", &[("prefix", &position_label(bar, beat)), ("notes", &note_text(note))]);
+    if note.is_tied { crate::i18n::tr_fmt("{text}, tied", &[("text", &text)]) } else { text }
+}
+
+fn position_label(bar: usize, beat: usize) -> String {
+    crate::i18n::tr_fmt("Bar {bar}, beat {beat}", &[("bar", &(bar + 1).to_string()), ("beat", &(beat + 1).to_string())])
+}
+
+fn note_text(n: &Note) -> String {
+    let string = n.string.to_string();
+    if n.is_dead {
+        crate::i18n::tr_fmt("dead note on string {string}", &[("string", &string)])
+    } else {
+        crate::i18n::tr_fmt("fret {fret} on string {string}", &[("fret", &n.fret.to_string()), ("string", &string)])
+    }
 }
 
 /// What a screen reader says for a beat: its notes, or that it is a rest or empty.
 fn beat_label(bar: usize, beat: usize, b: &Beat) -> String {
-    let prefix = format!("Bar {}, beat {}", bar + 1, beat + 1);
+    let prefix = position_label(bar, beat);
     if b.is_rest {
-        return format!("{prefix}, rest");
+        return crate::i18n::tr_fmt("{prefix}, rest", &[("prefix", &prefix)]);
     }
     if b.is_empty || b.notes.is_empty() {
-        return format!("{prefix}, empty");
+        return crate::i18n::tr_fmt("{prefix}, empty", &[("prefix", &prefix)]);
     }
-    let notes: Vec<String> = b
-        .notes
-        .iter()
-        .map(|n| if n.is_dead { format!("dead note on string {}", n.string) } else { format!("fret {} on string {}", n.fret, n.string) })
-        .collect();
-    format!("{prefix}, {}", notes.join(", "))
+    let notes: Vec<String> = b.notes.iter().map(note_text).collect();
+    crate::i18n::tr_fmt("{prefix}, {notes}", &[("prefix", &prefix), ("notes", &notes.join(", "))])
 }
 
 struct Page {
@@ -117,7 +125,7 @@ struct Page {
 struct TrackRender {
     pages: Vec<Page>,
     size: Vec2,
-    names: Vec<String>,
+    track_name: String,
     label: String,
     strings: i32,
 }
@@ -149,7 +157,7 @@ struct PageMarks {
 struct TrackPages<'a> {
     pages: &'a [Page],
     size: Vec2,
-    names: &'a [String],
+    track_name: &'a str,
 }
 
 /// A click on the score, to apply to the editor once the frame is drawn.
@@ -162,8 +170,8 @@ struct Click {
 pub struct ScoreView {
     pages: Vec<Page>,
     size: Vec2,
-    /// What a screen reader says for each page.
-    names: Vec<String>,
+    /// The track the pages show, for what a screen reader says for each page.
+    track_name: String,
     all_tracks: Vec<TrackRender>,
     chords: Vec<&'static ChordDiagramShape>,
     track: usize,
@@ -189,12 +197,10 @@ fn build_track_render(score: &Score, track_index: usize, standard: bool) -> Trac
     let size = Vec2::new(document.page_size.width_pt() as f32, document.page_size.height_pt() as f32);
     let track = score.tracks.get(track_index);
     let track_name = track.map_or("", |t| t.name.as_str());
-    let count = document.pages.len();
-    let names = (1..=count).map(|n| format!("Page {n} of {count}, {track_name}")).collect();
     let pages = document.pages.into_iter().zip(maps).map(|(ops, bars)| Page { ops, bars }).collect();
     let label = format!("{}. {track_name}", track_index + 1);
     let strings = track.map_or(6, |t| i32::try_from(t.strings.len()).unwrap_or(i32::MAX).max(1));
-    TrackRender { pages, size, names, label, strings }
+    TrackRender { pages, size, track_name: track_name.to_owned(), label, strings }
 }
 
 impl ScoreView {
@@ -203,7 +209,7 @@ impl ScoreView {
         let mut view = ScoreView {
             pages: Vec::new(),
             size: Vec2::ZERO,
-            names: Vec::new(),
+            track_name: String::new(),
             all_tracks: Vec::new(),
             chords: Vec::new(),
             track,
@@ -227,7 +233,7 @@ impl ScoreView {
     fn rebuild(&mut self) {
         let render = build_track_render(&self.snapshot, self.track, self.standard);
         self.size = render.size;
-        self.names = render.names;
+        self.track_name = render.track_name;
         self.pages = render.pages;
         self.chords = collect_score_chords(&self.snapshot, self.track);
         self.all_tracks = if self.show_all_tracks && self.snapshot.tracks.len() > 1 {
@@ -382,12 +388,12 @@ impl ScoreView {
                         ui.add_space(8.0);
                         ui.label(RichText::new(&tr.label).strong().color(header_color));
                     });
-                    let tp = TrackPages { pages: &tr.pages, size: tr.size, names: &tr.names };
+                    let tp = TrackPages { pages: &tr.pages, size: tr.size, track_name: &tr.track_name };
                     click = ui.push_id(("track-pages", track_index), |ui| self.show_track_pages(ui, tp, marks, &mut drag)).inner.or(click.take());
                 }
             } else {
                 let marks = PageMarks { track_index: self.track, is_active: true, cursor, selection, playback, follow, moved };
-                let tp = TrackPages { pages: &self.pages, size: self.size, names: &self.names };
+                let tp = TrackPages { pages: &self.pages, size: self.size, track_name: &self.track_name };
                 click = self.show_track_pages(ui, tp, marks, &mut drag);
             }
         });
@@ -405,7 +411,7 @@ impl ScoreView {
         let mut paint_all = |ui: &mut Ui| {
             for index in 0..track_pages.pages.len() {
                 let page = &track_pages.pages[index];
-                let name = track_pages.names.get(index).map_or("", String::as_str);
+                let name = (index, track_pages.pages.len(), track_pages.track_name);
                 click = self.page(ui, page, track_pages.size, name, marks, drag).or(click.take());
             }
         };
@@ -440,10 +446,18 @@ impl ScoreView {
         None
     }
 
-    fn page(&self, ui: &mut Ui, page: &Page, size: Vec2, name: &str, marks: PageMarks, drag: &mut DragState) -> Option<Click> {
+    fn page(&self, ui: &mut Ui, page: &Page, size: Vec2, name: (usize, usize, &str), marks: PageMarks, drag: &mut DragState) -> Option<Click> {
         let z = self.zoom;
         let (rect, response) = ui.allocate_exact_size(size * z, Sense::CLICK);
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, name));
+        response.widget_info(|| {
+            let (n, count, track) = name;
+            let (n, count) = ((n + 1).to_string(), count.to_string());
+            WidgetInfo::labeled(
+                Role::Image,
+                true,
+                crate::i18n::tr_fmt("Page {n} of {count}, {track}", &[("n", &n), ("count", &count), ("track", track)]),
+            )
+        });
         let mut click = None;
         if let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked()) {
             let p = (pos - rect.min) / z;
@@ -550,7 +564,9 @@ impl ScoreView {
                 Rect::from_min_max(Pos2::new(edge_x - DESIGN_HANDLE_WIDTH * 0.5, y_top), Pos2::new(edge_x + DESIGN_HANDLE_WIDTH * 0.5, y_bot));
             let id = ui.scope_id().with(("design-bar", bar.bar_index));
             let response = ui.interact(handle_rect, id, Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
-            response.widget_info(|| WidgetInfo::labeled(Role::Slider, true, format!("Resize bar {}", bar.bar_index + 1)));
+            response.widget_info(|| {
+                WidgetInfo::labeled(Role::Slider, true, crate::i18n::tr_fmt("Resize bar {n}", &[("n", &(bar.bar_index + 1).to_string())]))
+            });
             let line_color = if response.hovered() || response.dragged() { AMBER } else { AMBER.gamma_multiply(0.45) };
             painter.line_segment([Pos2::new(edge_x, y_top), Pos2::new(edge_x, y_bot)], Stroke::new(1.5, line_color));
 
@@ -590,7 +606,8 @@ impl ScoreView {
                 continue;
             }
             let id = ui.scope_id().with(("bar", bar.bar_index));
-            ui.interact(bar_rect, id, Sense::hover()).widget_info(|| WidgetInfo::labeled(Role::Group, true, format!("Bar {}", bar.bar_index + 1)));
+            ui.interact(bar_rect, id, Sense::hover())
+                .widget_info(|| WidgetInfo::labeled(Role::Group, true, crate::i18n::tr_fmt("Bar {n}", &[("n", &(bar.bar_index + 1).to_string())])));
             let beats = track.bars.get(bar.bar_index).and_then(|b| b.voices.first()).map_or(&[][..], |v| &v.beats[..]);
             for bb in &bar.beats {
                 let Some(beat) = beats.get(bb.beat_index) else { continue };
@@ -602,8 +619,7 @@ impl ScoreView {
                     (ui.scope_id().with(("beat", bar.bar_index, bb.beat_index)), Sense::hover())
                 };
                 let response = ui.interact(r, id, sense);
-                let label = beat_label(bar.bar_index, bb.beat_index, beat);
-                response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, here, &label));
+                response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, here, beat_label(bar.bar_index, bb.beat_index, beat)));
                 if here && moved && nobody_has_focus {
                     response.request_focus();
                 }
@@ -620,7 +636,7 @@ impl ScoreView {
 
 fn paint_mini_chord_diagram(ui: &mut Ui, chord: &ChordDiagramShape, dark: bool) {
     let (rect, response) = ui.allocate_exact_size(CHORD_CARD_SIZE, Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("Chord {}", chord.name)));
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, crate::i18n::tr_fmt("Chord {name}", &[("name", chord.name)])));
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -859,11 +875,18 @@ mod tests {
 
     #[test]
     fn screen_reader_names_give_bar_beat_fret_and_string() {
+        crate::i18n::set_thread_language(Some(crate::i18n::LanguageChoice::En));
         let note = Note { string: 2, fret: 5, ..Note::default() };
         assert_eq!(note_label(2, 1, &note), "Bar 3, beat 2, fret 5 on string 2");
         let beat = Beat { notes: vec![note, Note { string: 3, fret: 7, ..Note::default() }], ..Beat::default() };
         assert_eq!(beat_label(2, 1, &beat), "Bar 3, beat 2, fret 5 on string 2, fret 7 on string 3");
         assert_eq!(beat_label(0, 0, &Beat { is_rest: true, ..Beat::default() }), "Bar 1, beat 1, rest");
+        crate::i18n::set_thread_language(Some(crate::i18n::LanguageChoice::PtBr));
+        assert_eq!(
+            note_label(2, 1, &Note { string: 2, fret: 5, is_tied: true, ..Note::default() }),
+            "Compasso 3, tempo 2, casa 5 na corda 2, ligada"
+        );
+        crate::i18n::set_thread_language(None);
     }
 
     #[test]

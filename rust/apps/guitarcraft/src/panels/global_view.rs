@@ -102,8 +102,13 @@ fn draw_matrix_cell(ui: &mut Ui, track_name: &str, bar_index: usize, state: Cell
     let (rect, response) = ui.allocate_exact_size(CELL, Sense::click());
     let filled = state.notes > 0;
     response.widget_info(|| {
-        let what = if filled { "has notes" } else { "empty" };
-        WidgetInfo::selected(egui::Role::Button, true, state.here, format!("{track_name}, bar {}, {what}", bar_index + 1))
+        let args = [("track", track_name), ("bar", &(bar_index + 1).to_string())];
+        let label = if filled {
+            crate::i18n::tr_fmt("{track}, bar {bar}, has notes", &args)
+        } else {
+            crate::i18n::tr_fmt("{track}, bar {bar}, empty", &args)
+        };
+        WidgetInfo::selected(egui::Role::Button, true, state.here, label)
     });
     let v = ui.visuals();
     let base_fill = if filled {

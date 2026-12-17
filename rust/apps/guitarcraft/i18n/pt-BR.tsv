@@ -269,6 +269,142 @@
 # ---- end: menus, commands, toolbar and files ----
 
 # ---- score view and panels ----
+	Shift	Shift
+	Legato	Legato
+	In ↓	Entrada ↓
+	In ↑	Entrada ↑
+	Out ↓	Saída ↓
+	Out ↑	Saída ↑
+	Chord: {name}…	Acorde: {name}…
+	Bar {bar} · Beat {beat} · V{voice} · String {string}	Compasso {bar} · Tempo {beat} · V{voice} · Corda {string}
+	Program {n}	Programa {n}
+	Words	Letrista
+	Music	Compositor
+	Copyright	Direitos autorais
+	No bar.	Nenhum compasso.
+	Beats per bar	Tempos por compasso
+	Beat unit	Unidade de tempo
+	Alternate ending:	Casa alternativa:
+	Normal	Normal
+	Double	Dupla
+	Final	Final
+	Dashed	Tracejada
+	Invisible	Invisível
+	None	Nenhuma
+	Eighth	Colcheia
+	Sixteenth	Semicolcheia
+	Bar width %	Largura do compasso %
+	No track.	Nenhuma faixa.
+	Track {n} of {count}	Faixa {n} de {count}
+	Name	Nome
+	Instrument	Instrumento
+	Capo	Capo
+	Frets	Casas
+	Transpose:	Transpor:
+	Strings:	Cordas:
+	Tuning preset	Afinação predefinida
+	Custom	Personalizada
+	Percussion / Drums	Percussão / Bateria
+	Drive (%)	Drive (%)
+	Low EQ (dB)	EQ graves (dB)
+	Mid EQ (dB)	EQ médios (dB)
+	High EQ (dB)	EQ agudos (dB)
+	Reverb (%)	Reverb (%)
+	Mute	Mudo
+	Solo	Solo
+	Volume %	Volume %
+	The fretboard needs a track with strings (not a drum track).	O braço precisa de uma faixa com cordas (não de bateria).
+	Fretboard ({track})	Braço ({track})
+	Root	Tônica
+	Scale	Escala
+	String	Corda
+	Fret	Casa
+	Enter note	Inserir nota
+	Fretboard: click a fret to enter that note	Braço: clique em uma casa para inserir essa nota
+	Piano: click a key to enter its pitch.	Piano: clique em uma tecla para inserir a altura.
+	MIDI pitch	Altura MIDI
+	Enter pitch	Inserir altura
+	Piano keyboard: click a key to enter its pitch	Teclado de piano: clique em uma tecla para inserir a altura
+	Drum pads enter notes on a drum track: pick a track made for drums.	Os pads inserem notas em uma faixa de bateria: escolha uma faixa de bateria.
+	{track}, bar {bar}, has notes	{track}, compasso {bar}, com notas
+	{track}, bar {bar}, empty	{track}, compasso {bar}, vazio
+	Bar {bar}, beat {beat}	Compasso {bar}, tempo {beat}
+	{prefix}, {notes}	{prefix}, {notes}
+	{text}, tied	{text}, ligada
+	dead note on string {string}	nota abafada na corda {string}
+	fret {fret} on string {string}	casa {fret} na corda {string}
+	{prefix}, rest	{prefix}, pausa
+	{prefix}, empty	{prefix}, vazio
+	Page {n} of {count}, {track}	Página {n} de {count}, {track}
+	Resize bar {n}	Redimensionar compasso {n}
+	Bar {n}	Compasso {n}
+	Chord {name}	Acorde {name}
+	Major	Maior
+	Natural Minor	Menor natural
+	Minor Pentatonic	Pentatônica menor
+	Major Pentatonic	Pentatônica maior
+	Blues	Blues
+	Dorian	Dórico
+	Phrygian	Frígio
+	Lydian	Lídio
+	Mixolydian	Mixolídio
+	Harmonic Minor	Menor harmônica
+	Melodic Minor	Menor melódica
+	Locrian	Lócrio
+	Standard E 6c	Padrão E 6c
+	Drop D	Drop D
+	Eb Standard	Eb padrão
+	D Standard	D padrão
+	Drop C	Drop C
+	Open G	Open G
+	Open D	Open D
+	DADGAD	DADGAD
+	7-String Standard	Padrão 7 cordas
+	4-String Bass	Baixo 4 cordas
+	5-String Bass	Baixo 5 cordas
+	Cavaquinho (D G B D)	Cavaquinho (D G B D)
+	Ukulele (G C E A)	Ukulele (G C E A)
+	Ukulele Baritone (D G B E)	Ukulele barítono (D G B E)
+	Mandolin (G D A E)	Bandolim (G D A E)
+	Nylon Guitar	Violão nylon
+	Steel Guitar	Violão aço
+	Jazz Guitar	Guitarra jazz
+	Clean Electric	Guitarra limpa
+	Muted Electric	Guitarra abafada
+	Overdriven Guitar	Guitarra overdrive
+	Distortion Guitar	Guitarra distorcida
+	Acoustic Bass	Baixo acústico
+	Finger Bass	Baixo (dedos)
+	Pick Bass	Baixo (palheta)
+	Fretless Bass	Baixo fretless
+	Slap Bass	Baixo slap
+	Acoustic Piano	Piano acústico
+	Hammond Organ	Órgão Hammond
+	String Ensemble	Conjunto de cordas
+	Acoustic Bass Drum	Bumbo acústico
+	Bass Drum 1	Bumbo 1
+	Side Stick	Aro de caixa (side stick)
+	Acoustic Snare	Caixa acústica
+	Hand Clap	Palmas
+	Electric Snare	Caixa elétrica
+	Low Floor Tom	Tom de chão grave
+	Closed Hi-Hat	Chimbal fechado
+	High Floor Tom	Tom de chão agudo
+	Pedal Hi-Hat	Chimbal de pedal
+	Low Tom	Tom grave
+	Open Hi-Hat	Chimbal aberto
+	Low-Mid Tom	Tom médio-grave
+	Hi-Mid Tom	Tom médio-agudo
+	Crash Cymbal 1	Prato de ataque 1
+	High Tom	Tom agudo
+	Ride Cymbal 1	Prato de condução 1
+	Chinese Cymbal	Prato chinês
+	Ride Bell	Cúpula do prato
+	Tambourine	Pandeiro
+	Splash Cymbal	Prato splash
+	Cowbell	Cowbell
+	Crash Cymbal 2	Prato de ataque 2
+	Ride Cymbal 2	Prato de condução 2
 
 # ---- end: score view and panels ----
 
