@@ -597,6 +597,7 @@
 	{track}, bar {bar}, has notes	{track}, compasso {bar}, com notas
 	{track}, bar {bar}, empty	{track}, compasso {bar}, vazio
 	Bar {bar}, beat {beat}	Compasso {bar}, tempo {beat}
+	Bar {bar}, voice {voice}, beat {beat}	Compasso {bar}, voz {voice}, tempo {beat}
 	{prefix}, {notes}	{prefix}, {notes}
 	{text}, tied	{text}, ligada
 	dead note on string {string}	nota abafada na corda {string}

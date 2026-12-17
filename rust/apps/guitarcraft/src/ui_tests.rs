@@ -166,6 +166,16 @@ fn editing_palette_switches_voices_v1_to_v4() {
 }
 
 #[test]
+fn the_screen_reader_gets_the_notes_of_every_drawn_voice() {
+    let (app, mut fixture) = window(false);
+    app.borrow_mut().state.open_bytes("voices.json", include_bytes!("../../../../fixtures/formats/json_voices.json"));
+    fixture.settle();
+    for label in ["Bar 1, beat 2, fret 3 on string 1", "Bar 1, voice 2, beat 2, fret 0 on string 5", "Bar 4, voice 3, beat 1, fret 3 on string 6"] {
+        assert!(fixture.by_label(label).is_some(), "{label}");
+    }
+}
+
+#[test]
 fn entering_a_fret_and_palette_duration_undo_and_redo() {
     let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1200.0));
     let (_, _, fret_before, dur_before) = cursor_info(&app);

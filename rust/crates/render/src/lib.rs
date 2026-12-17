@@ -177,7 +177,10 @@ pub struct BarBox {
     pub tab_top: f32,
     pub tab_line_spacing: f32,
     pub strings: i32,
+    /// The beats of voice 1.
     pub beats: Vec<BeatBox>,
+    /// The beats of voices 2 to 4 (index 1 to 3) that are drawn in this bar.
+    pub extra_voices: Vec<(usize, Vec<BeatBox>)>,
     /// How many bars this one stands for: more than one when it is a multi-bar rest.
     pub rest_bars: usize,
 }
@@ -195,9 +198,19 @@ impl BarBox {
         dx.hypot(dy)
     }
 
-    /// The beat whose centre is nearest to `x`.
-    pub fn beat_at(&self, x: f32) -> Option<usize> {
-        self.beats.iter().min_by(|a, b| (a.center_x - x).abs().total_cmp(&(b.center_x - x).abs())).map(|b| b.beat_index)
+    /// `voice` (from 0) if its own beats are in this bar, else voice 1 (0), which then stands in for it.
+    pub fn shown_voice(&self, voice: usize) -> usize {
+        if self.extra_voices.iter().any(|(v, _)| *v == voice) { voice } else { 0 }
+    }
+
+    /// The beats of [`Self::shown_voice`].
+    pub fn beats_of(&self, voice: usize) -> &[BeatBox] {
+        self.extra_voices.iter().find(|(v, _)| *v == voice).map_or(&self.beats, |(_, beats)| beats)
+    }
+
+    /// The beat of [`Self::beats_of`] the voice whose centre is nearest to `x`.
+    pub fn beat_at(&self, voice: usize, x: f32) -> Option<usize> {
+        self.beats_of(voice).iter().min_by(|a, b| (a.center_x - x).abs().total_cmp(&(b.center_x - x).abs())).map(|b| b.beat_index)
     }
 
     /// The string (1 = highest) whose line is nearest to `y`.
@@ -228,12 +241,14 @@ mod tests {
             let bars: Vec<_> = pages.iter().flat_map(|p| &p.strips).flat_map(|s| &s.bars).collect();
             assert!(!bars.is_empty(), "{}", f.name);
             for bar in bars {
-                for beat in &bar.beats {
-                    let y = bar.string_y(1);
-                    assert!(bar.contains(beat.center_x, y), "{} bar {}", f.name, bar.bar_index);
-                    assert_eq!(bar.beat_at(beat.center_x), Some(beat.beat_index));
-                    assert_eq!(bar.string_at(y), 1);
-                    assert_eq!(bar.string_at(bar.string_y(bar.strings) + 100.0), bar.strings);
+                for voice in 0..4 {
+                    for beat in bar.beats_of(voice) {
+                        let y = bar.string_y(1);
+                        assert!(bar.contains(beat.center_x, y), "{} bar {}", f.name, bar.bar_index);
+                        assert_eq!(bar.beat_at(voice, beat.center_x), Some(beat.beat_index));
+                        assert_eq!(bar.string_at(y), 1);
+                        assert_eq!(bar.string_at(bar.string_y(bar.strings) + 100.0), bar.strings);
+                    }
                 }
             }
         }

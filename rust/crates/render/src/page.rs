@@ -1177,14 +1177,15 @@ fn standard_rest(p: &mut Painter, duration: Duration, cx: f32, mid: f32) {
 }
 
 fn bar_box(bar: &BarLayout<'_>, bar_x: f32, (x_scale, rest_bars): (f32, usize), strings: i32, st: &Staves) -> BarBox {
-    let beats = bar
-        .beats
-        .iter()
-        .map(|bl| {
-            let x = bar_x + (bl.x_in_bar - 2.0) * x_scale;
-            BeatBox { beat_index: bl.beat_index, x, width: (bl.width.max(9.0) + 2.0) * x_scale, center_x: bar_x + (bl.x_in_bar + 4.5) * x_scale }
-        })
-        .collect();
+    let boxes = |beats: &[BeatLayout<'_>]| {
+        beats
+            .iter()
+            .map(|bl| {
+                let x = bar_x + (bl.x_in_bar - 2.0) * x_scale;
+                BeatBox { beat_index: bl.beat_index, x, width: (bl.width.max(9.0) + 2.0) * x_scale, center_x: bar_x + (bl.x_in_bar + 4.5) * x_scale }
+            })
+            .collect()
+    };
     BarBox {
         bar_index: bar.bar_index,
         x: bar_x,
@@ -1194,7 +1195,8 @@ fn bar_box(bar: &BarLayout<'_>, bar_x: f32, (x_scale, rest_bars): (f32, usize), 
         tab_top: st.tab_top,
         tab_line_spacing: TAB_LINE_SPACING,
         strings,
-        beats,
+        beats: boxes(&bar.beats),
+        extra_voices: bar.extra_voices.iter().map(|v| (v.voice_index, boxes(&v.beats))).collect(),
         rest_bars,
     }
 }
