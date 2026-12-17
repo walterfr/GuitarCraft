@@ -7,7 +7,7 @@ use egui::{
     WidgetInfo,
 };
 use guitarcraft_edit::{BeatSelection, ScoreCursor, ScoreEditor};
-use guitarcraft_model::{Beat, MasterBar, Note, Score};
+use guitarcraft_model::{Bar, Beat, MasterBar, Note, Score};
 use guitarcraft_notation::legend_summary;
 use guitarcraft_render::{Anchor, BarBox, Op, ScreenPage, ScreenView, TrackStrip, note_head, render_screen};
 
@@ -39,15 +39,27 @@ const LOOP_LIGHT: u32 = 0x05_9669;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Hit {
     bar: usize,
+    /// Of the voice the editor is in there, or of voice 1 where that voice is not drawn.
     beat: usize,
     string: i32,
+    /// The beat of voice 1 nearest to the pointer: playback counts in that voice.
+    playback_beat: usize,
 }
 
-/// The bar under a point (in points from the page's top left) with the nearest beat and string.
-fn hit(bars: &[BarBox], x: f32, y: f32) -> Option<Hit> {
-    let bar = bars.iter().find(|b| b.contains(x, y))?;
+/// The beat of `voice` and the string of `bar` nearest to a point, in points from the page's top left.
+fn hit(bar: &BarBox, voice: usize, x: f32, y: f32) -> Hit {
     // A bar with no beats, or a multi-bar rest, takes the cursor at its first beat.
-    Some(Hit { bar: bar.bar_index, beat: bar.beat_at(x).unwrap_or(0), string: bar.string_at(y) })
+    let beat = |voice| bar.beat_at(voice, x).unwrap_or(0);
+    Hit { bar: bar.bar_index, beat: beat(voice), string: bar.string_at(y), playback_beat: beat(0) }
+}
+
+/// The voice the editor will be in once its cursor goes from `cursor` to bar `bar` of track `track`: the same one, or the
+/// last of a bar that has fewer. Going to another track looks at the bar it was in first, as the editor does.
+fn landing_voice(score: &Score, cursor: ScoreCursor, track: usize, bar: usize) -> usize {
+    let bars = score.tracks.get(track).map_or(&[][..], |t| &t.bars);
+    let clamp = |voice: usize, bar: Option<&Bar>| voice.min(bar.map_or(0, |b| b.voices.len().saturating_sub(1)));
+    let voice = if track == cursor.track_index { cursor.voice_index } else { clamp(cursor.voice_index, bars.get(cursor.bar_index).or(bars.last())) };
+    clamp(voice, bars.get(bar))
 }
 
 fn clamp_zoom(zoom: f32) -> f32 {
@@ -59,13 +71,18 @@ fn clamped_bar_width_scale(scale: f32) -> f32 {
 }
 
 /// What a screen reader says for a note.
-fn note_label(bar: usize, beat: usize, note: &Note) -> String {
-    let text = crate::i18n::tr_fmt("{prefix}, {notes}", &[("prefix", &position_label(bar, beat)), ("notes", &note_text(note))]);
+fn note_label(bar: usize, voice: usize, beat: usize, note: &Note) -> String {
+    let text = crate::i18n::tr_fmt("{prefix}, {notes}", &[("prefix", &position_label(bar, voice, beat)), ("notes", &note_text(note))]);
     if note.is_tied { crate::i18n::tr_fmt("{text}, tied", &[("text", &text)]) } else { text }
 }
 
-fn position_label(bar: usize, beat: usize) -> String {
-    crate::i18n::tr_fmt("Bar {bar}, beat {beat}", &[("bar", &(bar + 1).to_string()), ("beat", &(beat + 1).to_string())])
+/// Voice 1 goes unnamed, as in a score with no other.
+fn position_label(bar: usize, voice: usize, beat: usize) -> String {
+    let (bar, beat) = ((bar + 1).to_string(), (beat + 1).to_string());
+    if voice == 0 {
+        return crate::i18n::tr_fmt("Bar {bar}, beat {beat}", &[("bar", &bar), ("beat", &beat)]);
+    }
+    crate::i18n::tr_fmt("Bar {bar}, voice {voice}, beat {beat}", &[("bar", &bar), ("voice", &(voice + 1).to_string()), ("beat", &beat)])
 }
 
 fn note_text(n: &Note) -> String {
@@ -78,8 +95,8 @@ fn note_text(n: &Note) -> String {
 }
 
 /// What a screen reader says for a beat: its notes, or that it is a rest or empty.
-fn beat_label(bar: usize, beat: usize, b: &Beat) -> String {
-    let prefix = position_label(bar, beat);
+fn beat_label(bar: usize, voice: usize, beat: usize, b: &Beat) -> String {
+    let prefix = position_label(bar, voice, beat);
     if b.is_rest {
         return crate::i18n::tr_fmt("{prefix}, rest", &[("prefix", &prefix)]);
     }
@@ -162,8 +179,8 @@ pub struct ScoreView {
     drag_bar: Option<BarDrag>,
     /// Whether the mouse is dragging a beat selection.
     selecting: bool,
-    /// Whether the last frame had a plain click on a beat.
-    tapped: bool,
+    /// The bar and the beat of voice 1 of the last frame's plain click.
+    tapped: Option<(usize, usize)>,
     /// Where the pages were drawn last, in screen points.
     page_rects: Vec<Rect>,
     /// The score the pages were drawn from: they are drawn again only when it, the track or the options change.
@@ -190,7 +207,7 @@ impl ScoreView {
             design_mode: false,
             drag_bar: None,
             selecting: false,
-            tapped: false,
+            tapped: None,
             page_rects: Vec::new(),
             snapshot: score.clone(),
             seen_cursor: None,
@@ -260,8 +277,9 @@ impl ScoreView {
         self.multirests
     }
 
-    /// Whether the last frame had a plain click on a beat: not a drag, not a Shift-click.
-    pub fn tapped(&self) -> bool {
+    /// The bar and the beat of voice 1 (the one playback counts in) the last frame had a plain click on: not a drag, not a
+    /// Shift-click.
+    pub fn tapped(&self) -> Option<(usize, usize)> {
         self.tapped
     }
 
@@ -370,7 +388,7 @@ impl ScoreView {
         }
         self.zoom_input(ui);
         self.paint_drum_legend(ui);
-        // The cursor and the selection are shown whichever voice they are in, over the beats of voice 1, as the Kotlin view does.
+        // The cursor and the selection are shown over the beats of the voice they are in, or of voice 1 where it is not drawn.
         let cursor = Some(editor.cursor()).filter(|c| c.track_index == self.track);
         let selection = editor.selection().filter(|s| s.track_index == self.track);
         let follow = playback.is_some() && playback != self.seen_playback;
@@ -400,9 +418,9 @@ impl ScoreView {
         } else if self.selecting {
             self.selecting = ui.input(|i| i.pointer.primary_down());
             let pointer = ui.input(|i| i.pointer.latest_pos()).filter(|_| self.selecting);
-            click = pointer.and_then(|pos| self.drag_target(&drag.pages, pos));
+            click = pointer.and_then(|pos| self.drag_target(&drag.pages, editor.cursor(), pos));
         }
-        self.tapped = !self.selecting && click.as_ref().is_some_and(|c| c.pointing == Pointing::Place);
+        self.tapped = click.as_ref().filter(|c| !self.selecting && c.pointing == Pointing::Place).map(|c| (c.hit.bar, c.hit.playback_beat));
         self.drag_bar = drag.active;
         self.page_rects = drag.pages;
         self.seen_playback = playback;
@@ -414,7 +432,7 @@ impl ScoreView {
     }
 
     /// The beat of the active track under `pos` (in screen points) on the page it is over, for a drag that left where it began.
-    fn drag_target(&self, pages: &[Rect], pos: Pos2) -> Option<Click> {
+    fn drag_target(&self, pages: &[Rect], cursor: ScoreCursor, pos: Pos2) -> Option<Click> {
         let z = self.zoom;
         let (index, rect) = pages.iter().enumerate().find(|(_, r)| r.contains(pos)).or_else(|| {
             // Above or below the sheet the drag keeps to the nearest page.
@@ -428,11 +446,8 @@ impl ScoreView {
             .iter()
             .find(|b| b.contains(p.x, p.y))
             .or_else(|| strip.bars.iter().min_by(|a, b| a.distance(p.x, p.y).total_cmp(&b.distance(p.x, p.y))))?;
-        Some(Click {
-            track_index: self.track,
-            hit: Hit { bar: bar.bar_index, beat: bar.beat_at(p.x).unwrap_or(0), string: bar.string_at(p.y) },
-            pointing: Pointing::DragTo,
-        })
+        let voice = landing_voice(&self.snapshot, cursor, self.track, bar.bar_index);
+        Some(Click { track_index: self.track, hit: hit(bar, voice, p.x, p.y), pointing: Pointing::DragTo })
     }
 
     fn apply_click(&mut self, editor: &mut ScoreEditor, click: Option<Click>) -> Option<usize> {
@@ -468,7 +483,9 @@ impl ScoreView {
         let mut click = None;
         let at = |pos: Pos2, pointing| {
             let p = (pos - rect.min) / z;
-            page.strips.iter().find_map(|s| hit(&s.bars, p.x, p.y).map(|hit| Click { track_index: s.track_index, hit, pointing }))
+            let (track_index, bar) = page.strips.iter().find_map(|s| Some((s.track_index, s.bars.iter().find(|b| b.contains(p.x, p.y))?)))?;
+            let voice = landing_voice(&self.snapshot, marks.cursor.unwrap_or_default(), track_index, bar.bar_index);
+            Some(Click { track_index, hit: hit(bar, voice, p.x, p.y), pointing })
         };
         if let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked()) {
             click = at(pos, if ui.input(|i| i.modifiers.shift) { Pointing::Extend } else { Pointing::Place });
@@ -531,23 +548,23 @@ impl ScoreView {
     fn scroll_to_target(&self, ui: &Ui, rect: Rect, strip: &TrackStrip, marks: PageMarks, clicked: bool) {
         let z = self.zoom;
         // Inside a multi-bar rest the whole bar is the place.
-        let beat_rect = |bar: &BarBox, beat: usize| {
+        let beat_rect = |bar: &BarBox, voice: usize, beat: usize| {
             if bar.rest_bars > 1 {
                 return Some(bar_rect(bar, rect.min, z));
             }
-            bar.beats.iter().find(|b| b.beat_index == beat).map(|b| beat_rect(bar, b.x, b.width, rect.min, z))
+            bar.beats_of(voice).iter().find(|b| b.beat_index == beat).map(|b| beat_rect(bar, b.x, b.width, rect.min, z))
         };
         let target = marks
             .playback
             .filter(|_| marks.follow)
             .and_then(|(b, n)| bar_of(strip, b).zip(usize::try_from(n).ok()))
-            .and_then(|(bar, n)| beat_rect(bar, n));
+            .and_then(|(bar, n)| beat_rect(bar, 0, n));
         let target = target.or_else(|| {
             marks
                 .cursor
                 .filter(|_| marks.moved && !clicked)
-                .and_then(|c| bar_of(strip, i32::try_from(c.bar_index).ok()?).zip(Some(c.beat_index)))
-                .and_then(|(bar, n)| beat_rect(bar, n))
+                .and_then(|c| bar_of(strip, i32::try_from(c.bar_index).ok()?).zip(Some(c)))
+                .and_then(|(bar, c)| beat_rect(bar, c.voice_index, c.beat_index))
         });
         if let Some(r) = target {
             ui.scroll_to_rect(r.expand(40.0), Some(Align::Center));
@@ -577,23 +594,27 @@ impl ScoreView {
                 }
                 continue;
             }
-            for beat in &bar.beats {
-                let r = beat_rect(bar, beat.x, beat.width, rect.min, z);
-                if marks.selection.is_some_and(|s| s.contains(bar.bar_index, beat.beat_index)) {
-                    painter.rect_filled(r, 2.0, AMBER.gamma_multiply(0.3));
+            if let Some(s) = marks.selection {
+                for beat in bar.beats_of(s.voice_index).iter().filter(|b| s.contains(bar.bar_index, b.beat_index)) {
+                    painter.rect_filled(beat_rect(bar, beat.x, beat.width, rect.min, z), 2.0, AMBER.gamma_multiply(0.3));
                 }
+            }
+            for beat in &bar.beats {
                 if marks.playback.is_some_and(|(b, n)| usize::try_from(b) == Ok(bar.bar_index) && usize::try_from(n) == Ok(beat.beat_index)) {
+                    let r = beat_rect(bar, beat.x, beat.width, rect.min, z);
                     painter.rect_filled(r, 0.0, playback_color.gamma_multiply(0.18));
                     let x = rect.min.x + beat.center_x * z;
                     let top = if several { rect.min.y + end(page.strips.first(), |b| b.top) * z } else { r.top() };
                     let bottom = if several { rect.min.y + end(page.strips.last(), |b| b.bottom) * z } else { r.bottom() };
                     painter.line_segment([Pos2::new(x, top), Pos2::new(x, bottom)], Stroke::new(2.0, playback_color));
                 }
-                if marks.cursor.is_some_and(|c| c.bar_index == bar.bar_index && c.beat_index == beat.beat_index) {
-                    painter.rect_stroke(r, 2.0, Stroke::new(1.5, AMBER), StrokeKind::Inside);
-                    let y = rect.min.y + bar.string_y(marks.cursor.map_or(1, |c| c.string)) * z;
-                    painter.circle_stroke(Pos2::new(rect.min.x + beat.center_x * z, y), 6.0 * z, Stroke::new(2.0, AMBER));
-                }
+            }
+            if let Some(c) = marks.cursor.filter(|c| c.bar_index == bar.bar_index)
+                && let Some(beat) = bar.beats_of(c.voice_index).iter().find(|b| b.beat_index == c.beat_index)
+            {
+                painter.rect_stroke(beat_rect(bar, beat.x, beat.width, rect.min, z), 2.0, Stroke::new(1.5, AMBER), StrokeKind::Inside);
+                let y = rect.min.y + bar.string_y(c.string) * z;
+                painter.circle_stroke(Pos2::new(rect.min.x + beat.center_x * z, y), 6.0 * z, Stroke::new(2.0, AMBER));
             }
         }
     }
@@ -637,8 +658,8 @@ impl ScoreView {
         }
     }
 
-    /// One screen reader node per bar, beat and note on screen. Only the beat under the cursor can take the keyboard
-    /// focus, so Tab stops once on the score and the focus follows the cursor.
+    /// One screen reader node per bar, and per beat and note of every drawn voice on screen. Only the beat under the
+    /// cursor can take the keyboard focus, so Tab stops once on the score and the focus follows the cursor.
     fn accessibility(&self, ui: &mut Ui, rect: Rect, strip: &TrackStrip, cursor: Option<ScoreCursor>, moved: bool) {
         let Some(track) = self.snapshot.tracks.get(self.track) else { return };
         let z = self.zoom;
@@ -652,26 +673,29 @@ impl ScoreView {
             let id = ui.scope_id().with(("bar", bar.bar_index));
             ui.interact(bar_rect, id, Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Group, true, crate::i18n::tr_fmt("Bar {n}", &[("n", &(bar.bar_index + 1).to_string())])));
-            let beats = track.bars.get(bar.bar_index).and_then(|b| b.voices.first()).map_or(&[][..], |v| &v.beats[..]);
-            for bb in &bar.beats {
-                let Some(beat) = beats.get(bb.beat_index) else { continue };
+            let voices = track.bars.get(bar.bar_index).map_or(&[][..], |b| &b.voices);
+            let drawn =
+                std::iter::once(0).chain(bar.extra_voices.iter().map(|(v, _)| *v)).flat_map(|v| bar.beats_of(v).iter().map(move |bb| (v, bb)));
+            for (voice, bb) in drawn {
+                let Some(beat) = voices.get(voice).and_then(|v| v.beats.get(bb.beat_index)) else { continue };
                 let r = beat_rect(bar, bb.x, bb.width, rect.min, z);
-                let here = cursor.is_some_and(|c| c.bar_index == bar.bar_index && c.beat_index == bb.beat_index);
+                let here =
+                    cursor.is_some_and(|c| c.bar_index == bar.bar_index && bar.shown_voice(c.voice_index) == voice && c.beat_index == bb.beat_index);
                 let (id, sense) = if here {
                     (cursor_id, Sense::focusable_noninteractive())
                 } else {
-                    (ui.scope_id().with(("beat", bar.bar_index, bb.beat_index)), Sense::hover())
+                    (ui.scope_id().with(("beat", bar.bar_index, voice, bb.beat_index)), Sense::hover())
                 };
                 let response = ui.interact(r, id, sense);
-                response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, here, beat_label(bar.bar_index, bb.beat_index, beat)));
+                response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, here, beat_label(bar.bar_index, voice, bb.beat_index, beat)));
                 if here && moved && nobody_has_focus {
                     response.request_focus();
                 }
                 for note in &beat.notes {
                     let c = Pos2::new(rect.min.x + bb.center_x * z, rect.min.y + bar.string_y(note.string) * z);
-                    let note_id = ui.scope_id().with(("note", bar.bar_index, bb.beat_index, note.string));
+                    let note_id = ui.scope_id().with(("note", bar.bar_index, voice, bb.beat_index, note.string));
                     ui.interact(Rect::from_center_size(c, Vec2::new(8.0, bar.tab_line_spacing) * z), note_id, Sense::hover())
-                        .widget_info(|| WidgetInfo::labeled(Role::Label, true, note_label(bar.bar_index, bb.beat_index, note)));
+                        .widget_info(|| WidgetInfo::labeled(Role::Label, true, note_label(bar.bar_index, voice, bb.beat_index, note)));
                 }
             }
         }
@@ -871,9 +895,9 @@ mod tests {
         let bars = &view.pages[0].strips[0].bars;
         let bar = &bars[1];
         let beat = &bar.beats[bar.beats.len() - 1];
-        let found = hit(bars, beat.center_x, bar.string_y(3) + 1.0);
-        assert_eq!(found, Some(Hit { bar: bar.bar_index, beat: beat.beat_index, string: 3 }));
-        assert_eq!(hit(bars, -50.0, -50.0), None);
+        let found = hit(bar, 0, beat.center_x, bar.string_y(3) + 1.0);
+        assert_eq!(found, Hit { bar: bar.bar_index, beat: beat.beat_index, string: 3, playback_beat: beat.beat_index });
+        assert!(!bars.iter().any(|b| b.contains(-50.0, -50.0)), "a point off the page is on no bar");
     }
 
     #[test]
@@ -885,7 +909,7 @@ mod tests {
         let bar = view.pages[1].strips[2].bars[0].clone();
         let (x, y) = (bar.beats[0].center_x, bar.string_y(2));
         let strips = &view.pages[1].strips;
-        let found: Vec<_> = strips.iter().filter_map(|s| Some((s.track_index, hit(&s.bars, x, y)?))).collect();
+        let found: Vec<_> = strips.iter().filter_map(|s| Some((s.track_index, hit(s.bars.iter().find(|b| b.contains(x, y))?, 0, x, y)))).collect();
         assert_eq!(found.len(), 1, "no two tracks answer the same click");
         let (track_index, hit) = found[0];
         assert_eq!(view.apply_click(&mut editor, Some(Click { track_index, hit, pointing: Pointing::Place })), Some(2));
@@ -921,13 +945,14 @@ mod tests {
     fn screen_reader_names_give_bar_beat_fret_and_string() {
         crate::i18n::set_thread_language(Some(crate::i18n::LanguageChoice::En));
         let note = Note { string: 2, fret: 5, ..Note::default() };
-        assert_eq!(note_label(2, 1, &note), "Bar 3, beat 2, fret 5 on string 2");
+        assert_eq!(note_label(2, 0, 1, &note), "Bar 3, beat 2, fret 5 on string 2");
         let beat = Beat { notes: vec![note, Note { string: 3, fret: 7, ..Note::default() }], ..Beat::default() };
-        assert_eq!(beat_label(2, 1, &beat), "Bar 3, beat 2, fret 5 on string 2, fret 7 on string 3");
-        assert_eq!(beat_label(0, 0, &Beat { is_rest: true, ..Beat::default() }), "Bar 1, beat 1, rest");
+        assert_eq!(beat_label(2, 0, 1, &beat), "Bar 3, beat 2, fret 5 on string 2, fret 7 on string 3");
+        assert_eq!(beat_label(0, 0, 0, &Beat { is_rest: true, ..Beat::default() }), "Bar 1, beat 1, rest");
+        assert_eq!(note_label(2, 1, 0, &Note { string: 6, fret: 0, ..Note::default() }), "Bar 3, voice 2, beat 1, fret 0 on string 6");
         crate::i18n::set_thread_language(Some(crate::i18n::LanguageChoice::PtBr));
         assert_eq!(
-            note_label(2, 1, &Note { string: 2, fret: 5, is_tied: true, ..Note::default() }),
+            note_label(2, 0, 1, &Note { string: 2, fret: 5, is_tied: true, ..Note::default() }),
             "Compasso 3, tempo 2, casa 5 na corda 2, ligada"
         );
         crate::i18n::set_thread_language(None);
@@ -1069,8 +1094,8 @@ mod tests {
         let strip = &view.pages[0].strips[0];
         assert!(strip.bars.len() < all);
         let rest = strip.bars.iter().find(|b| b.rest_bars > 1).unwrap();
-        let found = hit(&strip.bars, rest.x + rest.width / 2.0, rest.string_y(2));
-        assert_eq!(found, Some(Hit { bar: 1, beat: 0, string: 2 }), "the cursor goes to the rest's first bar");
+        let found = hit(rest, 0, rest.x + rest.width / 2.0, rest.string_y(2));
+        assert_eq!(found, Hit { bar: 1, beat: 0, string: 2, playback_beat: 0 }, "the cursor goes to the rest's first bar");
         assert_eq!(bar_of(strip, 5).map(|b| b.bar_index), Some(1), "playback in the fifth bar shows on the rest");
         assert_eq!(bar_of(strip, 7).map(|b| b.bar_index), Some(7));
         view.toggle_multirests();
@@ -1089,11 +1114,11 @@ mod tests {
         editor.select_voice(1);
         let mut view = ScoreView::new(&score, 0);
         let bar = view.pages[0].strips[0].bars[1].clone();
-        let click = Click { track_index: 0, hit: Hit { bar: bar.bar_index, beat: 0, string: 2 }, pointing: Pointing::Place };
+        let click = Click { track_index: 0, hit: Hit { bar: bar.bar_index, beat: 0, string: 2, playback_beat: 0 }, pointing: Pointing::Place };
         assert_eq!(view.apply_click(&mut editor, Some(click)), None);
         let c = editor.cursor();
         assert_eq!((c.voice_index, c.bar_index, c.beat_index, c.string), (1, bar.bar_index, 0, 2));
-        let extend = Click { track_index: 0, hit: Hit { bar: bar.bar_index, beat: 1, string: 2 }, pointing: Pointing::Extend };
+        let extend = Click { track_index: 0, hit: Hit { bar: bar.bar_index, beat: 1, string: 2, playback_beat: 1 }, pointing: Pointing::Extend };
         view.apply_click(&mut editor, Some(extend));
         assert!(editor.selection().is_some_and(|s| s.voice_index == 1), "the selection is in voice 2");
 
@@ -1128,22 +1153,89 @@ mod tests {
         frame(&mut harness, &mut view, &mut editor, vec![button(to, true)]);
         frame(&mut harness, &mut view, &mut editor, vec![button(to, false)]);
         assert!(editor.selection().is_none());
-        assert!(view.tapped(), "a click asks playback to go there");
+        assert_eq!(view.tapped(), Some((2, 1)), "a click asks playback to go there");
         assert_eq!((editor.cursor().bar_index, editor.cursor().beat_index), (2, 1));
 
         // Press on one beat, drag to another.
         frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(from)]);
         frame(&mut harness, &mut view, &mut editor, vec![button(from, true)]);
         frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(from + Vec2::new(12.0, 0.0))]);
-        assert!(!view.tapped(), "a drag does not move playback");
+        assert_eq!(view.tapped(), None, "a drag does not move playback");
         frame(&mut harness, &mut view, &mut editor, vec![egui::Event::PointerMoved(to)]);
-        assert!(!view.tapped());
+        assert_eq!(view.tapped(), None);
         frame(&mut harness, &mut view, &mut editor, Vec::new());
         frame(&mut harness, &mut view, &mut editor, vec![button(to, false)]);
         let selection = editor.selection().expect("the drag selects");
         assert_eq!((selection.start().bar_index, selection.start().beat_index), (0, 0));
         assert_eq!((selection.end().bar_index, selection.end().beat_index), (2, 1));
         assert!(!view.selecting, "the button is up");
+    }
+
+    /// Bar 1: four quarters over two halves in voice 2. Bar 2: a whole note over eight eighths. Bar 6 has voice 1 only.
+    fn four_voices() -> Score {
+        let bytes = include_bytes!("../../../../fixtures/formats/json_voices.json");
+        guitarcraft_engine::Document::from_bytes(bytes).unwrap().score().clone()
+    }
+
+    fn click_at(harness: &mut Harness, view: &mut ScoreView, editor: &mut ScoreEditor, pos: Pos2) {
+        let button = |pressed| egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        harness.frame(view, editor, vec![egui::Event::PointerMoved(pos)], None);
+        harness.frame(view, editor, vec![button(true)], None);
+        harness.frame(view, editor, vec![button(false)], None);
+    }
+
+    #[test]
+    fn clicks_and_the_cursor_use_the_beats_of_the_voice_the_editor_is_in() {
+        let score = four_voices();
+        let mut editor = ScoreEditor::new(score.clone(), ScoreCursor::default());
+        editor.select_voice(1);
+        let mut view = ScoreView::new(&score, 0);
+        let mut harness = Harness::new();
+        harness.settle(&mut view, &mut editor, None);
+        let (origin, z) = (view.page_rects[0].min, view.zoom());
+        let bar = |view: &ScoreView, i: usize| view.pages[0].strips[0].bars[i].clone();
+        let at = |bar: &BarBox, beat: &guitarcraft_render::BeatBox| origin + Vec2::new(beat.center_x, bar.string_y(5)) * z;
+        let place = |e: &ScoreEditor| (e.cursor().voice_index, e.cursor().bar_index, e.cursor().beat_index);
+
+        let first = bar(&view, 0);
+        let half = first.beats_of(1)[1].clone();
+        assert_ne!(half.center_x, first.beats[1].center_x, "the second half is not at the second quarter");
+        click_at(&mut harness, &mut view, &mut editor, at(&first, &half));
+        assert_eq!(place(&editor), (1, 0, 1));
+        assert_eq!(view.tapped(), Some((0, 2)), "playback goes to the third quarter, where that half starts");
+        let shapes = harness.settle(&mut view, &mut editor, None);
+        let rings: Vec<f32> =
+            shapes.iter().filter(|s| matches!(s, Shape::Circle(c) if c.stroke.color == AMBER)).map(|s| s.visual_bounding_rect().center().x).collect();
+        assert!(rings.len() == 1 && (rings[0] - at(&first, &half).x).abs() < 1.0, "one cursor, on the half note: {rings:?}");
+
+        let second = bar(&view, 1);
+        let eighth = second.beats_of(1)[6].clone();
+        click_at(&mut harness, &mut view, &mut editor, at(&second, &eighth));
+        assert_eq!(place(&editor), (1, 1, 6), "a beat voice 1 does not have");
+        let drag = view.drag_target(&view.page_rects, editor.cursor(), at(&second, &second.beats_of(1)[3]));
+        view.apply_click(&mut editor, drag);
+        let wash = AMBER.gamma_multiply(0.3);
+        assert_eq!(filled_with(&harness.settle(&mut view, &mut editor, None), wash), 4, "the fourth to the seventh eighth");
+
+        // A bar without voice 2 takes the beats of voice 1.
+        let last = bar(&view, 5);
+        let click = view.drag_target(&view.page_rects, editor.cursor(), at(&last, &last.beats[3])).unwrap();
+        assert_eq!((click.hit.bar, click.hit.beat), (5, 3));
+    }
+
+    #[test]
+    fn a_click_on_another_track_counts_beats_in_the_voice_the_editor_lands_in() {
+        let mut score = four_voices();
+        let mut other = score.tracks[0].clone();
+        other.bars[1].voices.truncate(1);
+        score.tracks.push(other);
+        // From voice 2 of bar 2, where the other track has voice 1 only, a click on its bar 1 is a click in voice 1.
+        let mut editor = ScoreEditor::new(score.clone(), ScoreCursor { bar_index: 1, voice_index: 1, ..ScoreCursor::default() });
+        let cursor = editor.cursor();
+        editor.select_track(1);
+        editor.set_cursor(0, 0, 1);
+        assert_eq!(landing_voice(&score, cursor, 1, 0), editor.cursor().voice_index);
+        assert_eq!(landing_voice(&score, cursor, 0, 0), 1);
     }
 
     #[test]
