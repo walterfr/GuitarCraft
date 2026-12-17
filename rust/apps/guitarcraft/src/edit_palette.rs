@@ -126,16 +126,20 @@ fn toggle(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, label: &str
 }
 
 fn action_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    Button::new(label.to_owned()).enabled(enabled).show(ui).clicked()
+    Button::new(crate::i18n::tr(label)).enabled(enabled).show(ui).clicked()
 }
 
 /// A row of toggles under an optional heading; returns the index of the clicked one.
 fn group(ui: &mut Ui, scope: &str, heading: &str, buttons: &[(&str, bool, bool)]) -> Option<usize> {
     if !heading.is_empty() {
-        ui.label(heading);
+        ui.label(crate::i18n::tr(heading));
     }
     ui.horizontal_wrapped(|ui| {
-        buttons.iter().enumerate().filter_map(|(i, (label, on, enabled))| toggle(ui, (scope, heading, i), label, *on, *enabled).then_some(i)).last()
+        buttons
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (label, on, enabled))| toggle(ui, (scope, heading, i), &crate::i18n::tr(label), *on, *enabled).then_some(i))
+            .last()
     })
     .inner
 }
@@ -431,14 +435,14 @@ pub fn show(ui: &mut Ui, doc: &Document) -> Outcome {
                 ui.strong(format!("[{chord}]"));
             }
         });
-        Section::new("Voices & History").show(ui, |ui, _| section_voices(ui, doc, &mut out));
-        Section::new("Duration & Rhythm").show(ui, |ui, _| section_duration(ui, doc, beat, &mut out));
-        Section::new("Frets & Beats").show(ui, |ui, _| section_frets(ui, doc, note, &mut out));
-        Section::new("Effects & Articulations").show(ui, |ui, _| section_effects(ui, doc, beat, note, &mut out));
-        Section::new("Grace & Fingering").show(ui, |ui, _| section_grace_fingering(ui, doc, note, &mut out));
-        Section::new("Dynamics").show(ui, |ui, _| section_dynamics(ui, doc, beat, &mut out));
-        Section::new("Text & Chord").show(ui, |ui, _| section_text_chord(ui, doc, beat, &mut out));
-        Section::new("Bar Tools").show(ui, |ui, _| section_bars(ui, doc, &mut out));
+        Section::new(crate::i18n::tr("Voices & History")).show(ui, |ui, _| section_voices(ui, doc, &mut out));
+        Section::new(crate::i18n::tr("Duration & Rhythm")).show(ui, |ui, _| section_duration(ui, doc, beat, &mut out));
+        Section::new(crate::i18n::tr("Frets & Beats")).show(ui, |ui, _| section_frets(ui, doc, note, &mut out));
+        Section::new(crate::i18n::tr("Effects & Articulations")).show(ui, |ui, _| section_effects(ui, doc, beat, note, &mut out));
+        Section::new(crate::i18n::tr("Grace & Fingering")).show(ui, |ui, _| section_grace_fingering(ui, doc, note, &mut out));
+        Section::new(crate::i18n::tr("Dynamics")).show(ui, |ui, _| section_dynamics(ui, doc, beat, &mut out));
+        Section::new(crate::i18n::tr("Text & Chord")).show(ui, |ui, _| section_text_chord(ui, doc, beat, &mut out));
+        Section::new(crate::i18n::tr("Bar Tools")).show(ui, |ui, _| section_bars(ui, doc, &mut out));
     });
     out
 }

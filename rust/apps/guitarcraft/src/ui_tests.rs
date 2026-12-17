@@ -373,3 +373,43 @@ fn inspector_switches_tabs_and_resets_track_fx() {
     click_label(&mut fixture, "Song tab");
     assert!(fixture.by_label("Tempo (BPM)").is_some(), "Song tab restores song/bar properties");
 }
+
+#[test]
+fn view_menu_toggles_score_canvas_modes() {
+    let (app, mut fixture) = window(true);
+    assert!(app.borrow().state.open.as_ref().is_some_and(|o| o.view.show_chord_diagrams()));
+    click_label(&mut fixture, "View");
+    click_label(&mut fixture, "Hide chord diagrams");
+    assert!(app.borrow().state.open.as_ref().is_some_and(|o| !o.view.show_chord_diagrams()));
+
+    click_label(&mut fixture, "View");
+    click_label(&mut fixture, "Multi-track view");
+    assert!(app.borrow().state.open.as_ref().is_some_and(|o| o.view.show_all_tracks()));
+
+    click_label(&mut fixture, "View");
+    click_label(&mut fixture, "Horizontal view");
+    assert!(app.borrow().state.open.as_ref().is_some_and(|o| o.view.horizontal_mode()));
+
+    click_label(&mut fixture, "View");
+    click_label(&mut fixture, "Design mode");
+    assert!(app.borrow().state.open.as_ref().is_some_and(|o| o.view.design_mode()));
+}
+
+#[test]
+fn portuguese_language_translates_palette_and_inspector_headers() {
+    let (app, mut fixture) = window_sized(true, Vec2::new(1400.0, 1600.0));
+    let initial_pref = app.borrow().state.files.prefs().language.clone();
+
+    click_label(&mut fixture, "Language");
+    click_label(&mut fixture, "Português (Brasil)");
+    press(&mut fixture, Key::F2, Modifiers::NONE);
+    press(&mut fixture, Key::F5, Modifiers::NONE);
+
+    assert!(fixture.by_label("Vozes e Histórico").is_some(), "Editing palette header translates");
+    assert!(fixture.by_label("Aba Música").is_some(), "Inspector Song tab translates");
+    assert!(fixture.by_label("Aba Faixa").is_some(), "Inspector Track tab translates");
+
+    click_label(&mut fixture, "Idioma");
+    click_label(&mut fixture, "Inglês");
+    app.borrow_mut().state.change_prefs(|p| p.language = initial_pref);
+}

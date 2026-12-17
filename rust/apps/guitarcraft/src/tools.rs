@@ -1,10 +1,11 @@
 //! The tools panel: backing track, microphone tuner and a standalone metronome with tap tempo.
 
+use crate::panels::{AMBER, INK};
 use crate::transport::{BackingState, Transport, click_sequence};
 use craft_ui::buttons::{Button, ToggleButton};
 use craft_ui::contract::{Bind, Props as _, Show as _};
 use craft_ui::form::SliderField;
-use egui::{Color32, Sense, Stroke, Ui, Vec2};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 use guitarcraft_audio_out::{AudioIn, AudioOut};
 use guitarcraft_playback::{BackingTrack, Player, PluckSynth};
 use guitarcraft_tuner::{A4_HZ, PRESETS, TunerReading, YinPitchDetector};
@@ -34,6 +35,26 @@ impl TapTempo {
         let first = *self.taps.first()?;
         let intervals = self.taps.len().checked_sub(1).filter(|&n| n > 0)?;
         Some(60.0 * intervals as f64 / (now_s - first)).filter(|bpm| bpm.is_finite())
+    }
+}
+
+/// Tuning accuracy zone derived from cents offset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CentsZone {
+    InTune,
+    Near,
+    OutOfTune,
+}
+
+/// Classifies `cents_off` into in-tune (`<= 5`), near (`<= 15`), or out-of-tune.
+pub fn cents_zone(cents_off: f32) -> CentsZone {
+    let abs = cents_off.abs();
+    if abs <= 5.0 {
+        CentsZone::InTune
+    } else if abs <= 15.0 {
+        CentsZone::Near
+    } else {
+        CentsZone::OutOfTune
     }
 }
 
@@ -158,6 +179,7 @@ impl Tools {
                 }
             }
         });
+        target_string_pills(ui, self.tuning, self.reading.as_ref());
         if let Some(input) = &self.tuner {
             let detector = YinPitchDetector { sample_rate: i32::try_from(input.sample_rate()).unwrap_or(44100), ..YinPitchDetector::default() };
             if let Some(reading) = detector.detect(&input.latest(4096), a4) {
@@ -170,7 +192,7 @@ impl Tools {
         match (&self.reading, self.tuner.is_some()) {
             (Some(r), _) => {
                 ui.label(format!("{}{} · {:.1} Hz · {:+.0} cents · {}", r.note_name, r.octave, r.frequency_hz, r.cents_off, cents_word(r)));
-                needle(ui, r.cents_off);
+                cents_meter(ui, r.cents_off);
                 if let Some(preset) = PRESETS.get(self.tuning) {
                     let nearest = preset.midi_pitches.iter().zip(preset.string_labels).min_by_key(|(m, _)| (**m - r.midi_note).abs());
                     if let Some((_, label)) = nearest {
@@ -243,16 +265,75 @@ fn cents_word(r: &TunerReading) -> &'static str {
     }
 }
 
-/// A -50..+50 cents scale with a marker; the number is also written next to it.
-fn needle(ui: &mut Ui, cents: f32) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(360.0), 22.0), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Tuner needle, {cents:+.0} cents")));
-    let text = ui.visuals().text_color();
+const ZONE_GREEN: Color32 = Color32::from_rgb(0x3D, 0xA8, 0x62);
+const ZONE_RED: Color32 = Color32::from_rgb(0xD9, 0x4E, 0x4E);
+
+fn zone_color(zone: CentsZone) -> Color32 {
+    match zone {
+        CentsZone::InTune => ZONE_GREEN,
+        CentsZone::Near => AMBER,
+        CentsZone::OutOfTune => ZONE_RED,
+    }
+}
+
+fn target_string_pills(ui: &mut Ui, preset_index: usize, reading: Option<&TunerReading>) {
+    let Some(preset) = PRESETS.get(preset_index) else { return };
+    let nearest = reading.and_then(|r| preset.midi_pitches.iter().enumerate().min_by_key(|(_, m)| (*m - r.midi_note).abs()).map(|(i, _)| i));
+    ui.horizontal_wrapped(|ui| {
+        for (i, label) in preset.string_labels.iter().enumerate().rev() {
+            let active = nearest == Some(i);
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(34.0, 20.0), Sense::hover());
+            let v = ui.visuals();
+            let fill = if active { AMBER } else { v.faint_bg_color };
+            let border = if active { Stroke::new(1.5, INK) } else { Stroke::new(1.0, v.text_color().gamma_multiply(0.35)) };
+            let fg = if active { INK } else { v.text_color() };
+            let p = ui.painter();
+            p.rect(rect, 10.0, fill, border, StrokeKind::Inside);
+            p.text(rect.center(), Align2::CENTER_CENTER, *label, FontId::proportional(11.0), fg);
+        }
+    });
+}
+
+/// A -50..+50 cents visual meter gauge with color zones, ticks, center triangle and needle.
+fn cents_meter(ui: &mut Ui, cents: f32) {
+    let width = 260.0_f32.min(ui.available_width().max(240.0));
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("Tuner needle, {cents:+.0} cents")));
+    let v = ui.visuals();
+    let text = v.text_color();
     let p = ui.painter();
-    p.rect_stroke(rect, 2.0, Stroke::new(1.0, text), egui::StrokeKind::Inside);
-    p.line_segment([rect.center_top(), rect.center_bottom()], Stroke::new(1.0, text));
-    let x = rect.center().x + cents.clamp(-50.0, 50.0) / 50.0 * rect.width() / 2.0;
-    p.rect_filled(egui::Rect::from_center_size(egui::pos2(x, rect.center().y), Vec2::new(5.0, rect.height())), 1.0, ui.visuals().selection.bg_fill);
+    p.rect(rect, 4.0, v.extreme_bg_color, Stroke::new(1.0, text.gamma_multiply(0.4)), StrokeKind::Inside);
+
+    let band = Rect::from_min_max(Pos2::new(rect.left() + 14.0, rect.top() + 14.0), Pos2::new(rect.right() - 14.0, rect.top() + 21.0));
+    let map_x = |c: f32| band.center().x + c.clamp(-50.0, 50.0) / 50.0 * (band.width() / 2.0);
+    for (lo, hi, color) in [
+        (-50.0, -15.0, ZONE_RED.gamma_multiply(0.75)),
+        (-15.0, -5.0, AMBER.gamma_multiply(0.85)),
+        (-5.0, 5.0, ZONE_GREEN),
+        (5.0, 15.0, AMBER.gamma_multiply(0.85)),
+        (15.0, 50.0, ZONE_RED.gamma_multiply(0.75)),
+    ] {
+        let seg = Rect::from_min_max(Pos2::new(map_x(lo), band.top()), Pos2::new(map_x(hi), band.bottom()));
+        p.rect_filled(seg, 0.0, color);
+    }
+
+    let cx = map_x(0.0);
+    p.add(Shape::convex_polygon(
+        vec![Pos2::new(cx - 4.0, rect.top() + 4.0), Pos2::new(cx + 4.0, rect.top() + 4.0), Pos2::new(cx, rect.top() + 12.0)],
+        text,
+        Stroke::NONE,
+    ));
+
+    for (val, label) in [(-50.0, "-50"), (-25.0, "-25"), (0.0, "0"), (25.0, "+25"), (50.0, "+50")] {
+        let tx = map_x(val);
+        p.line_segment([Pos2::new(tx, band.bottom() + 1.0), Pos2::new(tx, band.bottom() + 5.0)], Stroke::new(1.0, text.gamma_multiply(0.7)));
+        p.text(Pos2::new(tx, rect.bottom() - 7.0), Align2::CENTER_CENTER, label, FontId::proportional(9.0), text.gamma_multiply(0.8));
+    }
+
+    let nx = map_x(cents);
+    let accent = zone_color(cents_zone(cents));
+    p.line_segment([Pos2::new(nx, rect.top() + 7.0), Pos2::new(nx, band.bottom() + 4.0)], Stroke::new(2.5, text));
+    p.circle_filled(Pos2::new(nx, band.center().y), 4.0, accent);
 }
 
 fn waveform(ui: &mut Ui, peaks: &[f32], fraction: Option<f32>) {
@@ -292,5 +373,16 @@ mod tests {
     fn backing_peaks_follow_the_loudest_channel() {
         let track = BackingTrack { rate: 100, left: vec![0.5, 0.0, 0.0, 0.0], right: vec![0.0, 0.0, -0.9, 0.0] };
         assert_eq!(peaks(&track, 2), [0.5, 0.9]);
+    }
+
+    #[test]
+    fn cents_zone_classifies_in_tune_near_and_out_of_tune() {
+        assert_eq!(cents_zone(0.0), CentsZone::InTune);
+        assert_eq!(cents_zone(-5.0), CentsZone::InTune);
+        assert_eq!(cents_zone(5.0), CentsZone::InTune);
+        assert_eq!(cents_zone(-10.0), CentsZone::Near);
+        assert_eq!(cents_zone(15.0), CentsZone::Near);
+        assert_eq!(cents_zone(-15.1), CentsZone::OutOfTune);
+        assert_eq!(cents_zone(32.0), CentsZone::OutOfTune);
     }
 }

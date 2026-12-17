@@ -150,7 +150,7 @@ fn active_tab(ui: &mut Ui) -> Tab {
     ui.horizontal(|ui| {
         for (candidate, label) in [(Tab::Song, "Song tab"), (Tab::Track, "Track tab")] {
             let mut on = tab == candidate;
-            ToggleButton::new(label, Bind::bound(&mut on)).id_salt(("inspector-tab", label)).show(ui);
+            ToggleButton::new(crate::i18n::tr(label), Bind::bound(&mut on)).id_salt(("inspector-tab", label)).show(ui);
             if on && tab != candidate {
                 tab = candidate;
             }
@@ -162,8 +162,8 @@ fn active_tab(ui: &mut Ui) -> Tab {
 
 fn song_tab(ui: &mut Ui, doc: &mut Document) -> bool {
     let mut edited = false;
-    Section::new("Song Information").show(ui, |ui, _| edited |= song_info(ui, doc));
-    let bar_title = format!("Bar {} Properties", doc.editor().cursor().bar_index + 1);
+    Section::new(crate::i18n::tr("Song Information")).show(ui, |ui, _| edited |= song_info(ui, doc));
+    let bar_title = format!("{} {}", crate::i18n::tr("Bar"), doc.editor().cursor().bar_index + 1);
     Section::new(bar_title).show(ui, |ui, _| edited |= bar_properties(ui, doc));
     edited
 }
@@ -344,16 +344,16 @@ fn track_tab(ui: &mut Ui, doc: &mut Document) -> Outcome {
         return Outcome::default();
     }
     let mut outcome = Outcome::default();
-    Section::new("Manage Track").show(ui, |ui, _| outcome = manage_track(ui, doc));
+    Section::new(crate::i18n::tr("Manage Track")).show(ui, |ui, _| outcome = manage_track(ui, doc));
     let index = doc.editor().cursor().track_index;
     let Some(track) = doc.score().tracks.get(index).cloned() else {
         ui.label("No track.");
         return outcome;
     };
-    Section::new("Track & Instrument").show(ui, |ui, _| outcome.edited |= track_instrument(ui, doc, index, &track));
-    Section::new("Track Effects (Amp & Pedalboard)").show(ui, |ui, _| outcome.edited |= fx_pedalboard(ui, doc, index, track.fx));
+    Section::new(crate::i18n::tr("Track & Instrument")).show(ui, |ui, _| outcome.edited |= track_instrument(ui, doc, index, &track));
+    Section::new(crate::i18n::tr("Track Effects (Amp & Pedalboard)")).show(ui, |ui, _| outcome.edited |= fx_pedalboard(ui, doc, index, track.fx));
     if !track.is_percussion {
-        Section::new("Tuning").show(ui, |ui, _| outcome.edited |= track_tuning(ui, doc, &track.strings));
+        Section::new(crate::i18n::tr("Tuning")).show(ui, |ui, _| outcome.edited |= track_tuning(ui, doc, &track.strings));
     }
     outcome
 }

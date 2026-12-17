@@ -9,6 +9,10 @@ const PT_BR_CATALOG: &str = include_str!("../i18n/pt-BR.tsv");
 static EMBEDDED: &Embedded = &[("pt-BR", "", PT_BR_CATALOG)];
 static LANGUAGE: RwLock<LanguageChoice> = RwLock::new(LanguageChoice::Auto);
 
+thread_local! {
+    static THREAD_LANG: std::cell::Cell<Option<LanguageChoice>> = const { std::cell::Cell::new(None) };
+}
+
 /// User-selectable interface language.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LanguageChoice {
@@ -74,10 +78,19 @@ pub fn set_language(choice: LanguageChoice) {
     *LANGUAGE.write().unwrap_or_else(PoisonError::into_inner) = choice;
 }
 
-/// Returns the active interface language choice.
-#[cfg(test)]
+/// Returns the global interface language choice.
 pub fn language() -> LanguageChoice {
     *LANGUAGE.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Sets a thread-local language override (`None` falls back to the global language).
+pub fn set_thread_language(choice: Option<LanguageChoice>) {
+    THREAD_LANG.with(|lang| lang.set(choice));
+}
+
+/// Returns the active interface language for the current thread.
+pub fn active_language() -> LanguageChoice {
+    THREAD_LANG.with(|lang| lang.get()).unwrap_or_else(language)
 }
 
 /// Translates `source` for an explicit `choice`, falling back to `source`.
@@ -88,9 +101,8 @@ pub fn tr_for(choice: LanguageChoice, source: &str) -> String {
 }
 
 /// Translates `source` in the active language, falling back to `source`.
-#[cfg(test)]
 pub fn tr(source: &str) -> String {
-    tr_for(language(), source)
+    tr_for(active_language(), source)
 }
 
 #[cfg(test)]
@@ -101,10 +113,10 @@ mod tests {
     static GLOBAL_LANG_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
-    fn pt_br_catalog_parses_cleanly_with_at_least_40_entries() {
+    fn pt_br_catalog_parses_cleanly_with_at_least_150_entries() {
         let (entries, problems) = craft_i18n::catalog::parse(PT_BR_CATALOG, craft_i18n::plural_forms("pt-BR"));
         assert!(problems.is_empty(), "catalog problems: {problems:?}");
-        assert!(entries.len() >= 40, "expected >= 40 entries, got {}", entries.len());
+        assert!(entries.len() >= 150, "expected >= 150 entries, got {}", entries.len());
         assert!(engine().check_all().is_empty(), "engine problems: {:?}", engine().check_all());
     }
 
@@ -148,6 +160,26 @@ mod tests {
         assert_eq!(tr("Language"), "Idioma");
         assert_eq!(tr("Chord library"), "Biblioteca de acordes");
         assert_eq!(tr("Untranslated string"), "Untranslated string");
+
+        set_language(prev);
+    }
+
+    #[test]
+    fn thread_language_override_isolates_tr_without_mutating_global() {
+        let _guard = GLOBAL_LANG_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let prev = language();
+
+        set_language(LanguageChoice::En);
+        set_thread_language(Some(LanguageChoice::PtBr));
+        assert_eq!(language(), LanguageChoice::En);
+        assert_eq!(active_language(), LanguageChoice::PtBr);
+        assert_eq!(tr("View"), "Exibir");
+        assert_eq!(tr("Show chord diagrams"), "Mostrar diagramas de acordes");
+
+        set_thread_language(None);
+        assert_eq!(language(), LanguageChoice::En);
+        assert_eq!(active_language(), LanguageChoice::En);
+        assert_eq!(tr("View"), "View");
 
         set_language(prev);
     }

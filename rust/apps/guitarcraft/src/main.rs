@@ -214,12 +214,24 @@ impl State {
                     self.transport.set_loop(Some((bar(from), bar(to))));
                 }
             }
-            ViewCmd::ZoomIn | ViewCmd::ZoomOut | ViewCmd::Standard => {
+            ViewCmd::ZoomIn
+            | ViewCmd::ZoomOut
+            | ViewCmd::Standard
+            | ViewCmd::ChordDiagrams
+            | ViewCmd::AllTracks
+            | ViewCmd::FocusTrack
+            | ViewCmd::Horizontal
+            | ViewCmd::DesignMode => {
                 if let Some(open) = &mut self.open {
                     match cmd {
                         ViewCmd::ZoomIn => open.view.zoom_in(),
                         ViewCmd::ZoomOut => open.view.zoom_out(),
-                        _ => open.view.toggle_standard(),
+                        ViewCmd::Standard => open.view.toggle_standard(),
+                        ViewCmd::ChordDiagrams => open.view.toggle_chord_diagrams(),
+                        ViewCmd::AllTracks => open.view.toggle_all_tracks(),
+                        ViewCmd::FocusTrack => open.view.toggle_focus_active_track(),
+                        ViewCmd::Horizontal => open.view.toggle_horizontal_mode(),
+                        _ => open.view.toggle_design_mode(),
                     }
                 }
             }
@@ -332,6 +344,11 @@ enum ViewCmd {
     ZoomIn,
     ZoomOut,
     Standard,
+    ChordDiagrams,
+    AllTracks,
+    FocusTrack,
+    Horizontal,
+    DesignMode,
     Track(usize),
     Inspector,
     Panels,
@@ -365,31 +382,56 @@ fn dialog_shortcut(kind: dialogs::Open) -> Option<&'static str> {
     }
 }
 
-fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
-    let picked = Cell::new(None);
+fn view_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTitle<'a> {
     let open = state.open.as_ref();
     let has = open.is_some();
     let (zoom, standard) = open.map_or((1.0, true), |o| (o.view.zoom(), o.view.standard()));
+    let (chords, all_tracks, focus, horiz, design) = open.map_or((true, false, false, false, false), |o| {
+        (o.view.show_chord_diagrams(), o.view.show_all_tracks(), o.view.focus_active_track(), o.view.horizontal_mode(), o.view.design_mode())
+    });
     let (track, tracks) = open.map_or((0, 0), |o| (o.track, o.doc.score().tracks.len()));
     let selection = open.is_some_and(|o| o.doc.editor().selection().is_some());
     let dark = state.files.prefs().dark_paper;
-    let active_lang = state.language_choice();
     let (inspector, dock, tools) = (state.docks.inspector, state.docks.dock.is_some(), state.tools_open);
-    let view = MenuTitle::new(state.tr("View"), |ui| {
-        let p = &picked;
-        menu_item(ui, p, state.tr("Zoom in"), None, has && zoom < score_view::ZOOM_MAX, ViewCmd::ZoomIn);
-        menu_item(ui, p, state.tr(if dark { "Light paper" } else { "Dark paper" }), None, true, ViewCmd::Paper);
-        menu_item(ui, p, state.tr("Zoom out"), None, has && zoom > score_view::ZOOM_MIN, ViewCmd::ZoomOut);
-        let notation = if standard { "Hide standard notation" } else { "Show standard notation" };
-        menu_item(ui, p, state.tr(notation), None, has, ViewCmd::Standard);
-        menu_item(ui, p, state.tr("Previous track"), None, track > 0, ViewCmd::Track(track.saturating_sub(1)));
-        menu_item(ui, p, state.tr("Next track"), None, track + 1 < tracks, ViewCmd::Track(track + 1));
-        menu_item(ui, p, state.tr(if inspector { "Hide inspector" } else { "Show inspector" }), Some("F5"), has, ViewCmd::Inspector);
-        menu_item(ui, p, state.tr(if dock { "Hide panels" } else { "Show panels" }), Some("F9"), has, ViewCmd::Panels);
-        menu_item(ui, p, state.tr(if tools { "Hide tools" } else { "Show tools" }), None, true, ViewCmd::Tools);
-        menu_item(ui, p, state.tr("Loop the selected bars"), None, selection, ViewCmd::LoopSelection);
-        menu_item(ui, p, state.tr("Stop looping"), None, has, ViewCmd::ClearLoop);
-    });
+    MenuTitle::new(state.tr("View"), move |ui| {
+        menu_item(ui, picked, state.tr("Zoom in"), None, has && zoom < score_view::ZOOM_MAX, ViewCmd::ZoomIn);
+        menu_item(ui, picked, state.tr(if dark { "Light paper" } else { "Dark paper" }), None, true, ViewCmd::Paper);
+        menu_item(ui, picked, state.tr("Zoom out"), None, has && zoom > score_view::ZOOM_MIN, ViewCmd::ZoomOut);
+        menu_item(ui, picked, state.tr(if standard { "Hide standard notation" } else { "Show standard notation" }), None, has, ViewCmd::Standard);
+        menu_item(ui, picked, state.tr(if chords { "Hide chord diagrams" } else { "Show chord diagrams" }), None, has, ViewCmd::ChordDiagrams);
+        menu_item(
+            ui,
+            picked,
+            state.tr(if all_tracks { "Single-track view" } else { "Multi-track view" }),
+            None,
+            has && tracks > 1,
+            ViewCmd::AllTracks,
+        );
+        menu_item(
+            ui,
+            picked,
+            state.tr(if focus { "Unfocus active track" } else { "Focus active track" }),
+            None,
+            has && all_tracks,
+            ViewCmd::FocusTrack,
+        );
+        menu_item(ui, picked, state.tr(if horiz { "Page view" } else { "Horizontal view" }), None, has, ViewCmd::Horizontal);
+        menu_item(ui, picked, state.tr(if design { "Exit design mode" } else { "Design mode" }), None, has, ViewCmd::DesignMode);
+        menu_item(ui, picked, state.tr("Previous track"), None, track > 0, ViewCmd::Track(track.saturating_sub(1)));
+        menu_item(ui, picked, state.tr("Next track"), None, track + 1 < tracks, ViewCmd::Track(track + 1));
+        menu_item(ui, picked, state.tr(if inspector { "Hide inspector" } else { "Show inspector" }), Some("F5"), has, ViewCmd::Inspector);
+        menu_item(ui, picked, state.tr(if dock { "Hide panels" } else { "Show panels" }), Some("F9"), has, ViewCmd::Panels);
+        menu_item(ui, picked, state.tr(if tools { "Hide tools" } else { "Show tools" }), None, true, ViewCmd::Tools);
+        menu_item(ui, picked, state.tr("Loop the selected bars"), None, selection, ViewCmd::LoopSelection);
+        menu_item(ui, picked, state.tr("Stop looping"), None, has, ViewCmd::ClearLoop);
+    })
+}
+
+fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    let picked = Cell::new(None);
+    let has = state.open.is_some();
+    let active_lang = state.language_choice();
+    let view = view_menu(state, &picked);
     let window = MenuTitle::new(state.tr("Window"), |ui| {
         for kind in dialogs::Open::ALL {
             menu_item(ui, &picked, state.tr(kind.label()), dialog_shortcut(kind), has, ViewCmd::Dialog(kind));
@@ -443,10 +485,12 @@ fn inspector_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
 }
 
 fn dock_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    let playback_bar = state.playback_position().map(|(b, _)| b);
+    let loop_bars = state.transport.settings.loop_bars;
     let State { open, docks, .. } = state;
     let Some(open) = open else { return };
     ui.set_min_height(DOCK_HEIGHT);
-    let out = docks.show_dock(ui, &mut open.doc);
+    let out = docks.show_dock_with_playback(ui, &mut open.doc, playback_bar, loop_bars);
     state.apply(out);
 }
 
@@ -472,7 +516,7 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
     let Some(open) = &mut state.open else { return };
     let before = open.doc.editor().cursor().bar_index;
     open.view.set_dark(state.files.prefs().dark_paper);
-    open.view.show(ui, open.doc.editor_mut(), playback);
+    let switched_track = open.view.show(ui, open.doc.editor_mut(), playback);
     let after = open.doc.editor().cursor().bar_index;
     // A click on another bar while playing moves the playhead there.
     if after != before
@@ -480,6 +524,9 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
         && let Err(e) = state.transport.seek_bar(open.doc.score(), i32::try_from(after).unwrap_or(i32::MAX))
     {
         state.problem = Some(e);
+    }
+    if let Some(track) = switched_track {
+        state.set_track(track);
     }
 }
 
@@ -497,6 +544,7 @@ impl ShellApp for App {
     }
 
     fn ui(&mut self, ui: &mut Ui) {
+        i18n::set_thread_language(Some(self.state.language_choice()));
         if self.state.playing() {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }

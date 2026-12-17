@@ -103,3 +103,161 @@
 	Help	Ajuda
 	Check for Updates…	Verificar atualizações…
 	Automatic Update Checks	Verificar atualizações ao iniciar
+
+	Show chord diagrams	Mostrar diagramas de acordes
+	Hide chord diagrams	Ocultar diagramas de acordes
+	Multi-track view	Modo multifaixa
+	Single-track view	Modo faixa única
+	Focus active track	Focar faixa ativa
+	Unfocus active track	Remover foco da faixa ativa
+	Horizontal view	Modo horizontal
+	Page view	Modo página
+	Design mode	Modo design
+	Exit design mode	Sair do modo design
+
+	Toggle Palette	Alternar Paleta
+	Toggle Inspector	Alternar Inspetor
+	Toggle Fretboard	Alternar Braço
+	Toggle Piano	Alternar Piano
+	Toggle Drum pads	Alternar Bateria
+	Toggle Global view	Alternar Visão global
+	Toggle Mixer	Alternar Mixer
+	Toggle Tools	Alternar Ferramentas
+	Open Command Palette	Abrir Paleta de comandos
+	Toggle Paper Theme	Alternar Tema do papel
+	Loop current bar	Repetir compasso atual
+	Count-in before playback	Contagem antes de tocar
+	+ Track	+ Faixa
+
+	Voices & History	Vozes e Histórico
+	Duration & Rhythm	Duração e Ritmo
+	Frets & Beats	Casas e Tempos
+	Effects & Articulations	Efeitos e Articulações
+	Grace & Fingering	Ornamentos e Dedilhado
+	Dynamics	Dinâmica
+	Text & Chord	Texto e Acorde
+	Bar Tools	Ferramentas de compasso
+	Undo edit	Desfazer edição
+	Redo edit	Refazer edição
+	Shorter	Mais curta
+	Longer	Mais longa
+	Dot	Ponto
+	Double dot	Ponto duplo
+	Triplet	Tercina
+	Quintuplet	Quintina
+	Septuplet	Septina
+	Rest	Pausa
+	Del note	Apagar nota
+	+Beat	+Tempo
+	-Beat	-Tempo
+	Str ↑	Corda ↑
+	Str ↓	Corda ↓
+	Accidental	Acidente
+	Articulations	Articulações
+	Tie	Ligadura
+	Hammer-on / pull-off	Hammer-on / pull-off
+	Vibrato	Vibrato
+	Palm mute	Palm mute
+	Let ring	Deixar soar
+	Dead note	Nota abafada
+	Ghost note	Nota fantasma
+	Accent	Acento
+	Heavy accent	Acento forte
+	Staccato	Staccato
+	Trill	Trinado
+	Tremolo pick	Palhetada tremolo
+	Technique / Picking	Técnica / Palhetada
+	Tap	Tapping
+	Slap	Slap
+	Pop	Pop
+	Fade in	Fade in
+	Arpeggio	Arpejo
+	Brush ↓	Rasgueado ↓
+	Brush ↑	Rasgueado ↑
+	Pick ↓	Palheta ↓
+	Pick ↑	Palheta ↑
+	Slides	Slides
+	Slide	Slide
+	No slide	Sem slide
+	Natural harmonic	Harmônico natural
+	Artificial harmonic	Harmônico artificial
+	Pinch harmonic	Harmônico de palheta
+	Tap harmonic	Harmônico de tapping
+	Semi harmonic	Semi-harmônico
+	No harmonic	Sem harmônico
+	Bends & Whammy	Bends e Alavanca
+	No bend	Sem bend
+	Bend 1/4	Bend 1/4
+	Bend 1/2	Bend 1/2
+	Bend full	Bend 1 tom
+	Bend and release	Bend e volta
+	Pre-bend	Pré-bend
+	Bend 1.5	Bend 1,5
+	Bend curve…	Curva de bend…
+	Whammy…	Alavanca…
+	Grace note…	Apojatura…
+	Clear grace	Limpar apojatura
+	Left hand	Mão esquerda
+	Right hand	Mão direita
+	Clear L	Limpar E
+	Clear R	Limpar D
+	Beat text	Texto do tempo
+	Apply text	Aplicar texto
+	Clear text	Limpar texto
+	Chord…	Acorde…
+	+Bar	+Comp
+	Insert bar	Inserir compasso
+	Copy bar	Copiar compasso
+	Paste bar	Colar compasso
+	Complete rests	Completar pausas
+
+	Song tab	Aba Música
+	Track tab	Aba Faixa
+	Song Information	Informações da música
+	Manage Track	Gerenciar faixa
+	Track & Instrument	Faixa e Instrumento
+	Track Effects (Amp & Pedalboard)	Efeitos da faixa (Amp e Pedais)
+	Tuning	Afinação
+	Title	Título
+	Subtitle	Subtítulo
+	Artist	Artista
+	Album	Álbum
+	Tempo (BPM)	Andamento (BPM)
+	Key signature	Armadura de clave
+	Section marker	Marcador de seção
+	Clear marker	Limpar marcador
+	Repeat start	Início de repetição
+	Repeat count	Repetições
+	Alternate ending	Casa alternativa
+	Triplet feel	Sensação de tercina
+	Directions	Direções
+	Free time	Tempo livre
+	Pickup bar (anacrusis)	Anacruse
+	Barline	Barra de compasso
+	Default width	Largura padrão
+	+ Add track	+ Adicionar faixa
+	Duplicate	Duplicar
+	Move up	Mover para cima
+	Move down	Mover para baixo
+	Delete track	Excluir faixa
+	Transpose	Transpor
+	Optimize fingerings	Otimizar digitação
+	Reset FX	Resetar FX
+	Grand staff (treble + bass)	Pauta dupla (sol + fá)
+
+	Scale overlay	Sobreposição de escala
+	Cymbals & Hi-Hat	Pratos e Chimbal
+	Snare & Toms	Caixa e Toms
+	Kick & Percussion	Bumbo e Percussão
+	Tap tempo	Tap tempo
+	Listen to the microphone	Ouvir microfone
+	Tuner off.	Afinador desligado.
+	Start metronome	Iniciar metrônomo
+	Stop metronome	Parar metrônomo
+	Audio file path (WAV, MP3, OGG, FLAC, …)	Caminho do arquivo de áudio (WAV, MP3, OGG, FLAC, …)
+	Load	Carregar
+	Remove	Remover
+	No backing track loaded.	Nenhuma backing track carregada.
+	Backing volume	Volume da backing
+	Backing offset (ms)	Deslocamento da backing (ms)
+	Concert pitch A4 (Hz)	Afinação padrão A4 (Hz)

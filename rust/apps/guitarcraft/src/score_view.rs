@@ -2,9 +2,12 @@
 //! cursor, the selection and the playback position on top, mouse placement of the cursor and screen reader names.
 
 use egui::epaint::{CircleShape, CubicBezierShape, PathShape, QuadraticBezierShape, RectShape};
-use egui::{Align, Align2, Color32, FontId, Key, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{
+    Align, Align2, Color32, CursorIcon, FontId, Key, Modifiers, Pos2, Rect, RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+};
 use guitarcraft_edit::{BeatSelection, ScoreCursor, ScoreEditor};
-use guitarcraft_model::{Beat, Note, Score};
+use guitarcraft_model::theory::{ChordDiagramShape, find_chord_diagram};
+use guitarcraft_model::{Beat, MasterBar, Note, Score};
 use guitarcraft_render::{Anchor, BarBox, Op, PageSize, render_with_map};
 
 /// Gap between pages, in points.
@@ -13,6 +16,14 @@ const PAGE_GAP: f32 = 24.0;
 const OVAL_STEPS: usize = 24;
 /// How far below the baseline egui puts the bottom of a text row, per point of font size.
 const BASELINE_DROP: f32 = 0.22;
+/// Maximum unique chord diagrams shown in the header strip.
+const MAX_CHORD_CARDS: usize = 12;
+/// Fret rows drawn in each mini chord diagram.
+const CHORD_ROWS: i32 = 5;
+/// Size of one mini chord card in the header strip.
+const CHORD_CARD_SIZE: Vec2 = Vec2::new(62.0, 74.0);
+/// Width of the draggable right-barline hit target in Design mode.
+const DESIGN_HANDLE_WIDTH: f32 = 8.0;
 /// Smallest and largest zoom, and the step of the buttons and keys.
 pub const ZOOM_MIN: f32 = 0.6;
 pub const ZOOM_MAX: f32 = 1.8;
@@ -44,6 +55,36 @@ fn clamp_zoom(zoom: f32) -> f32 {
     zoom.clamp(ZOOM_MIN, ZOOM_MAX)
 }
 
+fn clamped_bar_width_scale(scale: f32) -> f32 {
+    if scale.is_finite() { scale.clamp(MasterBar::MIN_WIDTH_SCALE, MasterBar::MAX_WIDTH_SCALE) } else { 1.0 }
+}
+
+/// Collects up to 12 unique resolved chord diagrams for `track_index` in order of first appearance.
+fn collect_score_chords(score: &Score, track_index: usize) -> Vec<&'static ChordDiagramShape> {
+    let Some(track) = score.tracks.get(track_index) else { return Vec::new() };
+    let mut out: Vec<&'static ChordDiagramShape> = Vec::new();
+    for bar in &track.bars {
+        for voice in &bar.voices {
+            for beat in &voice.beats {
+                let Some(raw) = beat.chord_name.as_deref() else { continue };
+                let name = raw.trim();
+                if name.is_empty() {
+                    continue;
+                }
+                if let Some(shape) = find_chord_diagram(name)
+                    && !out.iter().any(|c| c.name == shape.name)
+                {
+                    out.push(shape);
+                    if out.len() >= MAX_CHORD_CARDS {
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// What a screen reader says for a note.
 fn note_label(bar: usize, beat: usize, note: &Note) -> String {
     let what = if note.is_dead { "dead note".to_owned() } else { format!("fret {}", note.fret) };
@@ -73,8 +114,47 @@ struct Page {
     bars: Vec<BarBox>,
 }
 
+struct TrackRender {
+    pages: Vec<Page>,
+    size: Vec2,
+    names: Vec<String>,
+    label: String,
+    strings: i32,
+}
+
+#[derive(Clone, Copy)]
+struct BarDrag {
+    bar_index: usize,
+    origin_scale: f32,
+    preview_scale: f32,
+    delta_x: f32,
+}
+
+struct DragState {
+    active: Option<BarDrag>,
+    committed: Option<(usize, f32)>,
+}
+
+#[derive(Clone, Copy)]
+struct PageMarks {
+    track_index: usize,
+    is_active: bool,
+    cursor: Option<ScoreCursor>,
+    selection: Option<BeatSelection>,
+    playback: Option<(i32, i32)>,
+    follow: bool,
+    moved: bool,
+}
+
+struct TrackPages<'a> {
+    pages: &'a [Page],
+    size: Vec2,
+    names: &'a [String],
+}
+
 /// A click on the score, to apply to the editor once the frame is drawn.
 struct Click {
+    track_index: usize,
     hit: Hit,
     extend: bool,
 }
@@ -84,16 +164,37 @@ pub struct ScoreView {
     size: Vec2,
     /// What a screen reader says for each page.
     names: Vec<String>,
+    all_tracks: Vec<TrackRender>,
+    chords: Vec<&'static ChordDiagramShape>,
     track: usize,
     standard: bool,
     zoom: f32,
     /// Whether the pages are painted on ink instead of white.
     dark: bool,
+    show_chord_diagrams: bool,
+    show_all_tracks: bool,
+    focus_active_track: bool,
+    horizontal_mode: bool,
+    design_mode: bool,
+    drag_bar: Option<BarDrag>,
     /// The score the pages were drawn from: they are drawn again only when it, the track or the options change.
     // ponytail: compared whole each frame; a revision counter on the editor would make this O(1).
     snapshot: Score,
     seen_cursor: Option<ScoreCursor>,
     seen_playback: Option<(i32, i32)>,
+}
+
+fn build_track_render(score: &Score, track_index: usize, standard: bool) -> TrackRender {
+    let (document, maps) = render_with_map(score, track_index, standard, PageSize::A4);
+    let size = Vec2::new(document.page_size.width_pt() as f32, document.page_size.height_pt() as f32);
+    let track = score.tracks.get(track_index);
+    let track_name = track.map_or("", |t| t.name.as_str());
+    let count = document.pages.len();
+    let names = (1..=count).map(|n| format!("Page {n} of {count}, {track_name}")).collect();
+    let pages = document.pages.into_iter().zip(maps).map(|(ops, bars)| Page { ops, bars }).collect();
+    let label = format!("{}. {track_name}", track_index + 1);
+    let strings = track.map_or(6, |t| i32::try_from(t.strings.len()).unwrap_or(i32::MAX).max(1));
+    TrackRender { pages, size, names, label, strings }
 }
 
 impl ScoreView {
@@ -103,10 +204,18 @@ impl ScoreView {
             pages: Vec::new(),
             size: Vec2::ZERO,
             names: Vec::new(),
+            all_tracks: Vec::new(),
+            chords: Vec::new(),
             track,
             standard: true,
             zoom: 1.0,
             dark: false,
+            show_chord_diagrams: true,
+            show_all_tracks: false,
+            focus_active_track: false,
+            horizontal_mode: false,
+            design_mode: false,
+            drag_bar: None,
             snapshot: score.clone(),
             seen_cursor: None,
             seen_playback: None,
@@ -116,17 +225,22 @@ impl ScoreView {
     }
 
     fn rebuild(&mut self) {
-        let (document, maps) = render_with_map(&self.snapshot, self.track, self.standard, PageSize::A4);
-        self.size = Vec2::new(document.page_size.width_pt() as f32, document.page_size.height_pt() as f32);
-        let track_name = self.snapshot.tracks.get(self.track).map_or("", |t| t.name.as_str());
-        let count = document.pages.len();
-        self.names = (1..=count).map(|n| format!("Page {n} of {count}, {track_name}")).collect();
-        self.pages = document.pages.into_iter().zip(maps).map(|(ops, bars)| Page { ops, bars }).collect();
+        let render = build_track_render(&self.snapshot, self.track, self.standard);
+        self.size = render.size;
+        self.names = render.names;
+        self.pages = render.pages;
+        self.chords = collect_score_chords(&self.snapshot, self.track);
+        self.all_tracks = if self.show_all_tracks && self.snapshot.tracks.len() > 1 {
+            (0..self.snapshot.tracks.len()).map(|i| build_track_render(&self.snapshot, i, self.standard)).collect()
+        } else {
+            Vec::new()
+        };
     }
 
     pub fn set_track(&mut self, track: usize) {
         if self.track != track {
             self.track = track;
+            self.drag_bar = None;
             self.rebuild();
         }
     }
@@ -142,6 +256,48 @@ impl ScoreView {
     pub fn toggle_standard(&mut self) {
         self.standard = !self.standard;
         self.rebuild();
+    }
+
+    pub fn show_chord_diagrams(&self) -> bool {
+        self.show_chord_diagrams
+    }
+
+    pub fn toggle_chord_diagrams(&mut self) {
+        self.show_chord_diagrams = !self.show_chord_diagrams;
+    }
+
+    pub fn show_all_tracks(&self) -> bool {
+        self.show_all_tracks
+    }
+
+    pub fn toggle_all_tracks(&mut self) {
+        self.show_all_tracks = !self.show_all_tracks;
+        self.rebuild();
+    }
+
+    pub fn focus_active_track(&self) -> bool {
+        self.focus_active_track
+    }
+
+    pub fn toggle_focus_active_track(&mut self) {
+        self.focus_active_track = !self.focus_active_track;
+    }
+
+    pub fn horizontal_mode(&self) -> bool {
+        self.horizontal_mode
+    }
+
+    pub fn toggle_horizontal_mode(&mut self) {
+        self.horizontal_mode = !self.horizontal_mode;
+    }
+
+    pub fn design_mode(&self) -> bool {
+        self.design_mode
+    }
+
+    pub fn toggle_design_mode(&mut self) {
+        self.design_mode = !self.design_mode;
+        self.drag_bar = None;
     }
 
     pub fn zoom(&self) -> f32 {
@@ -177,127 +333,246 @@ impl ScoreView {
         }
     }
 
-    /// Draws the score with the cursor and selection of `editor` and the playback position `(bar, beat)`, and moves the
-    /// editor's cursor on a click (Shift extends the selection).
-    pub fn show(&mut self, ui: &mut Ui, editor: &mut ScoreEditor, playback: Option<(i32, i32)>) {
+    fn paint_chord_strip(&self, ui: &mut Ui) {
+        if !self.show_chord_diagrams || self.chords.is_empty() {
+            return;
+        }
+        egui::ScrollArea::horizontal().id_salt("score-chord-strip").auto_shrink([false, true]).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                for chord in &self.chords {
+                    paint_mini_chord_diagram(ui, chord, self.dark);
+                }
+                ui.add_space(8.0);
+            });
+        });
+        ui.add_space(4.0);
+    }
+
+    /// Draws the score with the cursor and selection of `editor` and the playback position `(bar, beat)`, moves the
+    /// editor's cursor on a click (Shift extends the selection), and returns `Some(track)` when clicking another track.
+    pub fn show(&mut self, ui: &mut Ui, editor: &mut ScoreEditor, playback: Option<(i32, i32)>) -> Option<usize> {
         if self.snapshot != *editor.score() {
             self.snapshot = editor.score().clone();
             self.rebuild();
         }
         self.zoom_input(ui);
+        self.paint_chord_strip(ui);
         let cursor = Some(editor.cursor()).filter(|c| c.track_index == self.track && c.voice_index == 0);
         let selection = editor.selection().filter(|s| s.track_index == self.track && s.voice_index == 0);
         let follow = playback.is_some() && playback != self.seen_playback;
         let moved = cursor != self.seen_cursor;
+        let mut drag = DragState { active: self.drag_bar.take(), committed: None };
         let mut click = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            ui.vertical_centered(|ui| {
-                for index in 0..self.pages.len() {
-                    click = self.page(ui, index, (cursor, selection, playback), follow, moved).or(click.take());
+            if self.show_all_tracks && !self.all_tracks.is_empty() {
+                for (track_index, tr) in self.all_tracks.iter().enumerate() {
+                    let is_active = track_index == self.track;
+                    let marks = PageMarks {
+                        track_index,
+                        is_active,
+                        cursor: is_active.then_some(cursor).flatten(),
+                        selection: is_active.then_some(selection).flatten(),
+                        playback,
+                        follow: follow && is_active,
+                        moved: moved && is_active,
+                    };
+                    let header_color = if is_active { AMBER } else { ui.visuals().text_color() };
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(&tr.label).strong().color(header_color));
+                    });
+                    let tp = TrackPages { pages: &tr.pages, size: tr.size, names: &tr.names };
+                    click = ui.push_id(("track-pages", track_index), |ui| self.show_track_pages(ui, tp, marks, &mut drag)).inner.or(click.take());
                 }
-            });
+            } else {
+                let marks = PageMarks { track_index: self.track, is_active: true, cursor, selection, playback, follow, moved };
+                let tp = TrackPages { pages: &self.pages, size: self.size, names: &self.names };
+                click = self.show_track_pages(ui, tp, marks, &mut drag);
+            }
         });
+        self.drag_bar = drag.active;
         self.seen_playback = playback;
         self.seen_cursor = cursor;
-        if let Some(Click { hit, extend }) = click {
-            if extend {
-                editor.extend_selection_to(hit.bar, hit.beat);
-            } else {
-                if editor.cursor().voice_index != 0 {
-                    editor.select_voice(0);
-                }
-                editor.set_cursor(hit.bar, hit.beat, hit.string);
-            }
+        if let Some((bar_index, scale)) = drag.committed {
+            editor.set_bar_width_scale(scale, Some(bar_index..=bar_index));
         }
+        self.apply_click(editor, click)
     }
 
-    fn page(
-        &self,
-        ui: &mut Ui,
-        index: usize,
-        marks: (Option<ScoreCursor>, Option<BeatSelection>, Option<(i32, i32)>),
-        follow: bool,
-        moved: bool,
-    ) -> Option<Click> {
-        let (cursor, selection, playback) = marks;
-        let page = &self.pages[index];
+    fn show_track_pages(&self, ui: &mut Ui, track_pages: TrackPages<'_>, marks: PageMarks, drag: &mut DragState) -> Option<Click> {
+        let mut click = None;
+        let mut paint_all = |ui: &mut Ui| {
+            for index in 0..track_pages.pages.len() {
+                let page = &track_pages.pages[index];
+                let name = track_pages.names.get(index).map_or("", String::as_str);
+                click = self.page(ui, page, track_pages.size, name, marks, drag).or(click.take());
+            }
+        };
+        if self.horizontal_mode {
+            ui.horizontal(|ui| paint_all(ui));
+        } else {
+            ui.vertical_centered(|ui| paint_all(ui));
+        }
+        click
+    }
+
+    fn apply_click(&mut self, editor: &mut ScoreEditor, click: Option<Click>) -> Option<usize> {
+        let Click { track_index, hit, extend } = click?;
+        if track_index != self.track {
+            let max_string = self.all_tracks.get(track_index).map_or(i32::MAX, |t| t.strings);
+            editor.select_track(track_index);
+            if editor.cursor().voice_index != 0 {
+                editor.select_voice(0);
+            }
+            editor.set_cursor(hit.bar, hit.beat, hit.string.min(max_string));
+            self.set_track(track_index);
+            return Some(track_index);
+        }
+        if extend {
+            editor.extend_selection_to(hit.bar, hit.beat);
+        } else {
+            if editor.cursor().voice_index != 0 {
+                editor.select_voice(0);
+            }
+            editor.set_cursor(hit.bar, hit.beat, hit.string);
+        }
+        None
+    }
+
+    fn page(&self, ui: &mut Ui, page: &Page, size: Vec2, name: &str, marks: PageMarks, drag: &mut DragState) -> Option<Click> {
         let z = self.zoom;
-        let (rect, response) = ui.allocate_exact_size(self.size * z, Sense::CLICK);
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &self.names[index]));
+        let (rect, response) = ui.allocate_exact_size(size * z, Sense::CLICK);
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, name));
         let mut click = None;
         if let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked()) {
             let p = (pos - rect.min) / z;
-            click = hit(&page.bars, p.x, p.y).map(|hit| Click { hit, extend: ui.input(|i| i.modifiers.shift) });
+            click = hit(&page.bars, p.x, p.y).map(|hit| Click { track_index: marks.track_index, hit, extend: ui.input(|i| i.modifiers.shift) });
         }
         if ui.is_rect_visible(rect) {
             let painter = ui.painter_at(rect);
-            painter.rect_filled(rect, 0.0, color(if self.dark { INK } else { LIGHT_PAGE }));
-            let paint = |op: &Op| if self.dark { dark_op(op) } else { op.clone() };
-            for op in &page.ops {
-                let op = &paint(op);
-                match op {
-                    Op::Text { x, baseline_y, text, font_size, color: c, anchor, .. } => {
-                        let align = match anchor {
-                            Anchor::Left => Align2::LEFT_BOTTOM,
-                            Anchor::Center => Align2::CENTER_BOTTOM,
-                            Anchor::Right => Align2::RIGHT_BOTTOM,
-                        };
-                        // egui places the bottom of the row; the baseline sits about a fifth of the size above it.
-                        let pos = rect.min + Vec2::new(*x, baseline_y + font_size * BASELINE_DROP) * z;
-                        painter.text(pos, align, text, FontId::proportional(font_size * z), color(*c));
-                    }
-                    _ => {
-                        painter.add(shape(op, rect.min, z));
-                    }
+            self.paint_page(&painter, rect, page, marks.is_active);
+            self.overlays(ui, &painter, rect, page, marks);
+            if self.design_mode && marks.is_active {
+                self.design_handles(ui, &painter, rect, page, drag);
+            }
+            if marks.is_active {
+                self.accessibility(ui, rect, page, marks.cursor, marks.moved);
+            }
+        }
+        self.scroll_to_target(ui, rect, page, marks, click.is_some());
+        ui.add_space(PAGE_GAP);
+        click
+    }
+
+    fn paint_page(&self, painter: &egui::Painter, rect: Rect, page: &Page, is_active: bool) {
+        let z = self.zoom;
+        painter.rect_filled(rect, 0.0, color(if self.dark { INK } else { LIGHT_PAGE }));
+        let paint = |op: &Op| if self.dark { dark_op(op) } else { op.clone() };
+        for op in &page.ops {
+            let op = &paint(op);
+            match op {
+                Op::Text { x, baseline_y, text, font_size, color: c, anchor, .. } => {
+                    let align = match anchor {
+                        Anchor::Left => Align2::LEFT_BOTTOM,
+                        Anchor::Center => Align2::CENTER_BOTTOM,
+                        Anchor::Right => Align2::RIGHT_BOTTOM,
+                    };
+                    // egui places the bottom of the row; the baseline sits about a fifth of the size above it.
+                    let pos = rect.min + Vec2::new(*x, baseline_y + font_size * BASELINE_DROP) * z;
+                    painter.text(pos, align, text, FontId::proportional(font_size * z), color(*c));
+                }
+                _ => {
+                    painter.add(shape(op, rect.min, z));
                 }
             }
-            self.overlays(ui, &painter, rect, page, (cursor, selection, playback));
-            self.accessibility(ui, rect, page, cursor, moved);
         }
+        if self.focus_active_track && !is_active {
+            let veil = if self.dark { color(INK).gamma_multiply(0.35) } else { Color32::WHITE.gamma_multiply(0.55) };
+            painter.rect_filled(rect, 0.0, veil);
+        }
+    }
+
+    fn scroll_to_target(&self, ui: &Ui, rect: Rect, page: &Page, marks: PageMarks, clicked: bool) {
+        if !marks.is_active {
+            return;
+        }
+        let z = self.zoom;
         let beat_rect =
             |bar: &BarBox, beat: usize| bar.beats.iter().find(|b| b.beat_index == beat).map(|b| beat_rect(bar, b.x, b.width, rect.min, z));
-        let target =
-            playback.filter(|_| follow).and_then(|(b, n)| bar_of(page, b).zip(usize::try_from(n).ok())).and_then(|(bar, n)| beat_rect(bar, n));
+        let target = marks
+            .playback
+            .filter(|_| marks.follow)
+            .and_then(|(b, n)| bar_of(page, b).zip(usize::try_from(n).ok()))
+            .and_then(|(bar, n)| beat_rect(bar, n));
         let target = target.or_else(|| {
-            cursor
-                .filter(|_| moved && click.is_none())
+            marks
+                .cursor
+                .filter(|_| marks.moved && !clicked)
                 .and_then(|c| bar_of(page, i32::try_from(c.bar_index).ok()?).zip(Some(c.beat_index)))
                 .and_then(|(bar, n)| beat_rect(bar, n))
         });
         if let Some(r) = target {
             ui.scroll_to_rect(r.expand(40.0), Some(Align::Center));
         }
-        ui.add_space(PAGE_GAP);
-        click
     }
 
-    fn overlays(
-        &self,
-        ui: &Ui,
-        painter: &egui::Painter,
-        rect: Rect,
-        page: &Page,
-        marks: (Option<ScoreCursor>, Option<BeatSelection>, Option<(i32, i32)>),
-    ) {
-        let (cursor, selection, playback) = marks;
+    fn overlays(&self, ui: &Ui, painter: &egui::Painter, rect: Rect, page: &Page, marks: PageMarks) {
         let z = self.zoom;
         let playback_color = ui.visuals().selection.stroke.color;
         for bar in &page.bars {
             for beat in &bar.beats {
                 let r = beat_rect(bar, beat.x, beat.width, rect.min, z);
-                if selection.is_some_and(|s| s.contains(bar.bar_index, beat.beat_index)) {
+                if marks.selection.is_some_and(|s| s.contains(bar.bar_index, beat.beat_index)) {
                     painter.rect_filled(r, 2.0, AMBER.gamma_multiply(0.3));
                 }
-                if playback.is_some_and(|(b, n)| usize::try_from(b) == Ok(bar.bar_index) && usize::try_from(n) == Ok(beat.beat_index)) {
+                if marks.playback.is_some_and(|(b, n)| usize::try_from(b) == Ok(bar.bar_index) && usize::try_from(n) == Ok(beat.beat_index)) {
                     painter.rect_filled(r, 0.0, playback_color.gamma_multiply(0.18));
                     let x = rect.min.x + beat.center_x * z;
                     painter.line_segment([Pos2::new(x, r.top()), Pos2::new(x, r.bottom())], Stroke::new(2.0, playback_color));
                 }
-                if cursor.is_some_and(|c| c.bar_index == bar.bar_index && c.beat_index == beat.beat_index) {
+                if marks.cursor.is_some_and(|c| c.bar_index == bar.bar_index && c.beat_index == beat.beat_index) {
                     painter.rect_stroke(r, 2.0, Stroke::new(1.5, AMBER), StrokeKind::Inside);
-                    let y = rect.min.y + bar.string_y(cursor.map_or(1, |c| c.string)) * z;
+                    let y = rect.min.y + bar.string_y(marks.cursor.map_or(1, |c| c.string)) * z;
                     painter.circle_stroke(Pos2::new(rect.min.x + beat.center_x * z, y), 6.0 * z, Stroke::new(2.0, AMBER));
                 }
+            }
+        }
+    }
+
+    fn design_handles(&self, ui: &mut Ui, painter: &egui::Painter, rect: Rect, page: &Page, drag: &mut DragState) {
+        let z = self.zoom;
+        for bar in &page.bars {
+            let edge_x = rect.min.x + (bar.x + bar.width) * z;
+            let y_top = rect.min.y + bar.top * z;
+            let y_bot = rect.min.y + bar.bottom * z;
+            let handle_rect =
+                Rect::from_min_max(Pos2::new(edge_x - DESIGN_HANDLE_WIDTH * 0.5, y_top), Pos2::new(edge_x + DESIGN_HANDLE_WIDTH * 0.5, y_bot));
+            let id = ui.scope_id().with(("design-bar", bar.bar_index));
+            let response = ui.interact(handle_rect, id, Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+            response.widget_info(|| WidgetInfo::labeled(Role::Slider, true, format!("Resize bar {}", bar.bar_index + 1)));
+            let line_color = if response.hovered() || response.dragged() { AMBER } else { AMBER.gamma_multiply(0.45) };
+            painter.line_segment([Pos2::new(edge_x, y_top), Pos2::new(edge_x, y_bot)], Stroke::new(1.5, line_color));
+
+            let origin_scale = self.snapshot.master_bars.get(bar.bar_index).map_or(1.0, |m| clamped_bar_width_scale(m.width_scale));
+            let base_bar_width = (bar.width / origin_scale).max(24.0);
+            if response.drag_started() {
+                drag.active = Some(BarDrag { bar_index: bar.bar_index, origin_scale, preview_scale: origin_scale, delta_x: 0.0 });
+            }
+            if response.dragged()
+                && let Some(active) = drag.active.as_mut().filter(|d| d.bar_index == bar.bar_index)
+            {
+                active.delta_x += response.drag_delta().x;
+                active.preview_scale = clamped_bar_width_scale(active.origin_scale + active.delta_x / (base_bar_width * z));
+            }
+            if let Some(active) = drag.active.as_ref().filter(|d| d.bar_index == bar.bar_index) {
+                let preview_x = rect.min.x + (bar.x + base_bar_width * active.preview_scale) * z;
+                paint_bar_drag_preview(painter, rect, preview_x, (y_top, y_bot), active.preview_scale);
+            }
+            if response.drag_stopped()
+                && let Some(finished) = drag.active.take_if(|d| d.bar_index == bar.bar_index)
+            {
+                drag.committed = Some((finished.bar_index, finished.preview_scale));
             }
         }
     }
@@ -341,6 +616,67 @@ impl ScoreView {
             }
         }
     }
+}
+
+fn paint_mini_chord_diagram(ui: &mut Ui, chord: &ChordDiagramShape, dark: bool) {
+    let (rect, response) = ui.allocate_exact_size(CHORD_CARD_SIZE, Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("Chord {}", chord.name)));
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let painter = ui.painter_at(rect);
+    let bg = color(if dark { INK } else { LIGHT_PAGE });
+    let fg = color(if dark { PAPER } else { INK });
+    let border = if dark { AMBER.gamma_multiply(0.45) } else { color(INK).gamma_multiply(0.25) };
+    let title_color = if dark { AMBER } else { color(INK) };
+    painter.rect_filled(rect, 4.0, bg);
+    painter.rect_stroke(rect, 4.0, Stroke::new(1.0, border), StrokeKind::Inside);
+    painter.text(Pos2::new(rect.center().x, rect.top() + 3.0), Align2::CENTER_TOP, chord.name, FontId::proportional(11.0), title_color);
+
+    let grid = Rect::from_min_max(Pos2::new(rect.left() + 14.0, rect.top() + 26.0), Pos2::new(rect.right() - 10.0, rect.bottom() - 6.0));
+    let strings = chord.frets.len().max(2);
+    let x = |s: usize| grid.left() + s as f32 / (strings - 1) as f32 * grid.width();
+    let y = |row: i32| grid.top() + row as f32 / CHORD_ROWS as f32 * grid.height();
+    let line = Stroke::new(1.0, fg);
+    for s in 0..strings {
+        painter.line_segment([Pos2::new(x(s), grid.top()), Pos2::new(x(s), grid.bottom())], line);
+    }
+    for row in 0..=CHORD_ROWS {
+        let width = if row == 0 && chord.base_fret <= 1 { 2.5 } else { 1.0 };
+        painter.line_segment([Pos2::new(grid.left(), y(row)), Pos2::new(grid.right(), y(row))], Stroke::new(width, fg));
+    }
+    if chord.base_fret > 1 {
+        painter.text(Pos2::new(grid.left() - 3.0, y(0) + 4.0), Align2::RIGHT_CENTER, format!("{}", chord.base_fret), FontId::monospace(8.5), fg);
+    }
+    for (s, &fret) in chord.frets.iter().enumerate() {
+        match fret {
+            -1 => {
+                painter.text(Pos2::new(x(s), grid.top() - 5.0), Align2::CENTER_CENTER, "x", FontId::monospace(8.5), fg);
+            }
+            0 => {
+                painter.circle_stroke(Pos2::new(x(s), grid.top() - 5.0), 2.2, line);
+            }
+            f => {
+                let row = (f - chord.base_fret).clamp(0, CHORD_ROWS - 1);
+                painter.circle_filled(Pos2::new(x(s), (y(row) + y(row + 1)) * 0.5), 2.8, title_color);
+            }
+        }
+    }
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn paint_bar_drag_preview(painter: &egui::Painter, page_rect: Rect, preview_x: f32, (y_top, y_bot): (f32, f32), preview_scale: f32) {
+    let mut y = y_top;
+    while y < y_bot {
+        let y_end = (y + 4.0).min(y_bot);
+        painter.line_segment([Pos2::new(preview_x, y), Pos2::new(preview_x, y_end)], Stroke::new(2.0, AMBER));
+        y += 7.0;
+    }
+    let pct = format!("{}%", (preview_scale * 100.0).round() as i32);
+    let pill_center = Pos2::new(preview_x.clamp(page_rect.left() + 24.0, page_rect.right() - 24.0), (y_top - 12.0).max(page_rect.top() + 10.0));
+    let pill_rect = Rect::from_center_size(pill_center, Vec2::new(44.0, 18.0));
+    painter.rect_filled(pill_rect, 4.0, AMBER);
+    painter.text(pill_center, Align2::CENTER_CENTER, pct, FontId::proportional(11.0), color(INK));
 }
 
 fn bar_of(page: &Page, bar_index: i32) -> Option<&BarBox> {
@@ -528,5 +864,72 @@ mod tests {
         let beat = Beat { notes: vec![note, Note { string: 3, fret: 7, ..Note::default() }], ..Beat::default() };
         assert_eq!(beat_label(2, 1, &beat), "Bar 3, beat 2, fret 5 on string 2, fret 7 on string 3");
         assert_eq!(beat_label(0, 0, &Beat { is_rest: true, ..Beat::default() }), "Bar 1, beat 1, rest");
+    }
+
+    #[test]
+    fn collect_score_chords_deduplicates_preserving_first_order() {
+        let mut score = band();
+        let names = [
+            Some("  C  "),
+            Some("UnknownChord"),
+            Some("Am"),
+            Some("c"),
+            Some("G"),
+            Some("   "),
+            Some("Dm"),
+            Some("Em"),
+            Some("F"),
+            Some("D"),
+            Some("E"),
+            Some("A"),
+            Some("Bm"),
+            Some("C7"),
+            Some("D7"),
+            Some("G7"),
+        ];
+        let bar = &mut score.tracks[0].bars[0];
+        let beats = names.into_iter().map(|c| Beat { chord_name: c.map(str::to_owned), ..Beat::default() }).collect();
+        bar.voices = vec![guitarcraft_model::Voice { beats }];
+        for extra in &mut score.tracks[0].bars[1..] {
+            extra.voices.clear();
+        }
+        let found: Vec<&str> = collect_score_chords(&score, 0).into_iter().map(|c| c.name).collect();
+        assert_eq!(found, ["C", "Am", "G", "Dm", "Em", "F", "D", "E", "A", "Bm", "C7", "D7"]);
+    }
+
+    #[test]
+    fn view_mode_toggles_flip_canvas_flags() {
+        let mut view = ScoreView::new(&band(), 0);
+        assert!(view.show_chord_diagrams());
+        assert!(!view.show_all_tracks());
+        assert!(!view.focus_active_track());
+        assert!(!view.horizontal_mode());
+        assert!(!view.design_mode());
+
+        view.toggle_chord_diagrams();
+        view.toggle_all_tracks();
+        view.toggle_focus_active_track();
+        view.toggle_horizontal_mode();
+        view.toggle_design_mode();
+
+        assert!(!view.show_chord_diagrams());
+        assert!(view.show_all_tracks());
+        assert!(view.focus_active_track());
+        assert!(view.horizontal_mode());
+        assert!(view.design_mode());
+        assert!(!view.all_tracks.is_empty());
+
+        view.toggle_all_tracks();
+        assert!(!view.show_all_tracks());
+        assert!(view.all_tracks.is_empty());
+    }
+
+    #[test]
+    fn clamped_bar_width_scale_respects_master_bar_limits() {
+        assert_eq!(clamped_bar_width_scale(0.1), MasterBar::MIN_WIDTH_SCALE);
+        assert_eq!(clamped_bar_width_scale(10.0), MasterBar::MAX_WIDTH_SCALE);
+        assert_eq!(clamped_bar_width_scale(1.25), 1.25);
+        assert_eq!(clamped_bar_width_scale(f32::NAN), 1.0);
+        assert_eq!(clamped_bar_width_scale(f32::INFINITY), 1.0);
     }
 }

@@ -116,18 +116,24 @@ impl Docks {
     }
 
     /// The bottom dock: a tab row, then the page.
+    #[allow(dead_code)]
     pub fn show_dock(&mut self, ui: &mut Ui, doc: &mut Document) -> Outcome {
+        self.show_dock_with_playback(ui, doc, None, None)
+    }
+
+    /// The bottom dock with live playback bar and loop range forwarded to Global View.
+    pub fn show_dock_with_playback(&mut self, ui: &mut Ui, doc: &mut Document, playback_bar: Option<i32>, loop_bars: Option<(i32, i32)>) -> Outcome {
         self.mix.sync(doc.score().tracks.len());
         let mut out = Outcome::default();
         ui.horizontal(|ui| {
             for tab in DockTab::ALL {
                 let mut on = self.dock == Some(tab);
-                ToggleButton::new(tab.label(), Bind::bound(&mut on)).id_salt(("dock-tab", tab.label())).show(ui);
+                ToggleButton::new(crate::i18n::tr(tab.label()), Bind::bound(&mut on)).id_salt(("dock-tab", tab.label())).show(ui);
                 if on && self.dock != Some(tab) {
                     self.dock = Some(tab);
                 }
             }
-            if Button::new("Close dock").show(ui).clicked() {
+            if Button::new(crate::i18n::tr("Close dock")).show(ui).clicked() {
                 self.dock = None;
             }
         });
@@ -136,7 +142,7 @@ impl Docks {
             Some(DockTab::Fretboard) => out = out.merge(fretboard::show(ui, doc, &mut self.fret)),
             Some(DockTab::Piano) => out = out.merge(piano::show(ui, doc)),
             Some(DockTab::Drums) => out = out.merge(drums::show(ui, doc)),
-            Some(DockTab::Global) => out = out.merge(global_view::show(ui, doc)),
+            Some(DockTab::Global) => out = out.merge(global_view::show_with_playback(ui, doc, playback_bar, loop_bars)),
             Some(DockTab::Mixer) => self.mix_changed |= self.mix.show(ui, doc.score()),
             None => {}
         }
