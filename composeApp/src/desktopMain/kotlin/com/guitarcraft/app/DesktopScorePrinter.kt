@@ -56,6 +56,13 @@ object DesktopScorePrinter {
     private val COLOR_RULE = Color(0xD1, 0xD5, 0xDB)
 
     private const val NOTATION_STEP = 3.2f
+
+    /** Baseline of the 8 under an octave clef, below the staff middle, in staff steps (as the PNG export). */
+    private const val CLEF_8_TREBLE_STEPS = 9.0f
+    private const val CLEF_8_BASS_STEPS = 6.2f
+
+    /** Length of an un-beamed stem. */
+    private const val STEM_LEN = 16.5f
     private const val NOTATION_HEIGHT = NOTATION_STEP * 8f
     private const val NOTATION_TO_TAB_GAP = 22f
     private const val GRAND_STAFF_GAP = 16f
@@ -105,6 +112,8 @@ object DesktopScorePrinter {
         val bars: List<BarLayout>,
         val width: Float,
         val xScale: Float,
+        /** How far the marks above the staff move up over notes that rise above it (also in [aboveSpace]). */
+        val rise: Float = 0f,
     )
 
     private data class PrintDocument(
@@ -235,7 +244,8 @@ object DesktopScorePrinter {
                         bar.masterBar.alternateEndingMask != 0 ||
                         bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
                 }
-                val aboveSpace = when {
+                val rise = if (showStandard) max(0f, sys.bars.notationRise(NOTATION_STEP, STEM_LEN) - 3f) else 0f
+                val aboveSpace = rise + when {
                     hasDirectionsOrTempo -> 34f
                     hasTopDecorations -> 28f
                     else -> 20f
@@ -263,6 +273,7 @@ object DesktopScorePrinter {
                         bars = sys.bars,
                         width = sys.width * xScale,
                         xScale = xScale,
+                        rise = rise,
                     ),
                 )
                 cursorY += sysHeight
@@ -413,6 +424,7 @@ object DesktopScorePrinter {
                 barX = barX,
                 barEndX = barEndX,
                 staffTop = staffTop,
+                rise = sys.rise,
                 notationTop = notationTop,
                 notationMid = notationMid,
                 bassTop = bassTop,
@@ -428,6 +440,7 @@ object DesktopScorePrinter {
                 barX = barX,
                 barEndX = barEndX,
                 staffTop = staffTop,
+                rise = sys.rise,
                 notationMid = notationMid,
                 bassMid = bassMid,
                 tabTop = tabTop,
@@ -460,6 +473,7 @@ object DesktopScorePrinter {
                 xScale = sys.xScale,
                 stringCount = doc.tabStringCount,
                 staffTop = staffTop,
+                rise = sys.rise,
                 tabTop = tabTop,
                 tabBottom = tabBottom,
                 dynamics = doc.dynamics,
@@ -484,6 +498,10 @@ object DesktopScorePrinter {
                 drawBassClef(g2, clefX, notationMid)
             } else {
                 drawTrebleClef(g2, clefX, notationMid)
+            }
+            if (scoreLayout.octaveClef && !scoreLayout.isPercussion) {
+                val steps = if (scoreLayout.useBassClef) CLEF_8_BASS_STEPS else CLEF_8_TREBLE_STEPS
+                drawTextCentered(g2, clefX, notationMid + steps * NOTATION_STEP, "8", FONT_SMALL_BOLD, COLOR_TEXT)
             }
             if (bassMid != null) drawBassClef(g2, clefX, bassMid)
 
@@ -619,23 +637,25 @@ object DesktopScorePrinter {
         barX: Float,
         barEndX: Float,
         staffTop: Float,
+        /** How far the marks above the staff move up over notes that rise above it. */
+        rise: Float,
         notationTop: Float,
         notationMid: Float,
         bassTop: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
-        drawText(g2, barX + 2f, staffTop - 5f, "${bar.barIndex + 1}", FONT_HEADER_SMALL, COLOR_MUTED)
+        drawText(g2, barX + 2f, staffTop - rise - 5f, "${bar.barIndex + 1}", FONT_HEADER_SMALL, COLOR_MUTED)
 
         val marker = bar.masterBar.marker?.title
         if (!marker.isNullOrBlank()) {
-            drawText(g2, barX + 18f, staffTop - 15f, marker.take(28), FONT_CHORD, COLOR_ACCENT)
+            drawText(g2, barX + 18f, staffTop - rise - 15f, marker.take(28), FONT_CHORD, COLOR_ACCENT)
         }
 
         if (bar.masterBar.directions.isNotEmpty()) {
             var leftDirX = barX + 2f
             var rightDirX = barEndX - 2f
-            val dirBaselineY = staffTop - 24f
+            val dirBaselineY = staffTop - rise - 24f
             g2.font = FONT_BADGE
             val fm = g2.fontMetrics
             for (dir in bar.masterBar.directions) {
@@ -671,7 +691,7 @@ object DesktopScorePrinter {
                 .filter { (bar.masterBar.alternateEndingMask and (1 shl (it - 1))) != 0 }
                 .joinToString(", ") { "$it." }
             if (endings.isNotEmpty()) {
-                val bracketY = staffTop - 16f
+                val bracketY = staffTop - rise - 16f
                 drawLine(g2, barX, bracketY, barX, bracketY + 7f, COLOR_BARLINE, 0.9f)
                 drawLine(g2, barX, bracketY, max(barX + 10f, barEndX - 3f), bracketY, COLOR_BARLINE, 0.9f)
                 drawText(g2, barX + 3f, bracketY + 7f, endings, FONT_SMALL_BOLD, COLOR_TEXT)
@@ -748,6 +768,8 @@ object DesktopScorePrinter {
         barX: Float,
         barEndX: Float,
         staffTop: Float,
+        /** How far the marks above the staff move up over notes that rise above it. */
+        rise: Float,
         notationMid: Float,
         bassMid: Float?,
         tabTop: Float,
@@ -785,7 +807,7 @@ object DesktopScorePrinter {
             fillCircle(g2, dotX, tabMid + 4.5f, 1.3f, COLOR_TEXT)
 
             if (masterBar.repeatCount > 1) {
-                drawTextRight(g2, barEndX - 2f, staffTop - 5f, "x${masterBar.repeatCount}", FONT_SMALL_BOLD, COLOR_ACCENT)
+                drawTextRight(g2, barEndX - 2f, staffTop - rise - 5f, "x${masterBar.repeatCount}", FONT_SMALL_BOLD, COLOR_ACCENT)
             }
         } else when (masterBar.endBarline) {
             BarlineStyle.DOUBLE -> {
@@ -937,7 +959,7 @@ object DesktopScorePrinter {
                 val stemX = if (stemUp) cx + headRx - 0.5f else cx - headRx + 0.5f
                 val yMin = notationMid - maxStep * NOTATION_STEP
                 val yMax = notationMid - minStep * NOTATION_STEP
-                val stemLen = 16.5f
+                val stemLen = STEM_LEN
                 val tipY = if (stemUp) yMin - stemLen else yMax + stemLen
                 val baseY = if (stemUp) yMax else yMin
                 drawLine(g2, stemX, baseY, stemX, tipY, COLOR_TEXT, 0.9f)
@@ -1204,6 +1226,8 @@ object DesktopScorePrinter {
         xScale: Float,
         stringCount: Int,
         staffTop: Float,
+        /** How far the marks above the staff move up over notes that rise above it. */
+        rise: Float,
         tabTop: Float,
         tabBottom: Float,
         dynamics: Map<Pair<Int, Int>, String>,
@@ -1227,22 +1251,22 @@ object DesktopScorePrinter {
 
             val chordOrText = beat.chordName?.takeIf { it.isNotBlank() } ?: beat.text?.takeIf { it.isNotBlank() }
             if (chordOrText != null) {
-                drawText(g2, beatX, staffTop - 13f, chordOrText.take(16), FONT_CHORD, COLOR_TEXT)
+                drawText(g2, beatX, staffTop - rise - 13f, chordOrText.take(16), FONT_CHORD, COLOR_TEXT)
             }
 
             val tempoBpm = beat.automation?.tempoBpm
             if (tempoBpm != null && tempoBpm > 0) {
-                val tempoBaselineY = if (chordOrText != null) staffTop - 22f else staffTop - 13f
+                val tempoBaselineY = if (chordOrText != null) staffTop - rise - 22f else staffTop - rise - 13f
                 drawText(g2, beatX, tempoBaselineY, "$tempoBpm bpm", FONT_BADGE, COLOR_ACCENT)
             }
 
             val hasPalmMute = bl.notes.any { it.note.effects.palmMute }
             val hasVibrato = beat.effects.vibrato || bl.notes.any { it.note.effects.vibrato }
             if (hasPalmMute) {
-                drawText(g2, beatX, staffTop - 4f, "P.M.", FONT_SMALL_BOLD, COLOR_ARTICULATION)
+                drawText(g2, beatX, staffTop - rise - 4f, "P.M.", FONT_SMALL_BOLD, COLOR_ARTICULATION)
             }
             if (hasVibrato) {
-                val vibY = staffTop - (if (hasPalmMute) 10.5f else 4.5f)
+                val vibY = staffTop - rise - (if (hasPalmMute) 10.5f else 4.5f)
                 drawVibratoWave(g2, beatX, beatX + max(11f, bl.width * xScale * 0.7f), vibY)
             }
 
