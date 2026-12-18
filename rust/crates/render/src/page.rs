@@ -23,7 +23,9 @@ const COLOR_ACCENT: u32 = 0x1D_4ED8;
 const COLOR_BEND: u32 = 0xB4_5309;
 const COLOR_ARTICULATION: u32 = 0x1F_2937;
 
-const MARGIN_X: f32 = 36.0;
+/// Pages are laid out in units of their own, with more room than points give, and exported this much smaller.
+pub const PAGE_SCALE: f32 = 0.72;
+const MARGIN_X: f32 = 50.0;
 const NOTATION_STEP: f32 = 3.2;
 const NOTATION_HEIGHT: f32 = NOTATION_STEP * 8.0;
 const NOTATION_TO_TAB_GAP: f32 = 22.0;
@@ -37,7 +39,9 @@ const TAB_FREE: f32 = NOTATION_TO_TAB_GAP - 8.0;
 const GRAND_STAFF_GAP: f32 = 16.0;
 const TAB_LINE_SPACING: f32 = 8.5;
 const BELOW_SPACE: f32 = 34.0;
-const FOOTER_BOTTOM_PAD: f32 = 36.0;
+const FOOTER_BOTTOM_PAD: f32 = 50.0;
+const TITLE_BASELINE: f32 = 64.0;
+const ARTIST_BASELINE: f32 = 84.0;
 const HEAD_RX: f32 = 3.2;
 const HEAD_RY: f32 = 2.2;
 /// How much taller a system with dynamic marks is, and their baseline under the tablature.
@@ -76,17 +80,27 @@ fn fu(v: usize) -> f32 {
 /// This is the drawing of the Kotlin app's SVG and PDF writers, byte for byte: no lyrics, grace notes or fingerings.
 /// [`render_annotated`] adds them.
 pub fn render(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> Document {
-    paged(score, track_index, (standard_notation, false), Screen::default(), page_size).0
+    document(score, track_index, (standard_notation, false), page_size)
 }
 
 /// [`render`] plus the lyrics under the tablature, grace notes, fingerings and the drum staff, as the Kotlin app's screen
 /// and PNG draw them.
 pub fn render_annotated(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> Document {
-    paged(score, track_index, (standard_notation, true), Screen::default(), page_size).0
+    document(score, track_index, (standard_notation, true), page_size)
+}
+
+fn document(score: &Score, track_index: usize, shown: (bool, bool), page_size: PageSize) -> Document {
+    let (pages, _) = paged(score, track_index, shown, Screen::default(), page_size);
+    Document { page_size, pages: pages.into_iter().map(|ops| ops.into_iter().map(|op| op.scaled(PAGE_SCALE)).collect()).collect() }
+}
+
+/// Width and height of a page in the units it is laid out in.
+fn page_units(page_size: PageSize) -> (f32, f32) {
+    (fl(page_size.width_pt()) / PAGE_SCALE, fl(page_size.height_pt()) / PAGE_SCALE)
 }
 
 /// What the screen shows, as [`render_annotated`] draws it, with where its bars and beats are, for pointing at the score.
-/// One track comes on A4 pages; several tracks one page a system, as tall as it needs; the horizontal view is one page
+/// The units are those of the layout, not points. One track comes on A4 pages; several tracks one page a system, as tall as it needs; the horizontal view is one page
 /// with a single system, as wide as it needs. The tracks of `hidden` are left out when several are shown; every index
 /// stays the score's own.
 pub fn render_screen(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>) -> Vec<ScreenPage> {
@@ -94,10 +108,10 @@ pub fn render_screen(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>) 
     if many || view.horizontal {
         return continuous(score, view, hidden, many);
     }
-    let (doc, maps) = paged(score, view.track, (view.standard, true), Screen::of(view), PageSize::A4);
-    let (width, height) = (fl(doc.page_size.width_pt()), fl(doc.page_size.height_pt()));
+    let (pages, maps) = paged(score, view.track, (view.standard, true), Screen::of(view), PageSize::A4);
+    let (width, height) = page_units(PageSize::A4);
     let strip = |bars| TrackStrip { track_index: view.track, top: 0.0, bottom: height, bars };
-    doc.pages.into_iter().zip(maps).map(|(ops, bars)| ScreenPage { width, height, ops, strips: vec![strip(bars)] }).collect()
+    pages.into_iter().zip(maps).map(|(ops, bars)| ScreenPage { width, height, ops, strips: vec![strip(bars)] }).collect()
 }
 
 /// What only the screen adds to a page.
@@ -123,10 +137,9 @@ fn laid_out<'a>(score: &'a Score, track: &'a Track, width: f32, screen: Screen) 
     (collapse_multirests(layout, &groups, width), groups)
 }
 
-fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), screen: Screen, page_size: PageSize) -> (Document, Vec<Vec<BarBox>>) {
-    let page_height = fl(page_size.height_pt());
-    let right_edge = fl(page_size.width_pt()) - MARGIN_X;
-    let content_width = (fl(page_size.width_pt()) - MARGIN_X * 2.0).max(120.0);
+fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), screen: Screen, page_size: PageSize) -> (Vec<Vec<Op>>, Vec<Vec<BarBox>>) {
+    let (page_width, page_height) = page_units(page_size);
+    let content_width = (page_width - MARGIN_X * 2.0).max(120.0);
     let track = score.tracks.get(track_index).or_else(|| score.tracks.first());
     let laid = track.map(|t| laid_out(score, t, content_width, screen));
     let strip = track.zip(laid.as_ref()).map(|(t, (l, groups))| Strip::new(score, t, l, (standard, cues)).on_screen(screen, groups.clone()));
@@ -139,7 +152,7 @@ fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), scre
         let height = strip.height(system);
         if systems.last().is_some_and(|page| !page.is_empty()) && cursor + height > page_height - FOOTER_BOTTOM_PAD {
             systems.push(Vec::new());
-            cursor = 44.0;
+            cursor = 52.0;
         }
         if let Some(page) = systems.last_mut() {
             page.push(strip.place(system, cursor, content_width));
@@ -148,27 +161,27 @@ fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), scre
     }
 
     let count = systems.len();
-    let (pages, maps) = systems
+    systems
         .iter()
         .enumerate()
         .map(|(index, systems)| {
             let mut p = Painter::default();
-            header(&mut p, score, &info, right_edge, index);
+            header(&mut p, score, &info, page_width, index);
             match &strip {
                 Some(strip) if !systems.is_empty() => systems.iter().for_each(|sys| strip.system(&mut p, sys)),
-                _ if index == 0 => p.text(MARGIN_X, 124.0, "No bars to display.", 10.0, plain(COLOR_MUTED)),
+                _ if index == 0 => p.text(MARGIN_X, 160.0, "No bars to display.", 13.0, plain(COLOR_MUTED)),
                 _ => {}
             }
             let footer = format!("Page {} / {count}", index + 1);
-            p.text(fl(page_size.width_pt()) / 2.0, page_height - 18.0, footer, 8.5, (false, COLOR_MUTED, Anchor::Center));
+            p.text(page_width / 2.0, page_height - 25.0, footer, 11.0, (false, COLOR_MUTED, Anchor::Center));
             (p.ops, p.bars)
         })
-        .unzip();
-    (Document { page_size, pages }, maps)
+        .unzip()
 }
 
 fn continuous(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>, many: bool) -> Vec<ScreenPage> {
-    let content_width = fl(PageSize::A4.width_pt()) - MARGIN_X * 2.0;
+    let page_width = page_units(PageSize::A4).0;
+    let content_width = page_width - MARGIN_X * 2.0;
     let system_width = if view.horizontal { f32::MAX } else { content_width };
     let shown: Vec<(usize, &Track)> =
         score.tracks.iter().enumerate().filter(|(i, _)| if many { !hidden.contains(i) } else { *i == view.track }).collect();
@@ -197,7 +210,7 @@ fn continuous(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>, many: b
         let mut p = Painter::default();
         let mut y = 8.0;
         if index == 0 {
-            header(&mut p, score, &info, fl(PageSize::A4.width_pt()) - MARGIN_X, 0);
+            header(&mut p, score, &info, page_width, 0);
             y = header_height(score);
         }
         let mut boxes = Vec::with_capacity(strips.len());
@@ -212,8 +225,8 @@ fn continuous(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>, many: b
             boxes.push(TrackStrip { track_index: *track_index, top, bottom: y, bars: std::mem::take(&mut p.bars) });
         }
         if boxes.is_empty() {
-            p.text(MARGIN_X, 124.0, "No bars to display.", 10.0, plain(COLOR_MUTED));
-            y = y.max(160.0);
+            p.text(MARGIN_X, 160.0, "No bars to display.", 13.0, plain(COLOR_MUTED));
+            y = y.max(200.0);
         }
         // One line down the left edge joins the tracks of a system.
         let edges = boxes.first().and_then(|b| b.bars.first()).zip(boxes.last().and_then(|b| b.bars.first()));
@@ -225,29 +238,36 @@ fn continuous(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>, many: b
     pages
 }
 
-fn header_height(score: &Score) -> f32 {
-    if score.artist.trim().is_empty() { 84.0 } else { 96.0 }
+fn info_baseline(score: &Score) -> f32 {
+    if score.artist.trim().is_empty() { 88.0 } else { 106.0 }
 }
 
-/// Title, artist and `info` on the first page; a running title on the others.
-fn header(p: &mut Painter, score: &Score, info: &str, right_edge: f32, index: usize) {
+fn header_height(score: &Score) -> f32 {
+    info_baseline(score) + 12.0
+}
+
+/// Title, artist and `info` on the first page; a running title on the others. Text wider than the page is made smaller.
+fn header(p: &mut Painter, score: &Score, info: &str, page_width: f32, index: usize) {
+    let right_edge = page_width - MARGIN_X;
     let title = match score.title.trim() {
         "" => "Untitled Score",
         t => t,
     };
     let artist = score.artist.trim();
+    let mut line = |x: f32, y: f32, text: &str, size: f32, style: (bool, u32, Anchor)| {
+        let width = estimate_text_width(text, size, style.0).max(1.0);
+        p.text(x, y, text, size.min(size * (right_edge - MARGIN_X) / width), style);
+    };
     if index == 0 {
-        p.text(MARGIN_X, 46.0, title, 16.0, bold(COLOR_TEXT));
+        let centre = page_width / 2.0;
+        line(centre, TITLE_BASELINE, title, 24.0, bold_centered(COLOR_TEXT));
         if !artist.is_empty() {
-            p.text(MARGIN_X, 61.0, artist, 10.0, plain(COLOR_MUTED));
+            line(centre, ARTIST_BASELINE, artist, 13.0, (false, COLOR_MUTED, Anchor::Center));
         }
-        let info_y = if artist.is_empty() { 62.0 } else { 75.0 };
-        p.text(MARGIN_X, info_y, info, 8.5, plain(COLOR_MUTED));
-        p.line(MARGIN_X, info_y + 7.0, right_edge, info_y + 7.0, 0xD1_D5DB, 0.75);
+        line(MARGIN_X, info_baseline(score), info, 11.0, plain(COLOR_MUTED));
     } else {
         let running = if artist.is_empty() { title.to_owned() } else { format!("{title} - {artist}") };
-        p.text(MARGIN_X, 26.0, running, 8.0, plain(COLOR_MUTED));
-        p.line(MARGIN_X, 31.0, right_edge, 31.0, 0xE5_E7EB, 0.5);
+        line(MARGIN_X, 36.0, &running, 10.0, plain(COLOR_MUTED));
     }
 }
 

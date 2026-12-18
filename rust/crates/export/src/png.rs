@@ -196,7 +196,8 @@ impl Canvas {
     }
 
     fn draw_text(&mut self, origin: Pt, text: &str, font_size: f32, bold: bool, color: u32, anchor: Anchor) {
-        let cell = (font_size / 7.0).max(0.6);
+        // A digit or capital is about 0.72 of the font size tall.
+        let cell = (font_size * 0.72 / 7.0).max(0.6);
         let glyphs: Vec<[u8; 5]> = text.chars().map(glyph_5x7).collect();
         let advance = cell * 6.0;
         let total_w = (glyphs.len() as f32) * advance - if glyphs.is_empty() { 0.0 } else { cell };
@@ -205,7 +206,7 @@ impl Canvas {
             Anchor::Center => origin.x - total_w * 0.5,
             Anchor::Right => origin.x - total_w,
         };
-        let top_y = origin.y - cell * 6.2;
+        let top_y = origin.y - cell * 7.0;
         for (i, cols) in glyphs.iter().enumerate() {
             let gx = start_x + (i as f32) * advance;
             self.draw_glyph(*cols, Pt { x: gx, y: top_y }, cell, color);

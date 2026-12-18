@@ -74,7 +74,7 @@ class ScoreSvgWriter {
                 """    <rect x="0" y="0" width="${pageSize.widthPt}" height="${pageSize.heightPt}" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.75"/>""",
             ).append('\n')
             ScoreVectorRenderer.renderPage(
-                canvas = canvas,
+                pointCanvas = canvas,
                 doc = doc,
                 page = doc.pages[pageIdx],
                 pageIndex = pageIdx,
@@ -87,6 +87,9 @@ class ScoreSvgWriter {
         return sb.toString().encodeToByteArray()
     }
 }
+
+/** Pages are laid out in units of their own, with more room than points give, and drawn this much smaller. */
+private const val PAGE_SCALE = 0.72f
 
 internal enum class TextAnchor {
     LEFT,
@@ -325,6 +328,50 @@ private class SvgCanvas(private val sb: StringBuilder) : ScoreCanvas {
     }
 }
 
+/** Passes everything on to [inner] at [PAGE_SCALE], which turns the units of the virtual page into points. */
+private class ScaledCanvas(private val inner: ScoreCanvas) : ScoreCanvas {
+    private fun s(v: Float) = v * PAGE_SCALE
+
+    override fun drawRect(x: Float, y: Float, width: Float, height: Float, fillColor: Int?, strokeColor: Int?, strokeWidth: Float) =
+        inner.drawRect(s(x), s(y), s(width), s(height), fillColor, strokeColor, s(strokeWidth))
+
+    override fun drawLine(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, strokeWidth: Float) =
+        inner.drawLine(s(x1), s(y1), s(x2), s(y2), color, s(strokeWidth))
+
+    override fun drawCircle(cx: Float, cy: Float, radius: Float, fillColor: Int?, strokeColor: Int?, strokeWidth: Float) =
+        inner.drawCircle(s(cx), s(cy), s(radius), fillColor, strokeColor, s(strokeWidth))
+
+    override fun drawTiltedOval(
+        cx: Float,
+        cy: Float,
+        rx: Float,
+        ry: Float,
+        angleDeg: Float,
+        fillColor: Int?,
+        strokeColor: Int?,
+        strokeWidth: Float,
+    ) = inner.drawTiltedOval(s(cx), s(cy), s(rx), s(ry), angleDeg, fillColor, strokeColor, s(strokeWidth))
+
+    override fun drawQuadCurve(x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float, color: Int, strokeWidth: Float) =
+        inner.drawQuadCurve(s(x0), s(y0), s(cx), s(cy), s(x1), s(y1), color, s(strokeWidth))
+
+    override fun drawCubicCurve(
+        x0: Float,
+        y0: Float,
+        c1x: Float,
+        c1y: Float,
+        c2x: Float,
+        c2y: Float,
+        x1: Float,
+        y1: Float,
+        color: Int,
+        strokeWidth: Float,
+    ) = inner.drawCubicCurve(s(x0), s(y0), s(c1x), s(c1y), s(c2x), s(c2y), s(x1), s(y1), color, s(strokeWidth))
+
+    override fun drawText(x: Float, baselineY: Float, text: String, fontSize: Float, bold: Boolean, color: Int, anchor: TextAnchor) =
+        inner.drawText(s(x), s(baselineY), text, s(fontSize), bold, color, anchor)
+}
+
 /**
  * Draws nothing; keeps the highest and lowest y any drawing reaches: the edges of a shape, the outermost control points
  * of a curve, from three quarters of its size above the baseline to a quarter below it for text.
@@ -525,7 +572,7 @@ internal object ScoreVectorRenderer {
     private const val COLOR_BEND = 0xB45309
     private const val COLOR_ARTICULATION = 0x1F2937
 
-    private const val MARGIN_X = 36f
+    private const val MARGIN_X = 50f
     private const val NOTATION_STEP = 3.2f
     private const val NOTATION_HEIGHT = NOTATION_STEP * 8f
     private const val NOTATION_TO_TAB_GAP = 22f
@@ -550,7 +597,16 @@ internal object ScoreVectorRenderer {
 
     /** How far at least a fret number moves right when a lower voice has another one on its string. */
     private const val TAB_VOICE_SHIFT = 7f
-    private const val FOOTER_BOTTOM_PAD = 36f
+    private const val FOOTER_BOTTOM_PAD = 50f
+
+    private const val TITLE_BASELINE = 64f
+    private const val ARTIST_BASELINE = 84f
+
+    private fun infoBaseline(artist: String): Float = if (artist.isNotEmpty()) 106f else 88f
+
+    /** [fontSize], or the smaller size at which [text] is no wider than [room]. */
+    private fun fitted(text: String, fontSize: Float, bold: Boolean, room: Float): Float =
+        min(fontSize, fontSize * room / max(estimateTextWidth(text, fontSize, bold), 1f))
 
     fun buildDocument(
         score: Score,
@@ -572,7 +628,7 @@ internal object ScoreVectorRenderer {
             "$tName  |  $tuning  |  ${score.tempo} BPM"
         }
 
-        val contentWidth = (pageSize.widthPt - (MARGIN_X * 2f)).coerceAtLeast(120f)
+        val contentWidth = (pageSize.widthPt / PAGE_SCALE - MARGIN_X * 2f).coerceAtLeast(120f)
         val scoreLayout = if (track != null) {
             ScoreLayoutEngine(maxSystemWidth = contentWidth).layout(score, track)
         } else {
@@ -582,9 +638,9 @@ internal object ScoreVectorRenderer {
         val grandStaff = showStandard && scoreLayout?.grandStaff == true
         val marks = track?.let { dynamicMarks(it) }.orEmpty()
         val systems = scoreLayout?.systems.orEmpty()
-        val firstPageStartY = if (artist.isNotEmpty()) 96f else 84f
-        val nextPageStartY = 44f
-        val maxContentY = pageSize.heightPt - FOOTER_BOTTOM_PAD
+        val firstPageStartY = infoBaseline(artist) + 12f
+        val nextPageStartY = 52f
+        val maxContentY = pageSize.heightPt / PAGE_SCALE - FOOTER_BOTTOM_PAD
 
         val pages = mutableListOf<ScorePagePlan>()
         if (systems.isEmpty()) {
@@ -683,67 +739,28 @@ internal object ScoreVectorRenderer {
     }
 
     fun renderPage(
-        canvas: ScoreCanvas,
+        pointCanvas: ScoreCanvas,
         doc: ScoreVectorDocument,
         page: ScorePagePlan,
         pageIndex: Int,
         pageCount: Int,
     ) {
-        val pageWidth = doc.pageSize.widthPt.toFloat()
-        val pageHeight = doc.pageSize.heightPt.toFloat()
+        val canvas = ScaledCanvas(pointCanvas)
+        val pageWidth = doc.pageSize.widthPt / PAGE_SCALE
+        val pageHeight = doc.pageSize.heightPt / PAGE_SCALE
         val rightEdge = pageWidth - MARGIN_X
 
         if (pageIndex == 0) {
-            canvas.drawText(
-                x = MARGIN_X,
-                baselineY = 46f,
-                text = doc.title,
-                fontSize = 16f,
-                bold = true,
-                color = COLOR_TEXT,
-            )
+            val centre = pageWidth / 2f
+            canvas.drawText(centre, TITLE_BASELINE, doc.title, fitted(doc.title, 24f, true, rightEdge - MARGIN_X), bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
             if (doc.artist.isNotEmpty()) {
-                canvas.drawText(
-                    x = MARGIN_X,
-                    baselineY = 61f,
-                    text = doc.artist,
-                    fontSize = 10f,
-                    color = COLOR_MUTED,
-                )
+                canvas.drawText(centre, ARTIST_BASELINE, doc.artist, fitted(doc.artist, 13f, false, rightEdge - MARGIN_X), color = COLOR_MUTED, anchor = TextAnchor.CENTER)
             }
-            val infoY = if (doc.artist.isNotEmpty()) 75f else 62f
-            canvas.drawText(
-                x = MARGIN_X,
-                baselineY = infoY,
-                text = doc.trackInfoLine,
-                fontSize = 8.5f,
-                color = COLOR_MUTED,
-            )
-            canvas.drawLine(
-                x1 = MARGIN_X,
-                y1 = infoY + 7f,
-                x2 = rightEdge,
-                y2 = infoY + 7f,
-                color = 0xD1D5DB,
-                strokeWidth = 0.75f,
-            )
+            val infoY = infoBaseline(doc.artist)
+            canvas.drawText(MARGIN_X, infoY, doc.trackInfoLine, fitted(doc.trackInfoLine, 11f, false, rightEdge - MARGIN_X), color = COLOR_MUTED)
         } else {
             val runningTitle = if (doc.artist.isNotEmpty()) "${doc.title} - ${doc.artist}" else doc.title
-            canvas.drawText(
-                x = MARGIN_X,
-                baselineY = 26f,
-                text = runningTitle,
-                fontSize = 8f,
-                color = COLOR_MUTED,
-            )
-            canvas.drawLine(
-                x1 = MARGIN_X,
-                y1 = 31f,
-                x2 = rightEdge,
-                y2 = 31f,
-                color = 0xE5E7EB,
-                strokeWidth = 0.5f,
-            )
+            canvas.drawText(MARGIN_X, 36f, runningTitle, fitted(runningTitle, 10f, false, rightEdge - MARGIN_X), color = COLOR_MUTED)
         }
 
         val scoreLayout = doc.scoreLayout
@@ -751,9 +768,9 @@ internal object ScoreVectorRenderer {
             if (pageIndex == 0) {
                 canvas.drawText(
                     x = MARGIN_X,
-                    baselineY = 124f,
+                    baselineY = 160f,
                     text = "No bars to display.",
-                    fontSize = 10f,
+                    fontSize = 13f,
                     color = COLOR_MUTED,
                 )
             }
@@ -788,9 +805,9 @@ internal object ScoreVectorRenderer {
         // Footer
         canvas.drawText(
             x = pageWidth / 2f,
-            baselineY = pageHeight - 18f,
+            baselineY = pageHeight - 25f,
             text = "Page ${pageIndex + 1} / $pageCount",
-            fontSize = 8.5f,
+            fontSize = 11f,
             color = COLOR_MUTED,
             anchor = TextAnchor.CENTER,
         )

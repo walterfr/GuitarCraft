@@ -5,7 +5,7 @@
 mod page;
 mod text;
 
-pub use page::{COLOR_TEXT, note_head, render, render_annotated, render_screen};
+pub use page::{COLOR_TEXT, PAGE_SCALE, note_head, render, render_annotated, render_screen};
 pub use text::{estimate_text_width, take_utf16};
 
 /// Print page sizes in points (72 to the inch).
@@ -45,7 +45,7 @@ pub struct Stroke {
     pub width: f32,
 }
 
-/// One drawing operation; colours are 0xRRGGBB, coordinates in points from the page's top left.
+/// One drawing operation; colours are 0xRRGGBB, coordinates from the page's top left (points in a [`Document`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     Rect {
@@ -114,6 +114,43 @@ pub enum Op {
     },
 }
 
+impl Op {
+    /// The operation with every length `s` times as large.
+    pub(crate) fn scaled(self, s: f32) -> Self {
+        let outline = |stroke: Option<Stroke>| stroke.map(|k| Stroke { width: k.width * s, ..k });
+        match self {
+            Self::Rect { x, y, width, height, fill, stroke } => {
+                Self::Rect { x: x * s, y: y * s, width: width * s, height: height * s, fill, stroke: outline(stroke) }
+            }
+            Self::Line { x1, y1, x2, y2, color, width } => Self::Line { x1: x1 * s, y1: y1 * s, x2: x2 * s, y2: y2 * s, color, width: width * s },
+            Self::Circle { cx, cy, radius, fill, stroke } => {
+                Self::Circle { cx: cx * s, cy: cy * s, radius: radius * s, fill, stroke: outline(stroke) }
+            }
+            Self::Oval { cx, cy, rx, ry, angle_deg, fill, stroke } => {
+                Self::Oval { cx: cx * s, cy: cy * s, rx: rx * s, ry: ry * s, angle_deg, fill, stroke: outline(stroke) }
+            }
+            Self::Quad { x0, y0, cx, cy, x1, y1, color, width } => {
+                Self::Quad { x0: x0 * s, y0: y0 * s, cx: cx * s, cy: cy * s, x1: x1 * s, y1: y1 * s, color, width: width * s }
+            }
+            Self::Cubic { x0, y0, c1x, c1y, c2x, c2y, x1, y1, color, width } => Self::Cubic {
+                x0: x0 * s,
+                y0: y0 * s,
+                c1x: c1x * s,
+                c1y: c1y * s,
+                c2x: c2x * s,
+                c2y: c2y * s,
+                x1: x1 * s,
+                y1: y1 * s,
+                color,
+                width: width * s,
+            },
+            Self::Text { x, baseline_y, text, font_size, bold, color, anchor } => {
+                Self::Text { x: x * s, baseline_y: baseline_y * s, text, font_size: font_size * s, bold, color, anchor }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Document {
     pub page_size: PageSize,
@@ -135,7 +172,7 @@ pub struct ScreenView {
     pub chord_diagrams: bool,
 }
 
-/// A page of the screen view, in points.
+/// A page of the screen view, in layout units ([`PAGE_SCALE`] of a point).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScreenPage {
     pub width: f32,
@@ -154,7 +191,7 @@ pub struct TrackStrip {
     pub bars: Vec<BarBox>,
 }
 
-/// Where one beat sits on its page, in points from the page's top left.
+/// Where one beat sits on its page, in layout units from the page's top left.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BeatBox {
     pub beat_index: usize,
@@ -339,7 +376,7 @@ mod tests {
         );
         for syllable in ["la", "sol"] {
             let (_, y) = with_texts.iter().find(|(t, _)| t.starts_with(syllable)).unwrap();
-            assert!(*y > pages[0].strips[0].bars[0].bottom, "{syllable} sits below the stems");
+            assert!(*y > pages[0].strips[0].bars[0].bottom * PAGE_SCALE, "{syllable} sits below the stems");
         }
         for cue in ["17", "3", "m"] {
             assert!(with_texts.iter().any(|(t, _)| t == cue), "{cue}");

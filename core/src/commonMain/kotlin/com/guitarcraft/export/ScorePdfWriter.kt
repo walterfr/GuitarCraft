@@ -65,7 +65,7 @@ class ScorePdfWriter {
             // White page background
             canvas.drawRect(0f, 0f, pageW.toFloat(), pageH.toFloat(), fillColor = 0xFFFFFF)
             ScoreVectorRenderer.renderPage(
-                canvas = canvas,
+                pointCanvas = canvas,
                 doc = doc,
                 page = doc.pages[p],
                 pageIndex = p,
