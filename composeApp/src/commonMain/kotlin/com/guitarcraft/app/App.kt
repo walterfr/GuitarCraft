@@ -62,6 +62,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitarcraft.audio.BackingTrackPlayer
@@ -95,6 +97,7 @@ import com.guitarcraft.model.Duration
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
+import com.guitarcraft.model.Track
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.Tuplet
 import com.guitarcraft.tools.ToolsPanel
@@ -109,6 +112,7 @@ import com.guitarcraft.ui.DrumKitPanel
 import com.guitarcraft.ui.EditingPalettePanel
 import com.guitarcraft.ui.FretboardPanel
 import com.guitarcraft.ui.GlobalViewPanel
+import com.guitarcraft.ui.toggleTrackVisible
 import com.guitarcraft.ui.GraceNoteDialog
 import com.guitarcraft.ui.LyricsEditorDialog
 import com.guitarcraft.ui.InspectorPanel
@@ -119,6 +123,7 @@ import com.guitarcraft.ui.SoundFontGuideDialog
 import com.guitarcraft.ui.StudioIcons
 import com.guitarcraft.ui.WhammyBarEditorDialog
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.time.TimeSource
@@ -191,6 +196,8 @@ fun GuitarCraftApp(
     var zoomScale by remember { mutableStateOf(1.0f) }
     var lightPaperTheme by remember { mutableStateOf(initialLightPaper) }
     var showAllTracks by remember { mutableStateOf(false) }
+    // Tracks left out of the several-track score. View state: not saved, not undoable.
+    var hiddenTracks by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var showChordDiagrams by remember { mutableStateOf(true) }
     var enableMultirests by remember { mutableStateOf(false) }
     var focusActiveTrack by remember { mutableStateOf(false) }
@@ -260,7 +267,11 @@ fun GuitarCraftApp(
         }
     }
 
+    // Making a hidden track current shows it.
+    LaunchedEffect(selectedTrackIndex) { hiddenTracks = hiddenTracks - selectedTrackIndex }
+
     fun syncFromEditor(markSequenceDirty: Boolean = true) {
+        if (tracksRenumbered(score?.tracks.orEmpty(), editor.score.tracks)) hiddenTracks = emptySet()
         score = editor.score
         editorCursor = editor.cursor
         editorSelection = editor.selection
@@ -334,6 +345,7 @@ fun GuitarCraftApp(
         loopStartBar = null
         loopEndBar = null
         mixState = TrackMixState()
+        hiddenTracks = emptySet()
         syncFromEditor(markSequenceDirty = true)
         val seq = sequencer.sequence(parsed)
         totalSeqTicks = seq.totalTicks
@@ -471,6 +483,32 @@ fun GuitarCraftApp(
         activeBarIndex = clamped
         activeBeatIndex = 0
         currentPlayTick = player.currentTick()
+    }
+
+    fun selectTrack(trackIdx: Int) {
+        editor.selectTrack(trackIdx)
+        syncFromEditor(false)
+    }
+
+    fun jumpToTrackBar(trackIdx: Int, barIdx: Int) {
+        editor.selectTrack(trackIdx)
+        jumpToBarAndSeek(barIdx)
+        syncFromEditor(false)
+    }
+
+    fun selectBars(trackIdx: Int, fromBar: Int, toBar: Int) {
+        jumpToTrackBar(trackIdx, min(fromBar, toBar))
+        val last = max(fromBar, toBar)
+        val voice = editor.score.tracks.getOrNull(trackIdx)?.bars?.getOrNull(last)?.voices?.getOrNull(editor.cursor.voiceIndex)
+        editor.extendSelectionTo(last, max(0, voice?.beats?.lastIndex ?: 0))
+        syncFromEditor(false)
+    }
+
+    fun toggleVisible(trackIdx: Int) {
+        val count = score?.tracks?.size ?: return
+        val (hidden, current) = toggleTrackVisible(trackIdx, selectedTrackIndex, hiddenTracks, count)
+        hiddenTracks = hidden
+        if (current != selectedTrackIndex) selectTrack(current)
     }
 
     fun loadSoundFontPath(path: String) {
@@ -1222,6 +1260,9 @@ fun GuitarCraftApp(
                             // Palette + Inspector together only when there is room; otherwise opening one closes the other.
                             val roomForBoth = maxWidth >= 960.dp
                             val workspaceHeight = maxHeight
+                            val trackBarMaxHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.45f
+                            // While editing, the palette's cursor is the place in the score; else it is where playback stands.
+                            val currentBarIndex = activeBarIndex?.takeIf { isPlaying || !showPalette } ?: editorCursor.barIndex
                             LaunchedEffect(showPalette, roomForBoth) { if (showPalette && !roomForBoth) showInspector = false }
                             LaunchedEffect(showInspector, roomForBoth) { if (showInspector && !roomForBoth) showPalette = false }
 
@@ -1285,6 +1326,8 @@ fun GuitarCraftApp(
                                             zoomScale = zoomScale,
                                             lightPaperTheme = lightPaperTheme,
                                             showAllTracks = showAllTracks,
+                                            hiddenTracks = hiddenTracks,
+                                            onTrackHit = { if (it != selectedTrackIndex) selectTrack(it) },
                                             showChordDiagrams = showChordDiagrams,
                                             selection = editorSelection,
                                             enableMultirests = enableMultirests,
@@ -1426,22 +1469,15 @@ fun GuitarCraftApp(
                                             activeBeatIndex = activeBeatIndex,
                                             loopStartBar = loopStartBar,
                                             loopEndBar = loopEndBar,
-                                            onSelectTrack = { idx ->
-                                                selectedTrackIndex = idx
-                                                editor.selectTrack(idx)
-                                                editorCursor = editor.cursor
-                                            },
-                                            onJumpToBar = { tIdx, bIdx ->
-                                                selectedTrackIndex = tIdx
-                                                editor.selectTrack(tIdx)
-                                                editor.setCursor(bIdx, 0, 1)
-                                                editorCursor = editor.cursor
-                                                ensureSequenceLoaded(currentScore)
-                                                player.seekTo(bIdx, 0)
-                                                activeBarIndex = bIdx
-                                                activeBeatIndex = 0
-                                                currentPlayTick = player.currentTick()
-                                            },
+                                            currentBarIndex = currentBarIndex,
+                                            selection = editorSelection,
+                                            multiTrack = showAllTracks,
+                                            hiddenTracks = hiddenTracks,
+                                            onSelectTrack = ::selectTrack,
+                                            onJumpToBar = ::jumpToTrackBar,
+                                            onSelectBars = ::selectBars,
+                                            onToggleMultiTrack = { showAllTracks = !showAllTracks },
+                                            onToggleTrackVisible = ::toggleVisible,
                                             onMixChange = { updated ->
                                                 mixState = updated
                                                 player.setMixState(updated)
@@ -1464,7 +1500,7 @@ fun GuitarCraftApp(
                                             },
                                             onRequestMicPermission = onRequestMicPermission,
                                             onCloseDock = { bottomDock = BottomDock.NONE },
-                                            modifier = Modifier.fillMaxWidth().heightIn(max = minOf(265.dp, workspaceHeight * 0.5f)),
+                                            modifier = Modifier.fillMaxWidth().heightIn(max = if (bottomDock == BottomDock.GLOBAL) trackBarMaxHeight else minOf(265.dp, workspaceHeight * 0.5f)),
                                         )
                                     }
                                 }
@@ -1484,22 +1520,15 @@ fun GuitarCraftApp(
                                                 activeBeatIndex = activeBeatIndex,
                                                 loopStartBar = loopStartBar,
                                                 loopEndBar = loopEndBar,
-                                                onSelectTrack = { idx ->
-                                                    selectedTrackIndex = idx
-                                                    editor.selectTrack(idx)
-                                                    editorCursor = editor.cursor
-                                                },
-                                                onJumpToBar = { tIdx, bIdx ->
-                                                    selectedTrackIndex = tIdx
-                                                    editor.selectTrack(tIdx)
-                                                    editor.setCursor(bIdx, 0, 1)
-                                                    editorCursor = editor.cursor
-                                                    ensureSequenceLoaded(currentScore)
-                                                    player.seekTo(bIdx, 0)
-                                                    activeBarIndex = bIdx
-                                                    activeBeatIndex = 0
-                                                    currentPlayTick = player.currentTick()
-                                                },
+                                                currentBarIndex = currentBarIndex,
+                                                selection = editorSelection,
+                                                multiTrack = showAllTracks,
+                                                hiddenTracks = hiddenTracks,
+                                                onSelectTrack = ::selectTrack,
+                                                onJumpToBar = ::jumpToTrackBar,
+                                                onSelectBars = ::selectBars,
+                                                onToggleMultiTrack = { showAllTracks = !showAllTracks },
+                                                onToggleTrackVisible = ::toggleVisible,
                                                 onMixChange = { updated ->
                                                     mixState = updated
                                                     player.setMixState(updated)
@@ -1522,7 +1551,13 @@ fun GuitarCraftApp(
                                                 },
                                                 onRequestMicPermission = onRequestMicPermission,
                                                 onCloseDock = { bottomDock = BottomDock.NONE },
-                                                modifier = Modifier.fillMaxWidth().heightIn(max = if (showPalette) this@BoxWithConstraints.maxHeight * 0.3f else 260.dp),
+                                                modifier = Modifier.fillMaxWidth().heightIn(
+                                                    max = when {
+                                                        showPalette -> this@BoxWithConstraints.maxHeight * 0.3f
+                                                        bottomDock == BottomDock.GLOBAL -> trackBarMaxHeight
+                                                        else -> 260.dp
+                                                    },
+                                                ),
                                             )
                                         }
                                         showInspector -> {
@@ -1627,6 +1662,8 @@ fun GuitarCraftApp(
                                         zoomScale = zoomScale,
                                         lightPaperTheme = lightPaperTheme,
                                         showAllTracks = showAllTracks,
+                                        hiddenTracks = hiddenTracks,
+                                        onTrackHit = { if (it != selectedTrackIndex) selectTrack(it) },
                                         showChordDiagrams = showChordDiagrams,
                                         selection = editorSelection,
                                         enableMultirests = enableMultirests,
@@ -2055,11 +2092,16 @@ fun GuitarCraftApp(
     }
 }
 
+/** Whether tracks were added, deleted or moved between [old] and [new], so that an index now means another track. */
+private fun tracksRenumbered(old: List<Track>, new: List<Track>): Boolean =
+    old.size != new.size ||
+        new.indices.any { i -> new[i].bars !== old[i].bars && old.any { it.bars === new[i].bars } }
+
 @Composable
 private fun DockHost(
     bottomDock: BottomDock,
     score: Score,
-    activeTrack: com.guitarcraft.model.Track,
+    activeTrack: Track,
     cursor: ScoreCursor,
     mixState: TrackMixState,
     selectedTrackIndex: Int,
@@ -2067,8 +2109,15 @@ private fun DockHost(
     activeBeatIndex: Int?,
     loopStartBar: Int?,
     loopEndBar: Int?,
+    currentBarIndex: Int,
+    selection: BeatSelection?,
+    multiTrack: Boolean,
+    hiddenTracks: Set<Int>,
     onSelectTrack: (Int) -> Unit,
     onJumpToBar: (trackIndex: Int, barIndex: Int) -> Unit,
+    onSelectBars: (trackIndex: Int, fromBar: Int, toBar: Int) -> Unit,
+    onToggleMultiTrack: () -> Unit,
+    onToggleTrackVisible: (Int) -> Unit,
     onMixChange: (TrackMixState) -> Unit,
     onFretClick: (string: Int, fret: Int) -> Unit,
     onMidiClick: (midi: Int) -> Unit,
@@ -2089,11 +2138,17 @@ private fun DockHost(
             score = score,
             mixState = mixState,
             selectedTrackIndex = selectedTrackIndex,
-            activeBarIndex = activeBarIndex,
+            currentBarIndex = currentBarIndex,
             loopStartBar = loopStartBar,
             loopEndBar = loopEndBar,
             onSelectTrack = onSelectTrack,
             onJumpToBar = onJumpToBar,
+            onSelectBars = onSelectBars,
+            selection = selection,
+            multiTrack = multiTrack,
+            hiddenTracks = hiddenTracks,
+            onToggleMultiTrack = onToggleMultiTrack,
+            onToggleTrackVisible = onToggleTrackVisible,
             onMixChange = onMixChange,
             onClose = onCloseDock,
             modifier = modifier,

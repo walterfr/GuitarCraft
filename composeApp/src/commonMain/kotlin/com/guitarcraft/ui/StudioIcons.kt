@@ -579,6 +579,28 @@ object StudioIcons {
             lineTo(19.5f, 8.5f)
         }
     }
+
+    val Eye: ImageVector by lazy {
+        studioIcon("Eye") {
+            eyeShape()
+            circle(12f, 12f, 3f)
+        }
+    }
+
+    val EyeOff: ImageVector by lazy {
+        studioIcon("EyeOff") {
+            eyeShape()
+            moveTo(4f, 21f)
+            lineTo(20f, 3f)
+        }
+    }
+}
+
+private fun PathBuilder.eyeShape() {
+    moveTo(2f, 12f)
+    quadTo(12f, 0f, 22f, 12f)
+    quadTo(12f, 24f, 2f, 12f)
+    close()
 }
 
 private fun studioIcon(
