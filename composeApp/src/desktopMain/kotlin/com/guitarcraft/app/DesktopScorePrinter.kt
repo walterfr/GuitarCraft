@@ -18,11 +18,12 @@ import java.awt.print.PrinterJob
  * Desktop OS print renderer for GuitarCraft scores via Java2D [PrinterJob]. Systems are drawn by [ScorePngRenderer].
  */
 object DesktopScorePrinter {
-    private const val COLOR_TEXT = 0x111827
     private const val COLOR_MUTED = 0x4B5563
-    private const val COLOR_RULE = 0xD1D5DB
 
-    private const val FOOTER_BOTTOM_PAD = 32f
+    /** The page is drawn in a page larger by this and scaled down: 1 unit is 0.72 pt. */
+    private const val PAGE_SCALE = 0.72f
+    private const val TITLE_Y = 24f
+    private const val FOOTER_BOTTOM_PAD = 30f
     private const val NEXT_PAGE_START_Y = 28f
 
     fun printScore(
@@ -67,8 +68,8 @@ object DesktopScorePrinter {
         fun pageCountFor(pageFormat: PageFormat): Int = documentFor(pageFormat).pages.size
 
         private fun documentFor(pageFormat: PageFormat): PrintDocument {
-            val w = pageFormat.imageableWidth.toFloat().coerceAtLeast(180f)
-            val h = pageFormat.imageableHeight.toFloat().coerceAtLeast(220f)
+            val w = pageFormat.imageableWidth.toFloat().coerceAtLeast(180f) / PAGE_SCALE
+            val h = pageFormat.imageableHeight.toFloat().coerceAtLeast(220f) / PAGE_SCALE
             val key = (w * 10f).toInt() to (h * 10f).toInt()
             val existing = cachedDoc
             if (existing != null && cachedKey == key) return existing
@@ -99,6 +100,7 @@ object DesktopScorePrinter {
                 g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
                 g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
                 g2.translate(pageFormat.imageableX, pageFormat.imageableY)
+                g2.scale(PAGE_SCALE.toDouble(), PAGE_SCALE.toDouble())
                 renderPage(g2, doc, pageIndex)
             } finally {
                 g2.dispose()
@@ -109,7 +111,7 @@ object DesktopScorePrinter {
 
     private fun paginate(content: PngScoreDocument, maxY: Float): List<List<PngPlacedSystem>> {
         val pages = mutableListOf(mutableListOf<PngPlacedSystem>())
-        var cursorY = if (content.artist.isNotEmpty()) 68f else 56f
+        var cursorY = firstSystemY(content)
         for (sys in content.systems) {
             if (pages.last().isNotEmpty() && cursorY + sys.height > maxY) {
                 pages.add(mutableListOf())
@@ -121,27 +123,22 @@ object DesktopScorePrinter {
         return pages
     }
 
+    private fun firstSystemY(content: PngScoreDocument): Float = TITLE_Y + content.headerBottomY - ScorePngRenderer.TITLE_Y + 8f
+
     private fun renderPage(g2: Graphics2D, doc: PrintDocument, pageIndex: Int) {
         val canvas = Java2DPngCanvas(g2)
         val content = doc.content
         if (pageIndex == 0) {
-            canvas.drawText(0f, 18f, content.title, 16f, bold = true, color = COLOR_TEXT)
-            if (content.artist.isNotEmpty()) {
-                canvas.drawText(0f, 33f, content.artist, 10f, color = COLOR_MUTED)
-            }
-            val infoY = if (content.artist.isNotEmpty()) 46f else 34f
-            canvas.drawText(0f, infoY, content.trackInfoLine, 8f, color = COLOR_MUTED)
-            canvas.drawLine(0f, infoY + 6f, doc.width, infoY + 6f, COLOR_RULE, 0.75f)
+            ScorePngRenderer.drawHeader(canvas, content, left = 0f, width = doc.width, titleY = TITLE_Y)
         } else {
             val runningTitle = if (content.artist.isNotEmpty()) "${content.title} - ${content.artist}" else content.title
-            canvas.drawText(0f, 12f, runningTitle, 8f, color = COLOR_MUTED)
-            canvas.drawLine(0f, 17f, doc.width, 17f, COLOR_RULE, 0.5f)
+            canvas.drawText(0f, 12f, runningTitle, 10f, color = COLOR_MUTED)
         }
 
         val systems = doc.pages[pageIndex]
         val scoreLayout = content.scoreLayout
         if (scoreLayout == null || systems.isEmpty()) {
-            canvas.drawText(0f, 92f, "No bars to display.", 10f, color = COLOR_MUTED)
+            canvas.drawText(0f, firstSystemY(content) + 20f, "No bars to display.", 10f, color = COLOR_MUTED)
         } else {
             g2.translate(-ScorePngRenderer.MARGIN_X.toDouble(), 0.0)
             for (sys in systems) ScorePngRenderer.renderSystem(canvas, content, scoreLayout, sys)
@@ -152,7 +149,7 @@ object DesktopScorePrinter {
             x = doc.width / 2f,
             baselineY = doc.height - 8f,
             text = "Page ${pageIndex + 1} / ${doc.pages.size}",
-            fontSize = 8f,
+            fontSize = 11f,
             color = COLOR_MUTED,
             anchor = PngTextAnchor.CENTER,
         )

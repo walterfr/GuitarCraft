@@ -218,8 +218,11 @@ internal object ScorePngRenderer {
     const val MAX_IMAGE_HEIGHT_PX = 16384
     const val PIXEL_SCALE = 2.0f
     const val LOGICAL_WIDTH = IMAGE_WIDTH_PX / PIXEL_SCALE // 1100f
-    const val MARGIN_X = 60f
-    const val CONTENT_WIDTH = LOGICAL_WIDTH - MARGIN_X * 2f // 980f
+    const val MARGIN_X = 50f
+    const val CONTENT_WIDTH = LOGICAL_WIDTH - MARGIN_X * 2f // 1000f
+
+    /** Baseline of the title. */
+    const val TITLE_Y = 56f
 
     private const val COLOR_BG = 0xFFFFFF
     private const val COLOR_TEXT = 0x111827
@@ -230,7 +233,6 @@ internal object ScorePngRenderer {
     private const val COLOR_BADGE_BG = 0xEFF6FF
     private const val COLOR_BEND = 0xB45309
     private const val COLOR_ARTICULATION = 0x1F2937
-    private const val COLOR_RULE = 0xD1D5DB
 
     private const val NOTATION_STEP = 3.2f
     private const val NOTATION_HEIGHT = NOTATION_STEP * 8f
@@ -285,13 +287,9 @@ internal object ScorePngRenderer {
             null
         }
 
-        var headerY = 46f
-        if (artist.isNotEmpty()) headerY += 15f
-        if (album.isNotEmpty()) headerY += 13f
-        val infoY = headerY + 2f
-        val headerBottomY = infoY + 8f
+        val headerBottomY = TITLE_Y + (if (artist.isNotEmpty()) 18f else 0f) + (if (album.isNotEmpty()) 15f else 0f) + 24f
 
-        var cursorY = headerBottomY + 18f
+        var cursorY = headerBottomY + 14f
         val tabHeight = (tabStringCount - 1) * TAB_LINE_SPACING
         val grandStaff = includeStandardNotation && scoreLayout?.grandStaff == true
         val notationBlock = when {
@@ -368,23 +366,9 @@ internal object ScorePngRenderer {
     }
 
     fun render(canvas: PngDrawCanvas, doc: PngScoreDocument) {
-        val rightEdge = LOGICAL_WIDTH - MARGIN_X
         val maxLogicalY = doc.heightPx / doc.pixelScale
 
-        // Header
-        var y = 44f
-        canvas.drawText(MARGIN_X, y, doc.title, fontSize = 18f, bold = true, color = COLOR_TEXT)
-        if (doc.artist.isNotEmpty()) {
-            y += 15f
-            canvas.drawText(MARGIN_X, y, doc.artist, fontSize = 10.5f, color = COLOR_MUTED)
-        }
-        if (doc.album.isNotEmpty()) {
-            y += 13f
-            canvas.drawText(MARGIN_X, y, "Album: ${doc.album}", fontSize = 9.2f, color = COLOR_MUTED)
-        }
-        val infoY = y + 14f
-        canvas.drawText(MARGIN_X, infoY, doc.trackInfoLine, fontSize = 8.8f, color = COLOR_MUTED)
-        canvas.drawLine(MARGIN_X, doc.headerBottomY, rightEdge, doc.headerBottomY, COLOR_RULE, 0.8f)
+        drawHeader(canvas, doc, MARGIN_X, CONTENT_WIDTH, TITLE_Y)
 
         val scoreLayout = doc.scoreLayout
         if (scoreLayout == null || doc.systems.isEmpty()) {
@@ -402,6 +386,25 @@ internal object ScorePngRenderer {
             if (sys.yTop + sys.height > maxLogicalY) break
             renderSystem(canvas, doc, scoreLayout, sys)
         }
+    }
+
+    /** Title, artist and album centred, the track line at the left; it ends [PngScoreDocument.headerBottomY] - [TITLE_Y] below [titleY]. */
+    fun drawHeader(canvas: PngDrawCanvas, doc: PngScoreDocument, left: Float, width: Float, titleY: Float) {
+        fun centred(y: Float, text: String, size: Float, bold: Boolean, color: Int) {
+            val fit = (width / canvas.measureTextWidth(text, size, bold).coerceAtLeast(1f)).coerceAtMost(1f)
+            canvas.drawText(left + width / 2f, y, text, size * fit, bold = bold, color = color, anchor = PngTextAnchor.CENTER)
+        }
+        var y = titleY
+        centred(y, doc.title, 24f, bold = true, color = COLOR_TEXT)
+        if (doc.artist.isNotEmpty()) {
+            y += 18f
+            centred(y, doc.artist, 13f, bold = false, color = COLOR_MUTED)
+        }
+        if (doc.album.isNotEmpty()) {
+            y += 15f
+            centred(y, "Album: ${doc.album}", 11f, bold = false, color = COLOR_MUTED)
+        }
+        canvas.drawText(left, y + 20f, doc.trackInfoLine, fontSize = 11f, color = COLOR_MUTED)
     }
 
     /** Draws one system, its left end at [MARGIN_X]. */
