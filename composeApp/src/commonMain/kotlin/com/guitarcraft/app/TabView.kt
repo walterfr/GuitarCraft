@@ -159,6 +159,8 @@ private data class TrackStripInSystem(
     val dynamics: Map<Pair<Int, Int>, String>,
     /** How far the marks above this strip's staff move up over notes that rise above it (also in [aboveSpaceDp]). */
     val riseDp: Float = 0f,
+    /** How far this strip's tablature moves down to stay clear of low notation. */
+    val dropDp: Float = 0f,
 )
 
 private data class MultiTrackSystem(
@@ -360,9 +362,15 @@ fun TabView(
     val systemRisesDp = remember(scoreLayout, showStandardNotation) {
         scoreLayout.systems.map { if (showStandardNotation) max(0f, it.bars.notationRise(notationStepDp, NOTATION_STEM_DP) - 3f) else 0f }
     }
-    val systemTopsDp = remember(scoreLayout, dynamics, systemStepDp, systemRisesDp) {
+    // How far each system's tablature, and all that hangs on it, moves down to stay clear of low notation.
+    val systemDropsDp = remember(scoreLayout, showStandardNotation) {
+        scoreLayout.systems.map {
+            if (showStandardNotation) it.bars.tabDrop(notationStepDp, NOTATION_STEM_DP, notationToTabGapDp, scoreLayout.grandStaff) else 0f
+        }
+    }
+    val systemTopsDp = remember(scoreLayout, dynamics, systemStepDp, systemRisesDp, systemDropsDp) {
         scoreLayout.systems.withIndex().runningFold(systemRisesDp.firstOrNull() ?: 0f) { y, (i, sys) ->
-            y + systemStepDp + (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f) + (systemRisesDp.getOrNull(i + 1) ?: 0f)
+            y + systemStepDp + systemDropsDp[i] + (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f) + (systemRisesDp.getOrNull(i + 1) ?: 0f)
         }
     }
 
@@ -579,7 +587,7 @@ fun TabView(
 
                 val staffTop = (sys.yOffsetDp + strip.yOffsetInSystemDp + strip.aboveSpaceDp) * dp
                 val tabTop = if (showStandardNotation) {
-                    staffTop + notationBlockHeightDp(notationHeightDp, strip.scoreLayout.grandStaff) * dp + notationToTabGap
+                    staffTop + notationBlockHeightDp(notationHeightDp, strip.scoreLayout.grandStaff) * dp + notationToTabGap + strip.dropDp * dp
                 } else {
                     staffTop
                 }
@@ -605,7 +613,8 @@ fun TabView(
 
                 val staffTop = topMargin + systemTopsDp[system.systemIndex] * dp
                 val tabTop = if (showStandardNotation) {
-                    staffTop + notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) * dp + notationToTabGap
+                    staffTop + notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) * dp + notationToTabGap +
+                        systemDropsDp[system.systemIndex] * dp
                 } else {
                     staffTop
                 }
@@ -645,7 +654,7 @@ fun TabView(
                 for (sys in scoreLayout.systems) {
                     val staffTop = (topMarginDp + systemTopsDp[sys.systemIndex]) * dp
                     val tabTop = if (showStandardNotation) {
-                        staffTop + (notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) + notationToTabGapDp) * dp
+                        staffTop + (notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) + notationToTabGapDp + systemDropsDp[sys.systemIndex]) * dp
                     } else {
                         staffTop
                     }
@@ -790,7 +799,8 @@ fun TabView(
                     val bottomTrackStaffTop = sysTopPx + (lastStrip.yOffsetInSystemDp + lastStrip.aboveSpaceDp) * dp
                     val bottomTrackTabTop = if (showStandardNotation) {
                         bottomTrackStaffTop +
-                            notationBlockHeightDp(notationHeightDp, lastStrip.scoreLayout.grandStaff) * dp + notationToTabGap
+                            notationBlockHeightDp(notationHeightDp, lastStrip.scoreLayout.grandStaff) * dp + notationToTabGap +
+                            lastStrip.dropDp * dp
                     } else {
                         bottomTrackStaffTop
                     }
@@ -853,7 +863,7 @@ fun TabView(
                         val grand = showStandardNotation && stripLayout.grandStaff
                         val bassMid = if (grand) notationTop + grandBassOffsetDp(notationHeightDp) * dp + 4f * notationStep else null
                         val notationBottom = notationTop + notationBlockHeightDp(notationHeightDp, grand) * dp
-                        val tabTop = if (showStandardNotation) notationBottom + notationToTabGap else staffTop
+                        val tabTop = if (showStandardNotation) notationBottom + notationToTabGap + strip.dropDp * dp else staffTop
                         val tabHeight = strip.tabHeightDp * dp
                         val tabBottom = tabTop + tabHeight
                         val isActiveTrack = strip.track.index == track.index
@@ -1081,7 +1091,7 @@ fun TabView(
                     val grand = showStandardNotation && scoreLayout.grandStaff
                     val bassMid = if (grand) notationTop + grandBassOffsetDp(notationHeightDp) * dp + 4f * notationStep else null
                     val notationBottom = notationTop + notationBlockHeightDp(notationHeightDp, grand) * dp
-                    val tabTop = if (showStandardNotation) notationBottom + notationToTabGap else staffTop
+                    val tabTop = if (showStandardNotation) notationBottom + notationToTabGap + systemDropsDp[system.systemIndex] * dp else staffTop
                     val tabBottom = tabTop + tabHeight
                     val sysWidth = system.width * dp
 
@@ -1616,6 +1626,11 @@ private fun buildMultiTrackSystems(
                 if (stripHasDiagrams) 56f else 24f
             }
             val rise = if (showStandardNotation) max(0f, trackBars.notationRise(notationHeightDp / 8f, NOTATION_STEM_DP) - 3f) else 0f
+            val drop = if (showStandardNotation) {
+                trackBars.tabDrop(notationHeightDp / 8f, NOTATION_STEM_DP, notationToTabGapDp, tl.grandStaff)
+            } else {
+                0f
+            }
             val aboveSpace = baseAboveSpace + rise
             val tabHeight = (tl.stringCount - 1) * tabLineSpacingDp
             val belowSpace = (if (tIdx == score.tracks.lastIndex) 44f else 36f) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP +
@@ -1625,7 +1640,7 @@ private fun buildMultiTrackSystems(
             } else {
                 0f
             }
-            val stripHeight = aboveSpace + trackNotationBlockDp + tabHeight + belowSpace
+            val stripHeight = aboveSpace + trackNotationBlockDp + drop + tabHeight + belowSpace
 
             strips.add(
                 TrackStripInSystem(
@@ -1638,6 +1653,7 @@ private fun buildMultiTrackSystems(
                     stripHeightDp = stripHeight,
                     dynamics = trackDynamics[tIdx],
                     riseDp = rise,
+                    dropDp = drop,
                 ),
             )
             stripYOffset += stripHeight

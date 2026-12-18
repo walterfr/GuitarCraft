@@ -114,6 +114,8 @@ object DesktopScorePrinter {
         val xScale: Float,
         /** How far the marks above the staff move up over notes that rise above it (also in [aboveSpace]). */
         val rise: Float = 0f,
+        /** How far the tablature moves down to stay clear of low notation. */
+        val drop: Float = 0f,
     )
 
     private data class PrintDocument(
@@ -245,12 +247,13 @@ object DesktopScorePrinter {
                         bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
                 }
                 val rise = if (showStandard) max(0f, sys.bars.notationRise(NOTATION_STEP, STEM_LEN) - 3f) else 0f
+                val drop = if (showStandard) sys.bars.tabDrop(NOTATION_STEP, STEM_LEN, NOTATION_TO_TAB_GAP, grandStaff) else 0f
                 val aboveSpace = rise + when {
                     hasDirectionsOrTempo -> 34f
                     hasTopDecorations -> 28f
                     else -> 20f
                 }
-                val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE +
+                val sysHeight = aboveSpace + notationBlock + drop + tabHeight + BELOW_SPACE +
                     (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
 
                 if (currentPage.isNotEmpty() && cursorY + sysHeight > maxContentY) {
@@ -274,6 +277,7 @@ object DesktopScorePrinter {
                         width = sys.width * xScale,
                         xScale = xScale,
                         rise = rise,
+                        drop = drop,
                     ),
                 )
                 cursorY += sysHeight
@@ -333,7 +337,7 @@ object DesktopScorePrinter {
                 val notationMid = notationTop + 4f * NOTATION_STEP
                 val bassTop = if (doc.grandStaff) notationTop + NOTATION_HEIGHT + GRAND_STAFF_GAP else null
                 val notationBottom = (bassTop ?: notationTop) + NOTATION_HEIGHT
-                val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP else staffTop
+                val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP + sys.drop else staffTop
                 val tabBottom = tabTop + tabHeight
 
                 renderSystem(

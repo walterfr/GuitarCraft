@@ -10,6 +10,7 @@ import com.guitarcraft.app.notationRise
 import com.guitarcraft.app.placeFret
 import com.guitarcraft.app.rhythmVoice
 import com.guitarcraft.app.staffVoices
+import com.guitarcraft.app.tabDrop
 import com.guitarcraft.app.tabBeats
 import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.BeamGroup
@@ -154,6 +155,8 @@ internal data class PngPlacedSystem(
     val xScale: Float,
     /** How far the marks above the staff move up over notes that rise above it (also in [aboveSpace]). */
     val rise: Float = 0f,
+    /** How far the tablature moves down to stay clear of low notation. */
+    val drop: Float = 0f,
 )
 
 internal data class PngScoreDocument(
@@ -275,12 +278,13 @@ internal object ScorePngRenderer {
                     bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
             }
             val rise = if (includeStandardNotation) max(0f, sys.bars.notationRise(NOTATION_STEP, STEM_LEN) - 3f) else 0f
+            val drop = if (includeStandardNotation) sys.bars.tabDrop(NOTATION_STEP, STEM_LEN, NOTATION_TO_TAB_GAP, grandStaff) else 0f
             val aboveSpace = rise + when {
                 hasDirectionsOrTempo -> 36f
                 hasTopDecorations -> 30f
                 else -> 22f
             }
-            val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE +
+            val sysHeight = aboveSpace + notationBlock + drop + tabHeight + BELOW_SPACE +
                 (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
             val xScale = if (sys.width > CONTENT_WIDTH && sys.width > 0f) {
                 CONTENT_WIDTH / sys.width
@@ -298,6 +302,7 @@ internal object ScorePngRenderer {
                     width = sys.width * xScale,
                     xScale = xScale,
                     rise = rise,
+                    drop = drop,
                 ),
             )
             cursorY += sysHeight
@@ -367,7 +372,7 @@ internal object ScorePngRenderer {
             val notationMid = notationTop + 4f * NOTATION_STEP
             val bassTop = if (doc.grandStaff) notationTop + NOTATION_HEIGHT + GRAND_STAFF_GAP else null
             val notationBottom = (bassTop ?: notationTop) + NOTATION_HEIGHT
-            val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP else staffTop
+            val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP + sys.drop else staffTop
             val tabBottom = tabTop + tabHeight
 
             renderSystem(
