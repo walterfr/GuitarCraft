@@ -10,6 +10,7 @@ import com.guitarcraft.model.Duration
 import com.guitarcraft.model.Note
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 // What the screen, the PNG and the printed page share to draw voices 2 to 4 and dynamics.
 
@@ -76,11 +77,29 @@ internal class StaffVoice(
     val beamGroups: List<BeamGroup>,
     /** Stem direction, or null to choose it by pitch. */
     val stemUp: Boolean?,
-    /** Staff steps the rests move up. */
-    val restSteps: Int,
+    /** Staff steps each rest moves up, by beat index. */
+    private val restSteps: Map<Int, Int>,
     /** Beats already moved right by the head shift, because they touch a head of another voice; their accidentals stay. */
     val movedBeats: Set<Int>,
-)
+) {
+    fun restStep(beatIndex: Int): Int = restSteps[beatIndex] ?: 0
+}
+
+/** Start and end tick in the bar of each beat of a voice. */
+private fun List<BeatLayout>.spans(): List<Pair<BeatLayout, IntRange>> {
+    var tick = 0
+    return map { b -> b to (tick until tick + b.ticks).also { tick += b.ticks } }
+}
+
+/**
+ * Where a rest of an upper (voice 1 or 3) or lower (2 or 4) voice goes when several voices share the staff: 4 steps
+ * from the middle line, or 3 steps clear of the farthest head of another voice sounding at the same time, rounded
+ * outward to a line.
+ */
+private fun restStepClear(up: Boolean, otherHeads: List<Int>): Int {
+    val step = if (up) max(4, (otherHeads.maxOrNull() ?: 0) + 3) else min(-4, (otherHeads.minOrNull() ?: 0) - 3)
+    return if (step % 2 == 0) step else step + if (up) 1 else -1
+}
 
 /**
  * The voices to draw on the staff this bar is a view of. Beats whose heads touch those of a lower-numbered voice move
@@ -99,7 +118,12 @@ internal fun BarLayout.staffVoices(grandStaff: Boolean, headShift: Float): List<
                 (g.startBeatIndex..g.endBeatIndex).count { voice.beats.getOrNull(it)?.playsNote() == true } > 1
             },
             stemUp = if (fixedStems) up else null,
-            restSteps = if (drawn.size == 1) 0 else if (up) 4 else -4,
+            restSteps = if (drawn.size == 1) emptyMap() else voice.beats.spans().filter { it.first.beat.isRest }.associate { (rest, span) ->
+                val heads = drawn.filter { it !== voice }.flatMap { it.beats.spans() }
+                    .filter { (b, s) -> b.playsNote() && s.first <= span.last && s.last >= span.first }
+                    .flatMap { (b, _) -> b.notes.map(::noteStaffStep) }
+                rest.beatIndex to restStepClear(up, heads)
+            },
             movedBeats = moved,
         )
     }

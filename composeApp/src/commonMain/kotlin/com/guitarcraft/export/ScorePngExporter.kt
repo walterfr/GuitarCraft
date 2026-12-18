@@ -1053,7 +1053,6 @@ internal object ScorePngRenderer {
             }
         }
         val headRy = 2.2f
-        val restMid = notationMid - voice.restSteps * NOTATION_STEP
 
         for (bl in voice.beats) {
             val beat = bl.beat
@@ -1061,6 +1060,7 @@ internal object ScorePngRenderer {
             val accidentalX = (if (bl.beatIndex in voice.movedBeats) cx - headShift else cx) - 8.5f
 
             if (beat.isRest) {
+                val restMid = notationMid - voice.restStep(bl.beatIndex) * NOTATION_STEP
                 drawStandardRest(canvas, beat.duration, cx, restMid)
                 for (dotIdx in 0 until beat.dotCount) {
                     canvas.drawCircle(cx + 5.5f + dotIdx * 3f, restMid - NOTATION_STEP, 1.1f, fillColor = COLOR_TEXT)

@@ -104,6 +104,16 @@ class ScoreVoicesTest {
     }
 
     @Test
+    fun lowerVoiceRestGoesBelowALowHeadOfTheUpperVoice() {
+        val low = Voice(listOf(Beat(Duration.WHOLE, notes = listOf(Note(string = 6, fret = 0)))))
+        val s = score(low, Voice(listOf(Beat(Duration.HALF, isRest = true), Beat(Duration.HALF, notes = listOf(Note(string = 6, fret = 1))))))
+        val bar = ScoreLayoutEngine().layout(s, s.tracks[0]).systems.first().bars.first()
+        val (first, second) = bar.staffVoices(grandStaff = false, headShift = 5f)
+        val head = noteStaffStep(first.beats[0].notes[0])
+        assertTrue(second.restStep(second.beats[0].beatIndex) < head - 2)
+    }
+
+    @Test
     fun equalNumberOnAStringIsDrawnOnceAndADifferentOneMovesAside() {
         fun place(fret: Int): Pair<Float, Boolean> {
             val s = score(melody, Voice(listOf(Beat(Duration.WHOLE, notes = listOf(Note(string = 1, fret = fret))))))

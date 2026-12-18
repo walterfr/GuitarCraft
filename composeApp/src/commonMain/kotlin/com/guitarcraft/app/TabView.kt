@@ -2219,7 +2219,6 @@ private fun DrawScope.drawNotationVoice(
         for (i in group.startBeatIndex..group.endBeatIndex) beamedBeatIndices.add(i)
     }
     val headRy = 2.9f * dp
-    val restMid = notationMid - voice.restSteps * notationStep
 
     // Draw noteheads, ledger lines, accidentals, augmentation dots, rests, and single stems/flags
     for (bl in voice.beats) {
@@ -2228,6 +2227,7 @@ private fun DrawScope.drawNotationVoice(
         val accidentalX = if (bl.beatIndex in voice.movedBeats) cx - headShift else cx
 
         if (beat.isRest) {
+            val restMid = notationMid - voice.restStep(bl.beatIndex) * notationStep
             drawStandardRest(beat.duration, cx, restMid, notationStep, dp, palette, smuflCache)
             for (dotIdx in 0 until beat.dotCount) {
                 drawCircle(palette.text, 1.5f * dp, Offset(cx + 7f * dp + dotIdx * 3f * dp, restMid - notationStep))
