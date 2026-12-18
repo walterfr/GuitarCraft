@@ -1,13 +1,25 @@
 package com.guitarcraft.export
 
+import com.guitarcraft.app.BARLINE
+import com.guitarcraft.app.BARLINE_GAP
 import com.guitarcraft.app.DYNAMICS_ROW
+import com.guitarcraft.app.FRET_CLEAR
 import com.guitarcraft.app.FRET_SHIFT
+import com.guitarcraft.app.LEDGER_LINE
+import com.guitarcraft.app.LEDGER_REACH
+import com.guitarcraft.app.REPEAT_DOT_GAP
+import com.guitarcraft.app.STAFF_LINE
+import com.guitarcraft.app.SYSTEM_LINE
 import com.guitarcraft.app.StaffVoice
+import com.guitarcraft.app.THICK_BARLINE
 import com.guitarcraft.app.adjacentBeat
+import com.guitarcraft.app.fretBaseline
 import com.guitarcraft.app.haveDynamics
+import com.guitarcraft.app.leftPad
 import com.guitarcraft.app.mapBeats
 import com.guitarcraft.app.notationRise
 import com.guitarcraft.app.placeFret
+import com.guitarcraft.app.repeatStartX
 import com.guitarcraft.app.rhythmVoice
 import com.guitarcraft.app.staffVoices
 import com.guitarcraft.app.tabDrop
@@ -211,7 +223,10 @@ internal object ScorePngRenderer {
     /** Length of an un-beamed stem. */
     private const val STEM_LEN = 16.5f
     private const val NOTATION_TO_TAB_GAP = 22f
-    private const val TAB_LINE_SPACING = 8.5f
+    private const val TAB_LINE_SPACING = 9.6f
+
+    /** Font size of the fret numbers: digits 7.8 high. */
+    private const val FRET_FONT = 10.9f
     private const val GRAND_STAFF_GAP = 16f
     private const val BELOW_SPACE = 38f
 
@@ -393,7 +408,7 @@ internal object ScorePngRenderer {
             for (top in listOfNotNull(notationTop, bassTop)) {
                 for (line in 0 until 5) {
                     val y = top + line * (NOTATION_STEP * 2f)
-                    canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, 0.7f)
+                    canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, STAFF_LINE)
                 }
             }
             if (bassTop != null) drawBrace(canvas, MARGIN_X - 3f, notationTop, bassTop + NOTATION_HEIGHT)
@@ -401,10 +416,10 @@ internal object ScorePngRenderer {
 
         for (s in 0 until doc.tabStringCount) {
             val y = tabTop + s * TAB_LINE_SPACING
-            canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, 0.75f)
+            canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, STAFF_LINE)
         }
 
-        canvas.drawLine(MARGIN_X, staffTop, MARGIN_X, tabBottom, COLOR_BARLINE, 1.3f)
+        verticalLine(canvas, MARGIN_X, staffTop, tabBottom, COLOR_BARLINE, SYSTEM_LINE)
 
         drawSystemClefAndTabLabel(
             canvas = canvas,
@@ -448,9 +463,8 @@ internal object ScorePngRenderer {
             drawBarlines(
                 canvas = canvas,
                 masterBar = bar.masterBar,
-                isFirstInSystem = idxInSys == 0,
+                repeatStartX = barX + bar.repeatStartX(prevMasterBar, idxInSys == 0) * sys.xScale,
                 showStandardNotation = showStd,
-                barX = barX,
                 barEndX = barEndX,
                 staffTop = staffTop,
                 rise = sys.rise,
@@ -796,7 +810,7 @@ internal object ScorePngRenderer {
                     canvas = canvas,
                     keySignature = bar.masterBar.keySignature,
                     useBassClef = bass,
-                    startX = barX + 5f * xScale,
+                    startX = barX + ((if (bar.masterBar.isRepeatStart) 10f else 0f) + 5f) * xScale,
                     notationMid = mid,
                     stepX = 5.8f * xScale,
                 )
@@ -807,7 +821,7 @@ internal object ScorePngRenderer {
             val tsX = if (isFirstInSystem) {
                 barX + (30f + keyAccCount * 6f + 8f) * xScale
             } else {
-                barX + (12f + (if (keyChanged) keyAccCount * 6f else 0f)) * xScale
+                barX + ((if (bar.masterBar.isRepeatStart) 10f else 0f) + 12f + (if (keyChanged) keyAccCount * 6f else 0f)) * xScale
             }
             drawTimeSignature(
                 canvas = canvas,
@@ -853,9 +867,8 @@ internal object ScorePngRenderer {
     private fun drawBarlines(
         canvas: PngDrawCanvas,
         masterBar: MasterBar,
-        isFirstInSystem: Boolean,
+        repeatStartX: Float,
         showStandardNotation: Boolean,
-        barX: Float,
         barEndX: Float,
         staffTop: Float,
         /** How far the marks above the staff move up over notes that rise above it. */
@@ -865,36 +878,36 @@ internal object ScorePngRenderer {
         tabTop: Float,
         tabBottom: Float,
     ) {
-        val notationMids = listOfNotNull(notationMid, bassMid)
-        if (masterBar.isRepeatStart) {
-            val rx = if (isFirstInSystem) barX + 2f else barX
-            canvas.drawLine(rx, staffTop, rx, tabBottom, COLOR_TEXT, 2.2f)
-            canvas.drawLine(rx + 3.5f, staffTop, rx + 3.5f, tabBottom, COLOR_BARLINE, 0.8f)
-            val dotX = rx + 6.5f
+        val tabMid = (tabTop + tabBottom) / 2f
+        // Each staff has its own barline; only the two staves of a grand staff share one.
+        val spans = if (showStandardNotation) {
+            listOf(staffTop to (bassMid ?: notationMid) + 4f * NOTATION_STEP, tabTop to tabBottom)
+        } else {
+            listOf(tabTop to tabBottom)
+        }
+        fun bars(x: Float, width: Float, color: Int = COLOR_BARLINE) {
+            for ((top, bottom) in spans) verticalLine(canvas, x, top, bottom, color, width)
+        }
+        fun repeatDots(x: Float) {
             if (showStandardNotation) {
-                for (mid in notationMids) {
-                    canvas.drawCircle(dotX, mid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
-                    canvas.drawCircle(dotX, mid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+                for (mid in listOfNotNull(notationMid, bassMid)) {
+                    canvas.drawCircle(x, mid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+                    canvas.drawCircle(x, mid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
                 }
             }
-            val tabMid = (tabTop + tabBottom) / 2f
-            canvas.drawCircle(dotX, tabMid - 4.5f, 1.3f, fillColor = COLOR_TEXT)
-            canvas.drawCircle(dotX, tabMid + 4.5f, 1.3f, fillColor = COLOR_TEXT)
+            canvas.drawCircle(x, tabMid - TAB_LINE_SPACING / 2f, 1.3f, fillColor = COLOR_TEXT)
+            canvas.drawCircle(x, tabMid + TAB_LINE_SPACING / 2f, 1.3f, fillColor = COLOR_TEXT)
+        }
+        if (masterBar.isRepeatStart) {
+            bars(repeatStartX, THICK_BARLINE, COLOR_TEXT)
+            bars(repeatStartX + BARLINE_GAP, BARLINE)
+            repeatDots(repeatStartX + BARLINE_GAP + REPEAT_DOT_GAP)
         }
 
         if (masterBar.repeatCount > 0) {
-            canvas.drawLine(barEndX - 3.5f, staffTop, barEndX - 3.5f, tabBottom, COLOR_BARLINE, 0.8f)
-            canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_TEXT, 2.2f)
-            val dotX = barEndX - 6.5f
-            if (showStandardNotation) {
-                for (mid in notationMids) {
-                    canvas.drawCircle(dotX, mid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
-                    canvas.drawCircle(dotX, mid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
-                }
-            }
-            val tabMid = (tabTop + tabBottom) / 2f
-            canvas.drawCircle(dotX, tabMid - 4.5f, 1.3f, fillColor = COLOR_TEXT)
-            canvas.drawCircle(dotX, tabMid + 4.5f, 1.3f, fillColor = COLOR_TEXT)
+            bars(barEndX - BARLINE_GAP, BARLINE)
+            bars(barEndX, THICK_BARLINE, COLOR_TEXT)
+            repeatDots(barEndX - BARLINE_GAP - REPEAT_DOT_GAP)
 
             if (masterBar.repeatCount > 1) {
                 canvas.drawText(
@@ -909,24 +922,28 @@ internal object ScorePngRenderer {
             }
         } else when (masterBar.endBarline) {
             BarlineStyle.DOUBLE -> {
-                canvas.drawLine(barEndX - 2.8f, staffTop, barEndX - 2.8f, tabBottom, COLOR_BARLINE, 0.9f)
-                canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 1.2f)
+                bars(barEndX - 3.5f, BARLINE)
+                bars(barEndX, BARLINE)
             }
             BarlineStyle.FINAL -> {
-                canvas.drawLine(barEndX - 4.5f, staffTop, barEndX - 4.5f, tabBottom, COLOR_BARLINE, 0.9f)
-                canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 2.6f)
+                bars(barEndX - BARLINE_GAP, BARLINE)
+                bars(barEndX, THICK_BARLINE, COLOR_TEXT)
             }
-            BarlineStyle.DASHED -> {
-                var dashY = staffTop
-                while (dashY < tabBottom) {
-                    canvas.drawLine(barEndX, dashY, barEndX, minOf(dashY + 3f, tabBottom), COLOR_BARLINE, 0.85f)
+            BarlineStyle.DASHED -> for ((top, bottom) in spans) {
+                var dashY = top
+                while (dashY < bottom) {
+                    verticalLine(canvas, barEndX, dashY, minOf(dashY + 3f, bottom), COLOR_BARLINE, BARLINE)
                     dashY += 6f
                 }
             }
             BarlineStyle.INVISIBLE -> Unit
-            BarlineStyle.NORMAL -> canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 0.85f)
+            BarlineStyle.NORMAL -> bars(barEndX, BARLINE)
         }
     }
+
+    /** A vertical line with square ends (lines of the canvas have round ones). */
+    private fun verticalLine(canvas: PngDrawCanvas, x: Float, top: Float, bottom: Float, color: Int, width: Float) =
+        canvas.drawRect(x - width / 2f, top, width, bottom - top, fillColor = color)
 
     private fun drawMultirestBar(
         canvas: PngDrawCanvas,
@@ -944,15 +961,7 @@ internal object ScorePngRenderer {
         tabTop: Float,
         tabBottom: Float,
     ) {
-        val tsChanged = bar.masterBar.showsTimeSignatureAfter(prevMasterBar)
-        val keyChanged = prevMasterBar != null && prevMasterBar.keySignature != bar.masterBar.keySignature
-        val keyAcc = abs(bar.masterBar.keySignature).coerceAtMost(7)
-
-        val leftPad = (14f +
-            (if (bar.masterBar.isRepeatStart) 10f else 0f) +
-            (if (bar.barIndex > 0 && tsChanged) 26f else 0f) +
-            (if (bar.barIndex > 0 && keyChanged && keyAcc > 0) keyAcc * 8f else 0f) +
-            (if (isFirstInSystem) (34f + keyAcc * 8f + (if (bar.barIndex == 0) 26f else 0f)) else 0f)) * xScale
+        val leftPad = bar.leftPad(prevMasterBar, isFirstInSystem) * xScale
         val rightPad = (12f + (if (bar.masterBar.repeatCount > 0) 10f else 0f)) * xScale
 
         val hLeft = barX + leftPad + 4f * xScale
@@ -1073,16 +1082,17 @@ internal object ScorePngRenderer {
                 sortedNotes.last().stavePitch.staffStep
             }).coerceIn(-20, 20)
 
+            val ledger = headRx + LEDGER_REACH
             if (maxStep >= 6) {
                 for (step in 6..maxStep step 2) {
                     val ly = notationMid - step * NOTATION_STEP
-                    canvas.drawLine(cx - 5.5f, ly, cx + 5.5f, ly, COLOR_LINE, 0.75f)
+                    canvas.drawLine(cx - ledger, ly, cx + ledger, ly, COLOR_LINE, LEDGER_LINE)
                 }
             }
             if (minStep <= -6) {
                 for (step in -6 downTo minStep step 2) {
                     val ly = notationMid - step * NOTATION_STEP
-                    canvas.drawLine(cx - 5.5f, ly, cx + 5.5f, ly, COLOR_LINE, 0.75f)
+                    canvas.drawLine(cx - ledger, ly, cx + ledger, ly, COLOR_LINE, LEDGER_LINE)
                 }
             }
 
@@ -1522,15 +1532,14 @@ internal object ScorePngRenderer {
 
             if (beat.isEmpty) continue
 
-            val fontSize = 7.8f
             for (nl in bl.notes) {
                 val note = nl.note
                 if (note.string !in 1..stringCount) continue
                 val ny = tabTop + (note.string - 1) * TAB_LINE_SPACING
                 val label = formatTabNoteLabel(note)
-                val labelW = canvas.measureTextWidth(label, fontSize, bold = true, monospace = true)
-                val maskW = labelW + 2.8f
-                val maskH = 7.4f
+                val labelW = canvas.measureTextWidth(label, FRET_FONT)
+                val maskW = labelW + 2f * FRET_CLEAR
+                val maskH = STAFF_LINE + 1f
                 val noteColor = if (note.isGhost) COLOR_MUTED else COLOR_TEXT
                 val (fretShift, drawNumber) = placeTabFret(canvas, bar, voiceIndex, bl, note)
                 val noteCenterX = beatCenterX + fretShift
@@ -1545,11 +1554,9 @@ internal object ScorePngRenderer {
                     )
                     canvas.drawText(
                         x = noteCenterX,
-                        baselineY = ny + 2.7f,
+                        baselineY = ny + fretBaseline(note) * FRET_FONT,
                         text = label,
-                        fontSize = fontSize,
-                        bold = true,
-                        monospace = true,
+                        fontSize = FRET_FONT,
                         color = noteColor,
                         anchor = PngTextAnchor.CENTER,
                     )
@@ -1593,7 +1600,7 @@ internal object ScorePngRenderer {
 
                 if (note.isTied) {
                     val prevX = findAdjacentBeatNote(canvas, systemBars, idxInSys, voiceIndex, bl.beatIndex, note.string, forward = false, xScale = xScale)?.second
-                    val targetY = ny - 3.2f
+                    val targetY = ny - 4.6f
                     if (prevX != null) {
                         canvas.drawQuadCurve(prevX + 3.2f, targetY, (prevX + noteCenterX) / 2f, targetY - 4.5f, noteCenterX - 3.2f, targetY, COLOR_ARTICULATION, 0.85f)
                     } else {
@@ -1603,7 +1610,7 @@ internal object ScorePngRenderer {
 
                 if (note.effects.hammerOnPullOff) {
                     val nextNote = findAdjacentBeatNote(canvas, systemBars, idxInSys, voiceIndex, bl.beatIndex, note.string, forward = true, xScale = xScale)
-                    val arcY = ny - 3.5f
+                    val arcY = ny - 4.7f
                     val endX = nextNote?.second?.minus(3.2f) ?: (noteCenterX + 12f)
                     val midX = (noteCenterX + 3.2f + endX) / 2f
                     canvas.drawQuadCurve(noteCenterX + 3.2f, arcY, midX, arcY - 5f, endX, arcY, COLOR_ACCENT, 0.85f)
@@ -1759,7 +1766,7 @@ internal object ScorePngRenderer {
         val isConnecting = SlideType.SHIFT in types || SlideType.LEGATO in types
 
         if (isConnecting && next != null) {
-            val nextW = canvas.measureTextWidth(formatTabNoteLabel(next.first), 7.8f, bold = true, monospace = true)
+            val nextW = canvas.measureTextWidth(formatTabNoteLabel(next.first), FRET_FONT)
             val endX = (next.second - nextW / 2f - 1.5f).coerceAtLeast(noteRightX + 3f)
             val deltaY = when {
                 next.first.fret > note.fret -> -2.8f
@@ -1806,7 +1813,7 @@ internal object ScorePngRenderer {
     }
 
     private fun placeTabFret(canvas: PngDrawCanvas, bar: BarLayout, voiceIndex: Int, bl: BeatLayout, note: Note): Pair<Float, Boolean> =
-        bar.placeFret(voiceIndex, bl, note, FRET_SHIFT, 1.6f) { canvas.measureTextWidth(formatTabNoteLabel(it), 7.8f, bold = true, monospace = true) / 2f }
+        bar.placeFret(voiceIndex, bl, note, FRET_SHIFT, 1.6f) { canvas.measureTextWidth(formatTabNoteLabel(it), FRET_FONT) / 2f }
 
     private fun collapseMultirestLayout(
         scoreLayout: ScoreLayout,

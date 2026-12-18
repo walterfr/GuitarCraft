@@ -8,12 +8,53 @@ import com.guitarcraft.layout.PercussionMap
 import com.guitarcraft.layout.VoiceLayout
 import com.guitarcraft.layout.onStaff
 import com.guitarcraft.model.Duration
+import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Note
+import com.guitarcraft.model.showsTimeSignatureAfter
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 // What the screen, the PNG and the printed page share to draw voices 2 to 4 and dynamics.
+
+// The look of the score, in layout points: a staff space is 6.4.
+
+internal const val STAFF_LINE = 0.35f
+internal const val LEDGER_LINE = 0.85f
+
+/** How far a ledger line goes beyond each side of the head. */
+internal const val LEDGER_REACH = 1.3f
+internal const val STEM_LINE = 0.85f
+internal const val BARLINE = 1f
+internal const val THICK_BARLINE = 3.2f
+
+/** Between the middles of a thick barline and the thin one beside it, and from there to the repeat dots. */
+internal const val BARLINE_GAP = 4.8f
+internal const val REPEAT_DOT_GAP = 3.7f
+internal const val SYSTEM_LINE = 1.15f
+
+/** Height of a digit over the font size, in the sans-serif fonts of the platforms. */
+internal const val DIGIT_HEIGHT = 0.715f
+
+/** Clear space each side of a fret number, where its string line is interrupted. */
+internal const val FRET_CLEAR = 1.9f
+
+/** Distance from the middle of a fret label down to its baseline, over the font size; the dead note is a small letter. */
+internal fun fretBaseline(note: Note): Float = if (note.isDead) 0.26f else DIGIT_HEIGHT / 2f
+
+/** Where the notes of this bar start, after clef, key, time and repeat signs (the same paddings as the layout engine). */
+internal fun BarLayout.leftPad(prevMasterBar: MasterBar?, isFirstInSystem: Boolean): Float {
+    val keyWidth = abs(masterBar.keySignature).coerceAtMost(7) * 8f
+    return 14f +
+        (if (masterBar.isRepeatStart) 10f else 0f) +
+        (if (barIndex > 0 && masterBar.showsTimeSignatureAfter(prevMasterBar)) 26f else 0f) +
+        (if (barIndex > 0 && prevMasterBar != null && prevMasterBar.keySignature != masterBar.keySignature) keyWidth else 0f) +
+        (if (isFirstInSystem) 34f + keyWidth + (if (barIndex == 0) 26f else 0f) else 0f)
+}
+
+/** The opening repeat sign stands on the barline, or after clef, key and time at the start of a system. */
+internal fun BarLayout.repeatStartX(prevMasterBar: MasterBar?, isFirstInSystem: Boolean): Float =
+    if (isFirstInSystem) leftPad(prevMasterBar, true) - 24f else 0f
 
 /** Extra height of a system with a dynamic mark; the marks go there, under the rhythm marks and above the lyrics. */
 internal const val DYNAMICS_ROW = 10f
