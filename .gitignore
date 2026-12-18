@@ -33,3 +33,6 @@ desktop.ini
 
 # Rust
 /rust/target/
+
+# Clean-room observation notes and captures (standards/clean-room.md 2.4)
+plan/
