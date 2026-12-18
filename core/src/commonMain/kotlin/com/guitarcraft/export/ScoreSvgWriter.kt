@@ -325,6 +325,57 @@ private class SvgCanvas(private val sb: StringBuilder) : ScoreCanvas {
     }
 }
 
+/**
+ * Draws nothing; keeps the highest y any drawing reaches: its top for a shape, the top of its control points for a
+ * curve, three quarters of its size above the baseline for text.
+ */
+private class InkTop : ScoreCanvas {
+    var top = 0f
+
+    private fun reach(y: Float) {
+        top = min(top, y)
+    }
+
+    override fun drawRect(x: Float, y: Float, width: Float, height: Float, fillColor: Int?, strokeColor: Int?, strokeWidth: Float) =
+        reach(y)
+
+    override fun drawLine(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, strokeWidth: Float) =
+        reach(min(y1, y2) - strokeWidth / 2f)
+
+    override fun drawCircle(cx: Float, cy: Float, radius: Float, fillColor: Int?, strokeColor: Int?, strokeWidth: Float) =
+        reach(cy - radius)
+
+    override fun drawTiltedOval(
+        cx: Float,
+        cy: Float,
+        rx: Float,
+        ry: Float,
+        angleDeg: Float,
+        fillColor: Int?,
+        strokeColor: Int?,
+        strokeWidth: Float,
+    ) = reach(cy - max(rx, ry))
+
+    override fun drawQuadCurve(x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float, color: Int, strokeWidth: Float) =
+        reach(min(min(y0, cy), y1))
+
+    override fun drawCubicCurve(
+        x0: Float,
+        y0: Float,
+        c1x: Float,
+        c1y: Float,
+        c2x: Float,
+        c2y: Float,
+        x1: Float,
+        y1: Float,
+        color: Int,
+        strokeWidth: Float,
+    ) = reach(min(min(y0, c1y), min(c2y, y1)))
+
+    override fun drawText(x: Float, baselineY: Float, text: String, fontSize: Float, bold: Boolean, color: Int, anchor: TextAnchor) =
+        reach(baselineY - fontSize * 0.75f)
+}
+
 internal fun escapeXml(text: String): String {
     val out = StringBuilder(text.length)
     var i = 0
@@ -400,6 +451,8 @@ internal data class PlacedSystem(
     val systemIndex: Int,
     val yTop: Float,
     val aboveSpace: Float,
+    /** How far the marks above the staff rise to clear the notes. */
+    val rise: Float,
     val height: Float,
     val bars: List<BarLayout>,
     val width: Float,
@@ -469,6 +522,12 @@ internal object ScoreVectorRenderer {
     private const val NOTATION_STEP = 3.2f
     private const val NOTATION_HEIGHT = NOTATION_STEP * 8f
     private const val NOTATION_TO_TAB_GAP = 22f
+    private const val OCTAVE_SIGN_FONT = 7f
+    private const val OCTAVE_SIGN_TREBLE_STEPS = 9f
+    private const val OCTAVE_SIGN_BASS_STEPS = 6.2f
+
+    /** How far notes may reach above the top staff line before the marks there rise. */
+    private const val MARKS_FREE = 3f
     private const val GRAND_STAFF_GAP = 16f
     private const val TAB_LINE_SPACING = 8.5f
     private const val BELOW_SPACE = 34f
@@ -540,11 +599,12 @@ internal object ScoreVectorRenderer {
                         bar.masterBar.alternateEndingMask != 0 ||
                         bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
                 }
+                val rise = if (showStandard) notesRise(sys.bars, grandStaff) else 0f
                 val aboveSpace = when {
                     hasDirectionsOrTempo -> 34f
                     hasTopDecorations -> 28f
                     else -> 20f
-                }
+                } + rise
                 val hasDynamics = sys.bars.any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in marks } }
                 val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE + (if (hasDynamics) DYNAMICS_ROW else 0f)
 
@@ -565,6 +625,7 @@ internal object ScoreVectorRenderer {
                         systemIndex = sys.systemIndex,
                         yTop = cursorY,
                         aboveSpace = aboveSpace,
+                        rise = rise,
                         height = sysHeight,
                         bars = sys.bars,
                         width = sys.width * xScale,
@@ -592,6 +653,18 @@ internal object ScoreVectorRenderer {
             grandStaff = grandStaff,
             dynamicMarks = marks,
         )
+    }
+
+    /**
+     * How far the notes of [bars] reach above the top staff line past what the marks there leave free: the notes are
+     * drawn on a staff whose top line is at 0, at a scale of 1, and their highest ink is taken.
+     */
+    private fun notesRise(bars: List<BarLayout>, grandStaff: Boolean): Float {
+        val ink = InkTop()
+        for (bar in bars) {
+            drawStandardNotationBar(ink, if (grandStaff) bar.onStaff(bass = false) else bar, 0f, 1f, 4f * NOTATION_STEP, grandStaff)
+        }
+        return max(-ink.top - MARKS_FREE, 0f)
     }
 
     fun renderPage(
@@ -673,6 +746,7 @@ internal object ScoreVectorRenderer {
             val tabHeight = (doc.tabStringCount - 1) * TAB_LINE_SPACING
             for (sys in page.systems) {
                 val staffTop = sys.yTop + sys.aboveSpace
+                val marksTop = staffTop - sys.rise
                 val notationTop = staffTop
                 val notationMid = notationTop + 4f * NOTATION_STEP
                 val bassTop = if (doc.grandStaff) notationTop + NOTATION_HEIGHT + GRAND_STAFF_GAP else null
@@ -686,6 +760,7 @@ internal object ScoreVectorRenderer {
                     scoreLayout = scoreLayout,
                     sys = sys,
                     staffTop = staffTop,
+                    marksTop = marksTop,
                     notationTop = notationTop,
                     notationMid = notationMid,
                     bassTop = bassTop,
@@ -712,6 +787,7 @@ internal object ScoreVectorRenderer {
         scoreLayout: ScoreLayout,
         sys: PlacedSystem,
         staffTop: Float,
+        marksTop: Float,
         notationTop: Float,
         notationMid: Float,
         bassTop: Float?,
@@ -768,7 +844,7 @@ internal object ScoreVectorRenderer {
                 xScale = sys.xScale,
                 barX = barX,
                 barEndX = barEndX,
-                staffTop = staffTop,
+                staffTop = marksTop,
                 notationTop = notationTop,
                 notationMid = notationMid,
                 bassTop = bassTop,
@@ -784,6 +860,7 @@ internal object ScoreVectorRenderer {
                 barX = barX,
                 barEndX = barEndX,
                 staffTop = staffTop,
+                marksTop = marksTop,
                 notationMid = notationMid,
                 bassMid = bassTop?.let { it + 4f * NOTATION_STEP },
                 tabTop = tabTop,
@@ -806,7 +883,7 @@ internal object ScoreVectorRenderer {
                 idxInSys = idxInSys,
                 xScale = sys.xScale,
                 stringCount = doc.tabStringCount,
-                staffTop = staffTop,
+                staffTop = marksTop,
                 tabTop = tabTop,
                 tabBottom = tabBottom,
             )
@@ -837,6 +914,7 @@ internal object ScoreVectorRenderer {
             } else {
                 drawTrebleClef(canvas, clefX, notationMid)
             }
+            if (scoreLayout.octaveClef) drawOctaveSign(canvas, clefX, notationMid, scoreLayout.useBassClef)
             if (bassMid != null) drawBassClef(canvas, clefX, bassMid)
 
             if (firstBar != null && firstBar.masterBar.keySignature != 0) {
@@ -904,6 +982,12 @@ internal object ScoreVectorRenderer {
             color = COLOR_TEXT,
             strokeWidth = 1.2f,
         )
+    }
+
+    /** The small 8 under a clef whose notes sound an octave lower than written. */
+    private fun drawOctaveSign(canvas: ScoreCanvas, cx: Float, notationMid: Float, bassClef: Boolean) {
+        val baselineY = notationMid + (if (bassClef) OCTAVE_SIGN_BASS_STEPS else OCTAVE_SIGN_TREBLE_STEPS) * NOTATION_STEP
+        canvas.drawText(cx, baselineY, "8", OCTAVE_SIGN_FONT, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
     }
 
     private fun drawBassClef(canvas: ScoreCanvas, cx: Float, notationMid: Float) {
@@ -1144,6 +1228,7 @@ internal object ScoreVectorRenderer {
         barX: Float,
         barEndX: Float,
         staffTop: Float,
+        marksTop: Float,
         notationMid: Float,
         bassMid: Float?,
         tabTop: Float,
@@ -1183,7 +1268,7 @@ internal object ScoreVectorRenderer {
             if (masterBar.repeatCount > 1) {
                 canvas.drawText(
                     x = barEndX - 2f,
-                    baselineY = staffTop - 5f,
+                    baselineY = marksTop - 5f,
                     text = "x${masterBar.repeatCount}",
                     fontSize = 7.5f,
                     bold = true,

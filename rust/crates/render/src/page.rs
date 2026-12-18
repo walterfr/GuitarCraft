@@ -27,6 +27,11 @@ const MARGIN_X: f32 = 36.0;
 const NOTATION_STEP: f32 = 3.2;
 const NOTATION_HEIGHT: f32 = NOTATION_STEP * 8.0;
 const NOTATION_TO_TAB_GAP: f32 = 22.0;
+const OCTAVE_SIGN_FONT: f32 = 7.0;
+const OCTAVE_SIGN_TREBLE_STEPS: f32 = 9.0;
+const OCTAVE_SIGN_BASS_STEPS: f32 = 6.2;
+/// How far notes may reach above the top staff line before the marks there rise.
+const MARKS_FREE: f32 = 3.0;
 const GRAND_STAFF_GAP: f32 = 16.0;
 const TAB_LINE_SPACING: f32 = 8.5;
 const BELOW_SPACE: f32 = 34.0;
@@ -305,6 +310,8 @@ const fn bold_centered(color: u32) -> (bool, u32, Anchor) {
 struct Placed<'a> {
     y_top: f32,
     above_space: f32,
+    /// How far the marks above the staff rise to clear the notes.
+    rise: f32,
     system: &'a SystemLayout<'a>,
     width: f32,
     x_scale: f32,
@@ -336,6 +343,8 @@ struct Strip<'a> {
 /// Where one system's staves sit.
 struct Staves {
     top: f32,
+    /// The line the marks above the staff stand on: `top`, raised over notes above the staff.
+    marks: f32,
     notation_mid: f32,
     bass_top: Option<f32>,
     tab_top: f32,
@@ -406,7 +415,27 @@ impl<'a> Strip<'a> {
             20.0
         };
         let space = if system.bars.iter().any(|b| self.has_diagram(b)) { space + DIAGRAM_SHIFT } else { space };
+        let space = space + self.rise(system);
         if self.heading.is_some() { space + HEADING_HEIGHT } else { space }
+    }
+
+    /// How far the notes of `system` reach above its top staff line past what the marks there leave free: the notes are
+    /// drawn on a staff whose top line is at 0, at a scale of 1, and their highest ink is taken.
+    fn rise(&self, system: &SystemLayout<'_>) -> f32 {
+        if !self.standard {
+            return 0.0;
+        }
+        let mut p = Painter::default();
+        let cue = GraceCtx { track: self.track, bass_clef: self.layout.use_bass_clef, octave_clef: self.layout.octave_clef, enabled: self.cues };
+        let mid = 4.0 * NOTATION_STEP;
+        for bar in system.bars.iter().filter(|b| self.rest_bars(b).is_none()) {
+            if self.grand_staff {
+                notation_bar(&mut p, &bar.on_staff(false), (0.0, 1.0), mid, true, &cue);
+            } else {
+                notation_bar(&mut p, bar, (0.0, 1.0), mid, false, &cue);
+            }
+        }
+        (-p.ops.iter().map(ink_top).fold(0.0, f32::min) - MARKS_FREE).max(0.0)
     }
 
     fn tab_height(&self) -> f32 {
@@ -433,7 +462,7 @@ impl<'a> Strip<'a> {
     /// `system` with its top at `y_top`, shrunk to `max_width` when it is wider.
     fn place(&self, system: &'a SystemLayout<'a>, y_top: f32, max_width: f32) -> Placed<'a> {
         let x_scale = if system.width > max_width && system.width > 0.0 { max_width / system.width } else { 1.0 };
-        Placed { y_top, above_space: self.above_space(system), system, width: system.width * x_scale, x_scale }
+        Placed { y_top, above_space: self.above_space(system), rise: self.rise(system), system, width: system.width * x_scale, x_scale }
     }
 
     fn staves(&self, sys: &Placed<'_>) -> Staves {
@@ -441,7 +470,7 @@ impl<'a> Strip<'a> {
         let bass_top = self.grand_staff.then_some(top + NOTATION_HEIGHT + GRAND_STAFF_GAP);
         let notation_bottom = bass_top.unwrap_or(top) + NOTATION_HEIGHT;
         let tab_top = if self.standard { notation_bottom + NOTATION_TO_TAB_GAP } else { top };
-        Staves { top, notation_mid: top + 4.0 * NOTATION_STEP, bass_top, tab_top, tab_bottom: tab_top + self.tab_height() }
+        Staves { top, marks: top - sys.rise, notation_mid: top + 4.0 * NOTATION_STEP, bass_top, tab_top, tab_bottom: tab_top + self.tab_height() }
     }
 
     fn system(&self, p: &mut Painter, sys: &Placed<'_>) {
@@ -469,7 +498,7 @@ impl<'a> Strip<'a> {
         self.clef_and_tab_label(p, layout, sys.system.bars.first(), sys.x_scale, st);
 
         let bars = &sys.system.bars;
-        let cue = GraceCtx { track: self.track, bass_clef: layout.use_bass_clef, enabled: self.cues };
+        let cue = GraceCtx { track: self.track, bass_clef: layout.use_bass_clef, octave_clef: layout.octave_clef, enabled: self.cues };
         let mut last_diagram_right = f32::NEG_INFINITY;
         for (i, bar) in bars.iter().enumerate() {
             let bar_x = MARGIN_X + bar.x * sys.x_scale;
@@ -583,6 +612,9 @@ impl<'a> Strip<'a> {
             } else {
                 treble_clef(p, clef_x, st.notation_mid);
             }
+            if layout.octave_clef {
+                octave_sign(p, clef_x, st.notation_mid, layout.use_bass_clef);
+            }
             if let Some(mid) = st.bass_mid() {
                 bass_clef(p, clef_x, mid);
             }
@@ -604,15 +636,15 @@ impl<'a> Strip<'a> {
         let mb = &bar.master_bar;
         // Over a chord diagram the marks rise above it.
         let lift = if self.has_diagram(bar) { DIAGRAM_SHIFT } else { 0.0 };
-        p.text(bar_x + 2.0, st.top - 5.0, (bar.bar_index + 1).to_string(), 7.0, plain(COLOR_MUTED));
+        p.text(bar_x + 2.0, st.marks - 5.0, (bar.bar_index + 1).to_string(), 7.0, plain(COLOR_MUTED));
         if let Some(marker) = mb.marker.as_ref().map(|m| m.title.as_str()).filter(|t| !t.trim().is_empty()) {
-            p.text(bar_x + 18.0, st.top - 15.0 - lift, take_utf16(marker, 28), 8.0, bold(COLOR_ACCENT));
+            p.text(bar_x + 18.0, st.marks - 15.0 - lift, take_utf16(marker, 28), 8.0, bold(COLOR_ACCENT));
         }
-        directions(p, mb, bar_x, bar_end_x, st.top - lift);
+        directions(p, mb, bar_x, bar_end_x, st.marks - lift);
         if mb.alternate_ending_mask != 0 {
             let endings: Vec<String> = (1..=30).filter(|i| mb.alternate_ending_mask & (1 << (i - 1)) != 0).map(|i| format!("{i}.")).collect();
             if !endings.is_empty() {
-                let y = st.top - 16.0 - lift;
+                let y = st.marks - 16.0 - lift;
                 p.line(bar_x, y, bar_x, y + 7.0, COLOR_BARLINE, 0.9);
                 p.line(bar_x, y, (bar_x + 10.0).max(bar_end_x - 3.0), y, COLOR_BARLINE, 0.9);
                 p.text(bar_x + 3.0, y + 7.0, endings.join(", "), 7.5, bold(COLOR_TEXT));
@@ -682,7 +714,7 @@ impl<'a> Strip<'a> {
             p.line(bar_end_x, top, bar_end_x, bottom, COLOR_TEXT, 2.2);
             repeat_dots(p, bar_end_x - 6.5);
             if mb.repeat_count > 1 && self.is_first {
-                p.text(bar_end_x - 2.0, top - 5.0, format!("x{}", mb.repeat_count), 7.5, (true, COLOR_ACCENT, Anchor::Right));
+                p.text(bar_end_x - 2.0, st.marks - 5.0, format!("x{}", mb.repeat_count), 7.5, (true, COLOR_ACCENT, Anchor::Right));
             }
             return;
         }
@@ -705,6 +737,20 @@ impl<'a> Strip<'a> {
             BarlineStyle::Invisible => {}
             BarlineStyle::Normal => p.line(bar_end_x, top, bar_end_x, bottom, COLOR_BARLINE, 0.85),
         }
+    }
+}
+
+/// The highest y `op` reaches: its top for a shape, the top of its control points for a curve, three quarters of its
+/// size above the baseline for text.
+fn ink_top(op: &Op) -> f32 {
+    match *op {
+        Op::Rect { y, .. } => y,
+        Op::Line { y1, y2, width, .. } => y1.min(y2) - width / 2.0,
+        Op::Circle { cy, radius, .. } => cy - radius,
+        Op::Oval { cy, rx, ry, .. } => cy - rx.max(ry),
+        Op::Quad { y0, cy, y1, .. } => y0.min(cy).min(y1),
+        Op::Cubic { y0, c1y, c2y, y1, .. } => y0.min(c1y).min(c2y.min(y1)),
+        Op::Text { baseline_y, font_size, .. } => baseline_y - font_size * 0.75,
     }
 }
 
@@ -756,6 +802,12 @@ fn treble_clef(p: &mut Painter, cx: f32, mid: f32) {
     p.cubic([cx + 0.8, mid + 5.2 * s, cx + 1.2, mid + 6.6 * s, cx - 3.0, mid + 6.6 * s, cx - 3.0, mid + 5.0 * s], COLOR_TEXT, w);
     p.cubic([cx + 0.6, g + 1.8 * s, cx - 4.8, g + 1.8 * s, cx - 4.8, g - 2.2 * s, cx + 0.4, g - 2.2 * s], COLOR_TEXT, w);
     p.cubic([cx + 0.4, g - 2.2 * s, cx + 4.4, g - 2.2 * s, cx + 4.4, g + 1.6 * s, cx + 0.4, g + 1.6 * s], COLOR_TEXT, w);
+}
+
+/// The small 8 under a clef whose notes sound an octave lower than written.
+fn octave_sign(p: &mut Painter, cx: f32, mid: f32, bass_clef: bool) {
+    let steps = if bass_clef { OCTAVE_SIGN_BASS_STEPS } else { OCTAVE_SIGN_TREBLE_STEPS };
+    p.text(cx, mid + steps * NOTATION_STEP, "8", OCTAVE_SIGN_FONT, bold_centered(COLOR_TEXT));
 }
 
 fn bass_clef(p: &mut Painter, cx: f32, mid: f32) {
@@ -905,6 +957,7 @@ impl<'b, 'a> StaffVoice<'b, 'a> {
 struct GraceCtx<'a> {
     track: &'a Track,
     bass_clef: bool,
+    octave_clef: bool,
     enabled: bool,
 }
 
@@ -1019,6 +1072,7 @@ fn notation_heads(
             };
             let bass = cue.bass_clef || nl.on_bass_staff;
             let prefer_flats = bar.master_bar.key_signature < 0;
+            let midi = if cue.octave_clef { midi + 12 } else { midi };
             let step = midi_to_stave_pitch(midi, bass, prefer_flats, ForcedAccidental::None).staff_step.clamp(-22, 22);
             grace_head(p, nx - shift - 7.5, mid - fl(step) * NOTATION_STEP, (nx, ny));
         }
@@ -1260,10 +1314,10 @@ impl<'a> Tab<'_, 'a> {
         }
         let palm_mute = bl.notes.iter().any(|n| n.note.effects.palm_mute);
         if palm_mute {
-            p.text(beat_x, self.st.top - 4.0, "P.M.", 6.5, bold(COLOR_ARTICULATION));
+            p.text(beat_x, self.st.marks - 4.0, "P.M.", 6.5, bold(COLOR_ARTICULATION));
         }
         if beat.effects.vibrato || bl.notes.iter().any(|n| n.note.effects.vibrato) {
-            let y = self.st.top - if palm_mute { 10.5 } else { 4.5 };
+            let y = self.st.marks - if palm_mute { 10.5 } else { 4.5 };
             vibrato_wave(p, beat_x, beat_x + 11.0f32.max(bl.width * self.x_scale * 0.7), y);
         }
         if beat.is_rest {
@@ -1449,24 +1503,24 @@ fn tab_beat_texts(p: &mut Painter, bl: &BeatLayout<'_>, beat_x: f32, st: &Staves
     let has_diagram = diagram.is_some();
     if let Some((name, shape, right)) = diagram {
         if beat_x >= *right + 2.0 {
-            *right = chord_diagram(p, name, shape, beat_x, st.top - 18.0);
+            *right = chord_diagram(p, name, shape, beat_x, st.marks - 18.0);
         } else {
             // The diagram before this one is in the way: the name alone.
-            p.text(beat_x, st.top - 48.0, take_utf16(name, 14), 8.0, bold(COLOR_ACCENT));
+            p.text(beat_x, st.marks - 48.0, take_utf16(name, 14), 8.0, bold(COLOR_ACCENT));
         }
         if let Some(text) = beat.text.as_deref().filter(|t| !t.trim().is_empty() && *t != name) {
-            p.text(beat_x, st.top - 13.0, take_utf16(text, 14), 8.0, bold(COLOR_TEXT));
+            p.text(beat_x, st.marks - 13.0, take_utf16(text, 14), 8.0, bold(COLOR_TEXT));
         }
     } else if let Some(t) = chord_or_text {
-        p.text(beat_x, st.top - 13.0, take_utf16(t, 16), 8.0, bold(COLOR_TEXT));
+        p.text(beat_x, st.marks - 13.0, take_utf16(t, 16), 8.0, bold(COLOR_TEXT));
     }
     if let Some(bpm) = beat.automation.and_then(|a| a.tempo_bpm).filter(|&b| b > 0) {
         let y = if has_diagram {
-            st.top - 54.0
+            st.marks - 54.0
         } else if chord_or_text.is_some() {
-            st.top - 22.0
+            st.marks - 22.0
         } else {
-            st.top - 13.0
+            st.marks - 13.0
         };
         p.text(beat_x, y, format!("{bpm} bpm"), 7.2, bold(COLOR_ACCENT));
     }

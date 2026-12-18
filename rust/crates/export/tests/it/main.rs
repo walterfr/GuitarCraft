@@ -158,7 +158,10 @@ fn two_voices_have_opposed_stems_and_stand_apart_where_they_touch() {
     };
     // High notes point down on their own, low ones up.
     assert_eq!(stems_up(&page(&quarters(&[&[&[(12, 95)]]]))), [false]);
-    assert_eq!(stems_up(&page(&quarters(&[&[&[(1, 95)]]]))), [true]);
+    // Written an octave up, string 1 never reaches below the middle line: tune it to a bass E for a low note.
+    let mut low = quarters(&[&[&[(1, 95)]]]);
+    low.tracks[0].strings[0] = 28;
+    assert_eq!(stems_up(&page(&low)), [true]);
     let touching = page(&quarters(&[&[&[(12, 95)], &[(10, 95)]]]));
     assert_eq!(stems_up(&touching), [true, false]);
     assert!(heads(&touching)[1] > heads(&touching)[0], "a step apart");
@@ -183,4 +186,20 @@ fn dynamics_are_marked_where_the_loudness_changes_in_a_row_of_their_own_above_th
     assert!(places(&plain, "p").is_empty() && places(&plain, "f").is_empty());
     assert!(lyrics(&marked) > lyrics(&plain) && lyrics(&marked) > p[0].1);
     assert!(last_bar(&marked) > last_bar(&plain), "the systems below move down");
+}
+
+#[test]
+fn a_guitar_clef_carries_an_eight_below_it_and_a_drum_or_grand_staff_clef_does_not() {
+    // The 8 stands under the clef: near the T of TAB at the system start, between the staff and the tablature.
+    let eights_under_clef = |edit: fn(&mut Track)| {
+        let mut score = quarters(&[&[&[(3, 95)]]]);
+        edit(&mut score.tracks[0]);
+        let ops = page(&score);
+        let (tab_x, tab_y) = places(&ops, "T")[0];
+        places(&ops, "8").into_iter().filter(|&(x, y)| (x - tab_x).abs() < 5.0 && y < tab_y).count()
+    };
+    assert_eq!(eights_under_clef(|_| {}), 1);
+    assert_eq!(eights_under_clef(|t| t.strings = vec![43, 38, 33, 28]), 1, "bass clef too");
+    assert_eq!(eights_under_clef(|t| t.is_percussion = true), 0);
+    assert_eq!(eights_under_clef(|t| t.grand_staff = true), 0);
 }
