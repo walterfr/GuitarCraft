@@ -219,6 +219,8 @@ internal object ScorePngRenderer {
         score: Score,
         trackIndex: Int,
         includeStandardNotation: Boolean,
+        contentWidth: Float = CONTENT_WIDTH,
+        groupMultirests: Boolean = true,
     ): PngScoreDocument {
         val track = score.tracks.getOrNull(trackIndex) ?: score.tracks.firstOrNull()
         val dynamics = track?.let { dynamicMarks(it) }.orEmpty()
@@ -235,17 +237,17 @@ internal object ScorePngRenderer {
         }
 
         val rawLayout = if (track != null) {
-            ScoreLayoutEngine(maxSystemWidth = CONTENT_WIDTH).layout(score, track)
+            ScoreLayoutEngine(maxSystemWidth = contentWidth).layout(score, track)
         } else {
             null
         }
-        val multirestGroups = if (track != null) {
+        val multirestGroups = if (track != null && groupMultirests) {
             MultirestGrouper.groupEmptyBars(score, track)
         } else {
             emptyMap()
         }
         val scoreLayout = if (rawLayout != null) {
-            collapseMultirestLayout(rawLayout, multirestGroups, CONTENT_WIDTH)
+            collapseMultirestLayout(rawLayout, multirestGroups, contentWidth)
         } else {
             null
         }
@@ -286,8 +288,8 @@ internal object ScorePngRenderer {
             }
             val sysHeight = aboveSpace + notationBlock + drop + tabHeight + BELOW_SPACE +
                 (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
-            val xScale = if (sys.width > CONTENT_WIDTH && sys.width > 0f) {
-                CONTENT_WIDTH / sys.width
+            val xScale = if (sys.width > contentWidth && sys.width > 0f) {
+                contentWidth / sys.width
             } else {
                 1f
             }
@@ -363,45 +365,26 @@ internal object ScorePngRenderer {
             return
         }
 
-        val tabHeight = (doc.tabStringCount - 1) * TAB_LINE_SPACING
         for (sys in doc.systems) {
             if (sys.yTop + sys.height > maxLogicalY) break
-
-            val staffTop = sys.yTop + sys.aboveSpace
-            val notationTop = staffTop
-            val notationMid = notationTop + 4f * NOTATION_STEP
-            val bassTop = if (doc.grandStaff) notationTop + NOTATION_HEIGHT + GRAND_STAFF_GAP else null
-            val notationBottom = (bassTop ?: notationTop) + NOTATION_HEIGHT
-            val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP + sys.drop else staffTop
-            val tabBottom = tabTop + tabHeight
-
-            renderSystem(
-                canvas = canvas,
-                doc = doc,
-                scoreLayout = scoreLayout,
-                sys = sys,
-                staffTop = staffTop,
-                notationTop = notationTop,
-                notationMid = notationMid,
-                bassTop = bassTop,
-                tabTop = tabTop,
-                tabBottom = tabBottom,
-            )
+            renderSystem(canvas, doc, scoreLayout, sys)
         }
     }
 
-    private fun renderSystem(
+    /** Draws one system, its left end at [MARGIN_X]. */
+    fun renderSystem(
         canvas: PngDrawCanvas,
         doc: PngScoreDocument,
         scoreLayout: ScoreLayout,
         sys: PngPlacedSystem,
-        staffTop: Float,
-        notationTop: Float,
-        notationMid: Float,
-        bassTop: Float?,
-        tabTop: Float,
-        tabBottom: Float,
     ) {
+        val staffTop = sys.yTop + sys.aboveSpace
+        val notationTop = staffTop
+        val notationMid = notationTop + 4f * NOTATION_STEP
+        val bassTop = if (doc.grandStaff) notationTop + NOTATION_HEIGHT + GRAND_STAFF_GAP else null
+        val notationBottom = (bassTop ?: notationTop) + NOTATION_HEIGHT
+        val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP + sys.drop else staffTop
+        val tabBottom = tabTop + (doc.tabStringCount - 1) * TAB_LINE_SPACING
         val bassMid = bassTop?.let { it + 4f * NOTATION_STEP }
         val sysEndX = MARGIN_X + sys.width
         val showStd = doc.showStandardNotation

@@ -51,7 +51,7 @@ actual object ScorePngExporter {
     }
 }
 
-private class Java2DPngCanvas(private val g2: Graphics2D) : PngDrawCanvas {
+internal class Java2DPngCanvas(private val g2: Graphics2D) : PngDrawCanvas {
     private val baseSans = Font(Font.SANS_SERIF, Font.PLAIN, 12)
     private val baseSansBold = Font(Font.SANS_SERIF, Font.BOLD, 12)
     private val baseMono = Font(Font.MONOSPACED, Font.PLAIN, 12)
