@@ -537,7 +537,7 @@ internal object ScoreVectorRenderer {
     private const val MARKS_FREE = 3f
 
     /** How far notes may reach below the bottom staff line before the tablature there drops. */
-    private const val TAB_FREE = NOTATION_TO_TAB_GAP - 4f
+    private const val TAB_FREE = NOTATION_TO_TAB_GAP - 8f
     private const val GRAND_STAFF_GAP = 16f
     private const val TAB_LINE_SPACING = 8.5f
     private const val BELOW_SPACE = 34f

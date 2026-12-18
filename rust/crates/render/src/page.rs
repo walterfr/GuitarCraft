@@ -33,7 +33,7 @@ const OCTAVE_SIGN_BASS_STEPS: f32 = 6.2;
 /// How far notes may reach above the top staff line before the marks there rise.
 const MARKS_FREE: f32 = 3.0;
 /// How far notes may reach below the bottom staff line before the tablature there drops.
-const TAB_FREE: f32 = NOTATION_TO_TAB_GAP - 4.0;
+const TAB_FREE: f32 = NOTATION_TO_TAB_GAP - 8.0;
 const GRAND_STAFF_GAP: f32 = 16.0;
 const TAB_LINE_SPACING: f32 = 8.5;
 const BELOW_SPACE: f32 = 34.0;

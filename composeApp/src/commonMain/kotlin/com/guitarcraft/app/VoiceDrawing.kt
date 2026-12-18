@@ -203,7 +203,7 @@ internal fun List<BarLayout>.notationRise(step: Float, stemLen: Float): Float =
 
 /**
  * How far the tablature of these bars moves down so that low heads, down-stems and rests of the notation stay out of it:
- * what they reach below the bottom line of the lowest staff, less the [gap] between the two staves (keeping 4 free).
+ * what they reach below the bottom line of the lowest staff, less the [gap] between the two staves (keeping 8 free: a number on the top line reaches 4 above it).
  */
 internal fun List<BarLayout>.tabDrop(step: Float, stemLen: Float, gap: Float, grandStaff: Boolean): Float {
     val reach = maxOfOrNull { bar ->
@@ -224,7 +224,7 @@ internal fun List<BarLayout>.tabDrop(step: Float, stemLen: Float, gap: Float, gr
             } ?: 0f
         }
     } ?: 0f
-    return (reach - (gap - 4f)).coerceAtLeast(0f)
+    return (reach - (gap - 8f)).coerceAtLeast(0f)
 }
 
 internal fun List<BarLayout>.haveDynamics(marks: Map<Pair<Int, Int>, String>): Boolean =
