@@ -253,6 +253,7 @@ impl ScoreView {
         self.show_all_tracks && self.snapshot.tracks.len() > 1
     }
 
+    /// The active track.
     pub fn track(&self) -> usize {
         self.track
     }

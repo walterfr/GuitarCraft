@@ -2484,7 +2484,7 @@ private fun TopMenuBar(
                 }
             }
             HorizontalDivider()
-            MenuItem(tr("Overview / Mixer (F8)")) { onOpenMenu(null); onToggleDock(BottomDock.GLOBAL) }
+            MenuItem(tr("Tracks (F8)")) { onOpenMenu(null); onToggleDock(BottomDock.GLOBAL) }
         }
 
         MenuChip(tr("Tools"), TopMenu.TOOLS, openMenu, onOpenMenu) {
@@ -2510,7 +2510,7 @@ private fun TopMenuBar(
         MenuChip(tr("View"), TopMenu.VIEW, openMenu, onOpenMenu) {
             MenuItem(if (showPalette) "✓ " + tr("Side Palette (F2)") else tr("Side Palette (F2)")) { onOpenMenu(null); onTogglePalette() }
             MenuItem(if (showInspector) "✓ " + tr("Inspector (F5)") else tr("Inspector (F5)")) { onOpenMenu(null); onToggleInspector() }
-            MenuItem(if (bottomDock == BottomDock.GLOBAL) "✓ " + tr("Overview (F8)") else tr("Overview (F8)")) { onOpenMenu(null); onToggleDock(BottomDock.GLOBAL) }
+            MenuItem(if (bottomDock == BottomDock.GLOBAL) "✓ " + tr("Tracks (F8)") else tr("Tracks (F8)")) { onOpenMenu(null); onToggleDock(BottomDock.GLOBAL) }
             MenuItem(if (bottomDock == BottomDock.FRETBOARD) "✓ " + tr("Instrument Fretboard (F9)") else tr("Instrument Fretboard (F9)")) { onOpenMenu(null); onToggleDock(BottomDock.FRETBOARD) }
             MenuItem(if (bottomDock == BottomDock.PIANO) "✓ " + tr("Piano Keyboard") else tr("Piano Keyboard")) { onOpenMenu(null); onToggleDock(BottomDock.PIANO) }
             MenuItem(if (bottomDock == BottomDock.DRUMS) "✓ " + tr("Drum Kit") else tr("Drum Kit")) { onOpenMenu(null); onToggleDock(BottomDock.DRUMS) }
@@ -2851,7 +2851,7 @@ private fun TransportAndLcdBar(
                     selected = bottomDock == BottomDock.GLOBAL,
                     onClick = { onToggleDock(BottomDock.GLOBAL) },
                     leadingIcon = { Icon(StudioIcons.LayoutGrid, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                    label = { Text(tr("Overview"), fontSize = 11.sp) },
+                    label = { Text(tr("Tracks"), fontSize = 11.sp) },
                 )
                 FilterChip(
                     selected = bottomDock == BottomDock.FRETBOARD,

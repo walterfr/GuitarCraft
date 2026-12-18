@@ -10,7 +10,7 @@ These are another product's names for its own version of the feature. Labels wer
 
 | Old label | English | pt-BR |
 | --- | --- | --- |
-| Global View | Overview | Visão Geral |
+| Global View | Tracks (was Overview until 2026-12-18) | Faixas |
 | Speed Trainer | Practice Ramp | Treino Progressivo |
 | Bar Arranger | Rearrange (bars) | Reorganizar (compassos) |
 | Scale Finder | Scale Detector | Detector de Escalas |
@@ -18,9 +18,9 @@ These are another product's names for its own version of the feature. Labels wer
 
 ## In use, believed descriptive (not register-checked)
 
-Overview, Practice Ramp, Rearrange Bars, Scale Detector, Widths, Command Palette, Inspector, Palette, Fretboard, Tuner, Metronome, Count-in, Click, Mixer, Score (multitrack view), Focus (active track), Multirest, Horizontal (continuous layout), Grand staff (piano), Free Time, Pickup Bar, Optimize Fingering, Lyrics, Backing track, Section markers.
+Tracks, Practice Ramp, Rearrange Bars, Scale Detector, Widths, Command Palette, Inspector, Palette, Fretboard, Tuner, Metronome, Count-in, Click, Score (multitrack view), Focus (active track), Multirest, Horizontal (continuous layout), Grand staff (piano), Free Time, Pickup Bar, Optimize Fingering, Lyrics, Backing track, Section markers.
 
-"Command Palette" is used by several unrelated editors, so it counts as common. The others are plain music or editing words. Before a release, run rule 4 at least on Overview, Practice Ramp, Scale Detector and Command Palette.
+"Command Palette" is used by several unrelated editors, so it counts as common. The others are plain music or editing words. Before a release, run rule 4 at least on Practice Ramp, Scale Detector and Command Palette.
 
 ## Compatibility names (stay as they are)
 
