@@ -6,7 +6,7 @@ use super::{AMBER, INK, Outcome, PAPER, contrast};
 use crate::i18n::{tr, tr_fmt};
 use crate::score_view::ScoreView;
 use crate::studio_bar::{IconKind, icon_response};
-use craft_ui::contract::{Bind, Props as _, Show as _};
+use craft_ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft_ui::value_drag::Slider;
 use egui::{
     Align2, Color32, EventFilter, FontId, Id, Key, PointerButton, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
@@ -28,8 +28,8 @@ const SOLO_X: f32 = MUTE_X + ROW + 1.0;
 const VOLUME_X: f32 = SOLO_X + ROW + 5.0;
 const VOLUME_WIDTH: f32 = 86.0;
 const MAX_VOLUME: f64 = 150.0;
-/// The least contrast between a track's colour and an empty cell.
-const MIN_CELL_CONTRAST: f64 = 1.5;
+/// A track colour whose brightest channel is below this is hard to tell from an empty cell.
+const DARK_BELOW: u8 = 0x60;
 
 const TRACK_PALETTE: [Color32; 8] = [
     Color32::from_rgb(0x4E, 0x9A, 0xD6),
@@ -54,11 +54,10 @@ fn in_loop_range(bar_index: usize, loop_bars: Option<(i32, i32)>) -> bool {
     idx >= a.min(b) && idx <= a.max(b)
 }
 
-/// The track's own colour, or the palette's for its index when it has none or one that looks like an empty cell.
-fn track_color(color_rgb: i32, index: usize, empty: Color32) -> Color32 {
+/// The track's own colour, or the palette's for its index when it has none (black) or a dark one.
+fn track_color(color_rgb: i32, index: usize) -> Color32 {
     let [_, r, g, b] = color_rgb.to_be_bytes();
-    let own = Color32::from_rgb(r, g, b);
-    if own == Color32::BLACK || contrast(own, empty) < MIN_CELL_CONTRAST { TRACK_PALETTE[index % TRACK_PALETTE.len()] } else { own }
+    if r.max(g).max(b) < DARK_BELOW { TRACK_PALETTE[index % TRACK_PALETTE.len()] } else { Color32::from_rgb(r, g, b) }
 }
 
 /// Selects the whole bars between `a` and `b` (either order) of `track`, in the voice the editor lands in.
@@ -147,7 +146,12 @@ fn clipped(ui: &mut Ui, clip: Rect) -> Ui {
 
 /// The panel's colour, `amount` of the way to the text's.
 fn raised(ui: &Ui, amount: f32) -> Color32 {
-    ui.visuals().panel_fill.lerp_to_gamma(ui.visuals().text_color(), amount)
+    ui.visuals().panel_fill.lerp_to_gamma(ui.visuals().strong_text_color(), amount)
+}
+
+/// Text that stands back a little, still readable on the panel.
+fn dim_text(ui: &Ui) -> Color32 {
+    raised(ui, 0.75)
 }
 
 fn empty_cell(ui: &Ui) -> Color32 {
@@ -156,15 +160,15 @@ fn empty_cell(ui: &Ui) -> Color32 {
 
 fn focus_ring(ui: &Ui, response: &Response, rect: Rect) {
     if response.has_focus() {
-        ui.painter().rect_stroke(rect, 2.0, Stroke::new(2.0, ui.visuals().text_color()), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, 2.0, Stroke::new(2.0, ui.visuals().strong_text_color()), StrokeKind::Inside);
     }
 }
 
 /// What the rows show of the rest of the app.
 struct Shown<'a> {
     score: &'a Score,
-    /// The current track and bar.
-    cursor: (usize, usize),
+    /// The current track, and the bar to mark: the playback's, or the cursor's while it is stopped.
+    current: (usize, usize),
     /// The track of the selection, its first and its last bar.
     selected: Option<(usize, usize, usize)>,
     playback_bar: Option<i32>,
@@ -211,20 +215,31 @@ struct CellFace {
     filled: bool,
     here: bool,
     selected: bool,
+    /// Whether the selection begins and whether it ends here.
+    ends: (bool, bool),
+}
+
+/// Ink or paper, whichever stands out on `fill`.
+fn mark_color(fill: Color32) -> Color32 {
+    if contrast(INK, fill) >= contrast(PAPER, fill) { INK } else { PAPER }
 }
 
 fn paint_cell(ui: &Ui, rect: Rect, response: &Response, face: &CellFace) {
     let mut fill = face.fill;
     if face.selected {
-        fill = fill.lerp_to_gamma(AMBER, 0.4);
+        fill = fill.lerp_to_gamma(PAPER, 0.5);
     }
     if response.hovered() {
         fill = fill.lerp_to_gamma(Color32::WHITE, 0.25);
     }
     ui.painter().rect_filled(rect, 0.0, fill);
     if face.here {
-        let mark = if contrast(INK, fill) >= contrast(PAPER, fill) { INK } else { PAPER };
-        ui.painter().rect_filled(Rect::from_center_size(rect.center(), Vec2::splat(ROW * 0.5)), 3.0, mark);
+        ui.painter().rect_filled(Rect::from_center_size(rect.center(), Vec2::splat(ROW * 0.5)), 3.0, mark_color(fill));
+    }
+    for (end, x) in [(face.ends.0, rect.left() + 1.0), (face.ends.1, rect.right() - 1.0)] {
+        if end {
+            ui.painter().vline(x, rect.y_range(), Stroke::new(2.0, mark_color(fill)));
+        }
     }
     focus_ring(ui, response, rect);
 }
@@ -253,7 +268,8 @@ fn track_cells(ui: &Ui, grid: &Grid, shown: &Shown<'_>, (t, track): (usize, &Tra
         let response = ui.interact(rect, grid.cell_id(t, bar), sense);
         let filled = track.bars.get(bar).is_some_and(has_notes);
         let fill = if filled { color } else { empty_cell(ui) };
-        let face = CellFace { fill, filled, here: shown.cursor == (t, bar), selected: shown.selects(t, bar) };
+        let ends = shown.selected.map_or((false, false), |(track, from, to)| (track == t && from == bar, track == t && to == bar));
+        let face = CellFace { fill, filled, here: shown.current == (t, bar), selected: shown.selects(t, bar), ends };
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, face.here || face.selected, cell_label(&track.name, bar, &face)));
         paint_cell(ui, rect, &response, &face);
         let dragged = response.drag_started_by(PointerButton::Primary);
@@ -266,7 +282,7 @@ fn track_cells(ui: &Ui, grid: &Grid, shown: &Shown<'_>, (t, track): (usize, &Tra
     ask
 }
 
-/// The lines over the cells: the loop, the playback position and the ends of the selection.
+/// The lines over the cells: the loop and the playback position.
 fn paint_grid_lines(ui: &Ui, grid: &Grid, shown: &Shown<'_>) {
     let painter = ui.painter();
     for bar in grid.visible_bars() {
@@ -280,16 +296,11 @@ fn paint_grid_lines(ui: &Ui, grid: &Grid, shown: &Shown<'_>) {
             painter.rect_filled(Rect::from_min_max(first.min, pos2(first.left() + 2.5, last.bottom())), 0.0, AMBER);
         }
     }
-    if let Some((t, from, to)) = shown.selected {
-        for x in [grid.cell(t, from).left() + 1.0, grid.cell(t, to).right() - 1.0] {
-            painter.vline(x, grid.cell(t, from).y_range(), Stroke::new(2.0, ui.visuals().strong_text_color()));
-        }
-    }
 }
 
 /// The grid: what was asked, by the pointer or the keys.
 fn cells(ui: &Ui, grid: &Grid, shown: &Shown<'_>, state: &mut State, mix: &Mix) -> Option<Ask> {
-    let (moved, mut ask) = grid_keys(ui, grid, state, shown.cursor);
+    let (moved, mut ask) = grid_keys(ui, grid, state, shown.current);
     let mix = mix.state();
     let empty = empty_cell(ui);
     for (t, track) in shown.score.tracks.iter().enumerate() {
@@ -297,7 +308,7 @@ fn cells(ui: &Ui, grid: &Grid, shown: &Shown<'_>, state: &mut State, mix: &Mix) 
         if stop.is_none() && !grid.cells().y_range().intersects(grid.cell(t, 0).y_range()) {
             continue;
         }
-        let mut color = track_color(track.color_rgb, t, empty);
+        let mut color = track_color(track.color_rgb, t);
         if !i32::try_from(t).is_ok_and(|t| mix.is_audible(t)) {
             color = color.lerp_to_gamma(empty, 0.6);
         }
@@ -337,7 +348,7 @@ fn drag_on(ui: &Ui, grid: &Grid, state: &mut State) -> Option<Ask> {
 /// The bar numbers: a click goes to that bar of the current track.
 fn header_bars(ui: &Ui, grid: &Grid, shown: &Shown<'_>) -> Option<Ask> {
     let mut ask = None;
-    let mark = shown.playback_bar.and_then(|b| usize::try_from(b).ok()).unwrap_or(shown.cursor.1);
+    let (track, mark) = shown.current;
     for bar in grid.visible_bars() {
         let rect = Rect::from_min_size(pos2(grid.bar_left(bar), grid.view.top()), Vec2::splat(ROW - 1.0));
         let response = ui.interact(rect, grid.id.with(("bar", bar)), Sense::CLICK);
@@ -354,13 +365,13 @@ fn header_bars(ui: &Ui, grid: &Grid, shown: &Shown<'_>) -> Option<Ask> {
             ui.painter().add(Shape::convex_polygon(vec![pos2(x - 5.0, y), pos2(x + 5.0, y), pos2(x, y + 6.0)], AMBER, Stroke::NONE));
         }
         if response.clicked() {
-            ask = Some(Ask::Bar(shown.cursor.0, bar));
+            ask = Some(Ask::Bar(track, bar));
         }
     }
     // After the cells' marks, as a number may be wider than its cell: 1, 4, 8, 12...
     for bar in grid.visible_bars().filter(|b| *b == 0 || (b + 1).is_multiple_of(4)) {
         let at = pos2(grid.bar_left(bar) + (ROW - 1.0) / 2.0, grid.view.top() + ROW - 2.0);
-        ui.painter().text(at, Align2::CENTER_BOTTOM, (bar + 1).to_string(), FontId::proportional(11.0), ui.visuals().text_color());
+        ui.painter().text(at, Align2::CENTER_BOTTOM, (bar + 1).to_string(), FontId::proportional(11.0), ui.visuals().strong_text_color());
     }
     ask
 }
@@ -383,7 +394,7 @@ fn section_strip(ui: &Ui, grid: &Grid, shown: &Shown<'_>) -> Option<Ask> {
             if name.is_empty() { tr_fmt("Go to bar {n}", &[("n", &n)]) } else { tr_fmt("{section}, bar {n}", &[("section", name), ("n", &n)]) };
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label.clone()));
         if response.clicked() {
-            ask = Some(Ask::Bar(shown.cursor.0, response.interact_pointer_pos().map_or(bar, |p| grid.bar_at(p.x))));
+            ask = Some(Ask::Bar(shown.current.0, response.interact_pointer_pos().map_or(bar, |p| grid.bar_at(p.x))));
         }
         if name.is_empty() {
             continue;
@@ -392,7 +403,7 @@ fn section_strip(ui: &Ui, grid: &Grid, shown: &Shown<'_>) -> Option<Ask> {
         let (x, y) = (rect.left() + 3.0, rect.top() + 6.0);
         painter.vline(x, y..=rect.bottom() - 5.0, Stroke::new(1.5, AMBER));
         painter.add(Shape::convex_polygon(vec![pos2(x, y), pos2(x + 8.0, y + 3.0), pos2(x, y + 6.0)], AMBER, Stroke::NONE));
-        painter.text(pos2(x + 12.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.0), ui.visuals().text_color());
+        painter.text(pos2(x + 12.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.0), ui.visuals().strong_text_color());
         response.on_hover_text(name);
     }
     ask
@@ -404,16 +415,16 @@ fn name_button(ui: &Ui, grid: &Grid, t: usize, track: &Track, current: bool) -> 
     let rect = Rect::from_min_max(row.min + vec2(STRIPE, 0.0), pos2(row.left() + EYE_X - 2.0, row.bottom()));
     let response = ui.interact(rect, grid.id.with(("name", t)), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, current, format!("{} {}", t + 1, track.name)));
-    let (v, painter) = (ui.visuals(), ui.painter());
+    let painter = ui.painter();
     if current {
         painter.rect_filled(row, 0.0, raised(ui, 0.16));
     } else if response.hovered() {
         painter.rect_filled(rect, 0.0, raised(ui, 0.08));
     }
-    painter.rect_filled(row.with_max_x(row.left() + STRIPE), 0.0, track_color(track.color_rgb, t, empty_cell(ui)));
+    painter.rect_filled(row.with_max_x(row.left() + STRIPE), 0.0, track_color(track.color_rgb, t));
     let font = FontId::proportional(12.0);
-    painter.text(pos2(rect.left() + 20.0, rect.center().y), Align2::RIGHT_CENTER, t + 1, font.clone(), v.weak_text_color());
-    let color = if current { v.strong_text_color() } else { v.text_color() };
+    painter.text(pos2(rect.left() + 20.0, rect.center().y), Align2::RIGHT_CENTER, t + 1, font.clone(), dim_text(ui));
+    let color = ui.visuals().strong_text_color();
     let mut job = egui::text::LayoutJob::simple_singleline(track.name.clone(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 28.0);
     let galley = painter.layout_job(job);
@@ -466,6 +477,7 @@ fn track_controls(
             .label(named(&tr("Volume")))
             .value_text(format!("{} %", mix.volume))
             .step(1.0)
+            .sizing(Sizing::Fill)
             .show(ui)
             .response
     });
@@ -480,9 +492,8 @@ fn track_controls(
 fn header_left(ui: &mut Ui, grid: &Grid, view: &ScoreView) -> Option<Ask> {
     let at = |x: f32| pos2(grid.view.left() + x, grid.view.top() + ROW / 2.0);
     let text = tr_fmt("Tracks ({n})", &[("n", &grid.tracks.to_string())]);
-    let v = ui.visuals();
-    ui.painter().text(at(STRIPE + 6.0), Align2::LEFT_CENTER, text, FontId::proportional(12.0), v.text_color());
-    ui.painter().text(at(VOLUME_X + 4.0), Align2::LEFT_CENTER, tr("Volume"), FontId::proportional(11.0), v.weak_text_color());
+    ui.painter().text(at(STRIPE + 6.0), Align2::LEFT_CENTER, text, FontId::proportional(12.0), ui.visuals().strong_text_color());
+    ui.painter().text(at(VOLUME_X + 4.0), Align2::LEFT_CENTER, tr("Volume"), FontId::proportional(11.0), dim_text(ui));
     if grid.tracks < 2 {
         return None;
     }
@@ -528,7 +539,8 @@ pub fn show(
     let at = doc.editor().cursor();
     let selected = doc.editor().selection().map(|s| (s.track_index, s.start().bar_index, s.end().bar_index));
     let score = doc.score();
-    let shown = Shown { score, cursor: (at.track_index, at.bar_index), selected, playback_bar, loop_bars };
+    let bar = playback_bar.and_then(|b| usize::try_from(b).ok()).unwrap_or(at.bar_index);
+    let shown = Shown { score, current: (at.track_index, bar), selected, playback_bar, loop_bars };
     let (tracks, bars) = (score.tracks.len(), score.master_bars.len());
     let (mut ask, mut mixed) = (None, false);
     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
@@ -545,7 +557,7 @@ pub fn show(
         ask = header_left(&mut clipped(ui, header.with_max_x(controls.right())), &grid, view);
         let mut left = clipped(ui, controls);
         for (t, (track, mix)) in score.tracks.iter().zip(mix.rows(tracks)).enumerate() {
-            let (asked, changed) = track_controls(&mut left, &grid, (t, track), (view, shown.cursor.0 == t), mix);
+            let (asked, changed) = track_controls(&mut left, &grid, (t, track), (view, shown.current.0 == t), mix);
             ask = asked.or(ask);
             mixed |= changed;
         }
@@ -553,7 +565,7 @@ pub fn show(
         ask = header_bars(&clipped(ui, beside(header)), &grid, &shown).or(ask);
         ask = section_strip(&clipped(ui, beside(sections)), &grid, &shown).or(ask);
         let at = sections.left_center() + vec2(STRIPE + 6.0, 0.0);
-        ui.painter().text(at, Align2::LEFT_CENTER, tr("Sections"), FontId::proportional(12.0), ui.visuals().weak_text_color());
+        ui.painter().text(at, Align2::LEFT_CENTER, tr("Sections"), FontId::proportional(12.0), dim_text(ui));
     });
     (ask.map_or_else(Outcome::default, |ask| apply(ask, doc, view)), mixed)
 }
@@ -580,14 +592,9 @@ mod tests {
     }
 
     #[test]
-    fn a_track_colour_that_looks_like_an_empty_cell_gives_way_to_the_palette() {
-        let empty = Color32::from_gray(45);
-        for index in 0..9 {
-            let fallback = track_color(0, index, empty);
-            assert!(contrast(fallback, empty) >= MIN_CELL_CONTRAST, "{index}: {fallback:?}");
-            assert_eq!(fallback, TRACK_PALETTE[index % 8], "black is no colour of its own");
-        }
-        assert_eq!(track_color(0x20_2020, 1, empty), TRACK_PALETTE[1]);
-        assert_eq!(track_color(0xFF_0000, 0, empty), Color32::from_rgb(255, 0, 0));
+    fn a_black_or_dark_track_colour_gives_way_to_the_palette() {
+        assert_eq!(track_color(0, 9), TRACK_PALETTE[1], "black is no colour of its own, and the palette goes round");
+        assert_eq!(track_color(0x20_205F, 1), TRACK_PALETTE[1]);
+        assert_eq!(track_color(0x00_0060, 0), Color32::from_rgb(0, 0, 0x60), "one bright channel is enough");
     }
 }

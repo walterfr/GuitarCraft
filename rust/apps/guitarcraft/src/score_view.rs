@@ -498,17 +498,16 @@ impl ScoreView {
     fn apply_click(&mut self, editor: &mut ScoreEditor, click: Option<Click>) -> Option<usize> {
         let Click { track_index, hit, pointing } = click?;
         // The editor stays in the voice it is in, as in the Kotlin app; its beat is clamped to that voice's.
-        if track_index != self.track {
+        let other = track_index != self.track;
+        if other {
             editor.select_track(track_index);
-            editor.set_cursor(hit.bar, hit.beat, hit.string);
             self.set_track(track_index);
-            return Some(track_index);
         }
         match pointing {
             Pointing::Place => editor.set_cursor(hit.bar, hit.beat, hit.string),
             Pointing::Extend | Pointing::DragTo => editor.extend_selection_to(hit.bar, hit.beat),
         }
-        None
+        other.then_some(track_index)
     }
 
     fn page(&self, ui: &mut Ui, page: &ScreenPage, index: usize, marks: PageMarks, drag: &mut DragState) -> Option<Click> {
@@ -961,6 +960,10 @@ mod tests {
         let c = editor.cursor();
         assert_eq!((c.track_index, c.bar_index, c.beat_index, c.string), (2, bar.bar_index, 0, 2));
         assert_eq!(view.pages[0].strips.len(), score.tracks.len(), "every track stays on the sheet");
+        let extend = Click { track_index: 1, hit: Hit { bar: bar.bar_index + 1, ..hit }, pointing: Pointing::Extend };
+        assert_eq!(view.apply_click(&mut editor, Some(extend)), Some(1));
+        let s = editor.selection().expect("Shift+click on another track selects there");
+        assert_eq!((s.track_index, s.start().bar_index, s.end().bar_index), (1, bar.bar_index, bar.bar_index + 1));
     }
 
     #[test]
