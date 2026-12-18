@@ -78,8 +78,6 @@ class ScoreAsciiWriter {
         renderText(score, trackIndex, barsPerLine).encodeToByteArray()
 
     private data class BeatCell(
-        val beatIndex: Int,
-        val beat: Beat,
         val colWidth: Int,
         val tokensByLine: Map<Int, String>,
         val fingeringLabel: String?,
@@ -124,7 +122,7 @@ class ScoreAsciiWriter {
                 score = score,
                 track = track,
                 barIdx = barIdx,
-                beats = beats,
+                bar = bar,
                 lineCount = lineCount,
                 tupletStarts = tupletStarts,
             )
@@ -243,18 +241,37 @@ class ScoreAsciiWriter {
         }
     }
 
+    /**
+     * One cell per column of the bar: every beat of voice 1, plus the start of every beat of voices 2 to 4 that
+     * plays notes, as wide as the time to the next column. A string shows the note of the lowest voice that starts
+     * one there.
+     */
     private fun buildBeatCells(
         score: Score,
         track: Track,
         barIdx: Int,
-        beats: List<Beat>,
+        bar: Bar,
         lineCount: Int,
         tupletStarts: Map<Int, Int>,
     ): List<BeatCell> {
-        if (beats.isEmpty()) return emptyList()
+        val columns = HashMap<Long, MutableList<Pair<Int, Int>>>()
+        var end = 0L
+        bar.voices.take(4).forEachIndexed { voiceIdx, voice ->
+            var tick = 0L
+            voice.beats.forEachIndexed { beatIdx, beat ->
+                val next = tick + ScoreLayoutEngine.computeBeatTicks(beat)
+                if (voiceIdx == 0 || (!beat.isRest && !beat.isEmpty && beat.notes.isNotEmpty())) {
+                    columns.getOrPut(tick) { ArrayList() }.add(voiceIdx to beatIdx)
+                    end = max(end, next)
+                }
+                tick = next
+            }
+        }
+        val starts = columns.keys.sorted()
 
-        return beats.mapIndexed { beatIdx, beat ->
-            val ticks = ScoreLayoutEngine.computeBeatTicks(beat)
+        return starts.mapIndexed { colIdx, tick ->
+            val entries = columns.getValue(tick)
+            val ticks = (starts.getOrNull(colIdx + 1) ?: end) - tick
             val minWidth = when {
                 ticks >= 3840 -> 10
                 ticks >= 1920 -> 6
@@ -264,23 +281,20 @@ class ScoreAsciiWriter {
             }
 
             val tokensByLine = LinkedHashMap<Int, String>()
+            for ((voiceIdx, beatIdx) in entries) {
+                val beat = bar.voices[voiceIdx].beats[beatIdx]
+                for ((lineIdx, tok) in beatTokens(score, track, barIdx, voiceIdx, beatIdx, beat, lineCount)) {
+                    tokensByLine.getOrPut(lineIdx) { tok }
+                }
+            }
+            val maxTokenLen = tokensByLine.values.maxOfOrNull { it.length } ?: 0
+            val colWidth = max(minWidth, maxTokenLen + 1)
+
+            val beatIdx = entries.first().takeIf { it.first == 0 }?.second
+            val beat = beatIdx?.let { bar.voices[0].beats[it] }
             val fingeringParts = ArrayList<String>()
-
-            if (!beat.isRest && !beat.isEmpty) {
+            if (beat != null && !beat.isRest && !beat.isEmpty) {
                 for (note in beat.notes) {
-                    if (track.isPercussion) {
-                        val (lineIdx, tok) = percussionNoteToken(note)
-                        if (lineIdx in 0 until lineCount) {
-                            tokensByLine.putIfAbsent(lineIdx, tok)
-                        }
-                    } else {
-                        val lineIdx = note.string - 1
-                        if (lineIdx in 0 until lineCount) {
-                            val tok = formatMelodicNoteToken(score, track, barIdx, beatIdx, beat, note)
-                            tokensByLine[lineIdx] = tok
-                        }
-                    }
-
                     val lf = note.effects.leftFinger?.symbol
                     val rf = note.effects.rightFinger?.symbol
                     if (lf != null || rf != null) {
@@ -294,29 +308,46 @@ class ScoreAsciiWriter {
                 }
             }
 
-            val maxTokenLen = tokensByLine.values.maxOfOrNull { it.length } ?: 0
-            val colWidth = max(minWidth, maxTokenLen + 1)
-
-            val chordHeader = buildBeatHeader(beat)
-            val hasPalmMute = beat.notes.any { it.effects.palmMute }
-            val tupletEnters = tupletStarts[beatIdx] ?: beat.tuplet?.takeIf { tupletStarts.isEmpty() && it.enters > 1 }?.enters
-            val fingeringLabel = if (fingeringParts.isNotEmpty()) {
-                fingeringParts.distinct().joinToString(",")
-            } else {
-                null
+            val tupletEnters = beatIdx?.let { idx ->
+                tupletStarts[idx] ?: beat?.tuplet?.takeIf { tupletStarts.isEmpty() && it.enters > 1 }?.enters
             }
-
             BeatCell(
-                beatIndex = beatIdx,
-                beat = beat,
                 colWidth = colWidth,
                 tokensByLine = tokensByLine,
-                fingeringLabel = fingeringLabel,
-                chordHeader = chordHeader,
-                hasPalmMute = hasPalmMute,
+                fingeringLabel = if (fingeringParts.isNotEmpty()) fingeringParts.distinct().joinToString(",") else null,
+                chordHeader = beat?.let { buildBeatHeader(it) },
+                hasPalmMute = beat?.notes?.any { it.effects.palmMute } == true,
                 tupletEnters = tupletEnters,
             )
         }
+    }
+
+    /** The tokens of one beat by line; a later note on the same string wins, a later drum on the same line does not. */
+    private fun beatTokens(
+        score: Score,
+        track: Track,
+        barIdx: Int,
+        voiceIdx: Int,
+        beatIdx: Int,
+        beat: Beat,
+        lineCount: Int,
+    ): Map<Int, String> {
+        val tokensByLine = LinkedHashMap<Int, String>()
+        if (beat.isRest || beat.isEmpty) return tokensByLine
+        for (note in beat.notes) {
+            if (track.isPercussion) {
+                val (lineIdx, tok) = percussionNoteToken(note)
+                if (lineIdx in 0 until lineCount) {
+                    tokensByLine.getOrPut(lineIdx) { tok }
+                }
+            } else {
+                val lineIdx = note.string - 1
+                if (lineIdx in 0 until lineCount) {
+                    tokensByLine[lineIdx] = formatMelodicNoteToken(score, track, barIdx, voiceIdx, beatIdx, beat, note)
+                }
+            }
+        }
+        return tokensByLine
     }
 
     private fun buildBeatHeader(beat: Beat): String? {
@@ -367,6 +398,7 @@ class ScoreAsciiWriter {
         score: Score,
         track: Track,
         barIdx: Int,
+        voiceIdx: Int,
         beatIdx: Int,
         beat: Beat,
         note: Note,
@@ -394,7 +426,7 @@ class ScoreAsciiWriter {
             sb.append('b')
         }
         if (note.effects.hammerOnPullOff) {
-            val nextNote = findNextNoteOnString(score, track, barIdx, beatIdx, note.string)
+            val nextNote = findNextNoteOnString(score, track, barIdx, voiceIdx, beatIdx, note.string)
             val hopo = if (nextNote != null && nextNote.fret < note.fret) 'p' else 'h'
             sb.append(hopo)
         }
@@ -404,7 +436,7 @@ class ScoreAsciiWriter {
                 SlideType.OUT_DOWN in types || SlideType.IN_ABOVE in types -> '\\'
                 SlideType.OUT_UP in types || SlideType.IN_BELOW in types -> '/'
                 else -> {
-                    val nextNote = findNextNoteOnString(score, track, barIdx, beatIdx, note.string)
+                    val nextNote = findNextNoteOnString(score, track, barIdx, voiceIdx, beatIdx, note.string)
                     if (nextNote != null && nextNote.fret < note.fret) '\\' else '/'
                 }
             }
@@ -458,15 +490,16 @@ class ScoreAsciiWriter {
         score: Score,
         track: Track,
         barIdx: Int,
+        voiceIdx: Int,
         beatIdx: Int,
         stringNumber: Int,
     ): Note? {
-        val currentBeats = track.bars.getOrNull(barIdx)?.voices?.firstOrNull()?.beats.orEmpty()
+        val currentBeats = track.bars.getOrNull(barIdx)?.voices?.getOrNull(voiceIdx)?.beats.orEmpty()
         val sameBarNext = currentBeats.getOrNull(beatIdx + 1)
         if (sameBarNext != null) {
             return sameBarNext.notes.firstOrNull { it.string == stringNumber }
         }
-        val nextBarFirst = track.bars.getOrNull(barIdx + 1)?.voices?.firstOrNull()?.beats?.firstOrNull()
+        val nextBarFirst = track.bars.getOrNull(barIdx + 1)?.voices?.getOrNull(voiceIdx)?.beats?.firstOrNull()
         return nextBarFirst?.notes?.firstOrNull { it.string == stringNumber }
     }
 

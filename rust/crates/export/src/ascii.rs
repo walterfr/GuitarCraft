@@ -4,7 +4,7 @@
 //! Rows are kept as UTF-16 because the Kotlin app measures and places text in UTF-16 units; text is trimmed with
 //! [`trim_text`], the app's notion of whitespace.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 
 use guitarcraft_model::{Bar, BarlineStyle, Beat, MasterBar, Note, Score, SlideType, Track, is_text_space, trim_text};
@@ -80,7 +80,7 @@ fn chunk(out: &mut String, score: &Score, track: &Track, start: usize, end: usiz
         let next_repeat_start = (bar_index + 1 < end) && master_bar(score, &track.bars[bar_index + 1], bar_index + 1).is_repeat_start;
         let beats: &[Beat] = track.bars[bar_index].voices.first().map_or(&[], |v| &v.beats);
         let tuplet_starts: HashMap<usize, i32> = tuplet_spans(beats).iter().map(|s| (s.start_beat_index, s.enters)).collect();
-        let cells = cells(track, bar_index, beats, lines, &tuplet_starts);
+        let cells = cells(track, bar_index, lines, &tuplet_starts);
 
         if bar_index == start {
             let left = if master.is_repeat_start { "||:" } else { "|" };
@@ -147,12 +147,30 @@ fn chunk(out: &mut String, score: &Score, track: &Track, start: usize, end: usiz
     }
 }
 
-fn cells(track: &Track, bar_index: usize, beats: &[Beat], lines: usize, tuplet_starts: &HashMap<usize, i32>) -> Vec<Cell> {
-    beats
+/// One cell per column of the bar: every beat of voice 1, plus the start of every beat of voices 2 to 4 that plays
+/// notes, as wide as the time to the next column. A string shows the note of the lowest voice that starts one there.
+fn cells(track: &Track, bar_index: usize, lines: usize, tuplet_starts: &HashMap<usize, i32>) -> Vec<Cell> {
+    let voices = &track.bars[bar_index].voices;
+    let mut columns: BTreeMap<i64, Vec<(usize, usize)>> = BTreeMap::new();
+    let mut end = 0i64;
+    for (voice_index, voice) in voices.iter().take(4).enumerate() {
+        let mut tick = 0i64;
+        for (beat_index, beat) in voice.beats.iter().enumerate() {
+            let next = tick + i64::from(beat_ticks(beat));
+            if voice_index == 0 || (!beat.is_rest && !beat.is_empty && !beat.notes.is_empty()) {
+                columns.entry(tick).or_default().push((voice_index, beat_index));
+                end = end.max(next);
+            }
+            tick = next;
+        }
+    }
+    let starts: Vec<i64> = columns.keys().copied().collect();
+    columns
         .iter()
         .enumerate()
-        .map(|(beat_index, beat)| {
-            let min_width = match beat_ticks(beat) {
+        .map(|(column, (&tick, entries))| {
+            let beat_of = |&(v, b): &(usize, usize)| &voices[v].beats[b];
+            let min_width = match starts.get(column + 1).unwrap_or(&end) - tick {
                 3840.. => 10,
                 1920.. => 6,
                 960.. => 4,
@@ -160,42 +178,56 @@ fn cells(track: &Track, bar_index: usize, beats: &[Beat], lines: usize, tuplet_s
                 _ => 2,
             };
             let mut tokens = HashMap::new();
+            for entry @ &(voice_index, beat_index) in entries {
+                for (line, token) in beat_tokens(track, bar_index, voice_index, beat_index, beat_of(entry), lines) {
+                    tokens.entry(line).or_insert(token);
+                }
+            }
+            let voice1 = entries.first().filter(|e| e.0 == 0).map(|e| (e.1, beat_of(e)));
             let mut fingerings: Vec<String> = Vec::new();
-            if !beat.is_rest && !beat.is_empty {
-                for note in &beat.notes {
-                    if track.is_percussion {
-                        let (line, token) = drum_token(note);
-                        if line < lines {
-                            tokens.entry(line).or_insert_with(|| token.to_owned());
-                        }
-                    } else if let Some(line) = usize::try_from(note.string - 1).ok().filter(|&l| l < lines) {
-                        tokens.insert(line, note_token(track, bar_index, beat_index, beat, note));
-                    }
-                    let (left, right) = (note.effects.left_finger.map(|f| f.symbol()), note.effects.right_finger.map(|f| f.symbol()));
-                    let part = match (left, right) {
-                        (Some(l), Some(r)) => Some(format!("{l}/{r}")),
-                        (l, r) => l.or(r).map(str::to_owned),
-                    };
-                    if let Some(part) = part.filter(|p| !fingerings.contains(p)) {
-                        fingerings.push(part);
-                    }
+            for note in voice1.filter(|(_, b)| !b.is_rest && !b.is_empty).map_or(&[][..], |(_, b)| &b.notes) {
+                let (left, right) = (note.effects.left_finger.map(|f| f.symbol()), note.effects.right_finger.map(|f| f.symbol()));
+                let part = match (left, right) {
+                    (Some(l), Some(r)) => Some(format!("{l}/{r}")),
+                    (l, r) => l.or(r).map(str::to_owned),
+                };
+                if let Some(part) = part.filter(|p| !fingerings.contains(p)) {
+                    fingerings.push(part);
                 }
             }
             let longest = tokens.values().map(String::len).max().unwrap_or(0);
-            let tuplet = tuplet_starts
-                .get(&beat_index)
-                .copied()
-                .or_else(|| beat.tuplet.filter(|t| tuplet_starts.is_empty() && t.enters > 1).map(|t| t.enters));
+            let tuplet = voice1.and_then(|(beat_index, beat)| {
+                tuplet_starts.get(&beat_index).copied().or_else(|| beat.tuplet.filter(|t| tuplet_starts.is_empty() && t.enters > 1).map(|t| t.enters))
+            });
             Cell {
                 width: min_width.max(longest + 1),
                 tokens,
                 fingering: (!fingerings.is_empty()).then(|| fingerings.join(",")),
-                header: beat_header(beat),
-                palm_mute: beat.notes.iter().any(|n| n.effects.palm_mute),
+                header: voice1.and_then(|(_, b)| beat_header(b)),
+                palm_mute: voice1.is_some_and(|(_, b)| b.notes.iter().any(|n| n.effects.palm_mute)),
                 tuplet,
             }
         })
         .collect()
+}
+
+/// The tokens of one beat by line; a later note on the same string wins, a later drum on the same line does not.
+fn beat_tokens(track: &Track, bar_index: usize, voice_index: usize, beat_index: usize, beat: &Beat, lines: usize) -> HashMap<usize, String> {
+    let mut tokens = HashMap::new();
+    if beat.is_rest || beat.is_empty {
+        return tokens;
+    }
+    for note in &beat.notes {
+        if track.is_percussion {
+            let (line, token) = drum_token(note);
+            if line < lines {
+                tokens.entry(line).or_insert_with(|| token.to_owned());
+            }
+        } else if let Some(line) = usize::try_from(note.string - 1).ok().filter(|&l| l < lines) {
+            tokens.insert(line, note_token(track, bar_index, voice_index, beat_index, beat, note));
+        }
+    }
+    tokens
 }
 
 fn beat_header(beat: &Beat) -> Option<String> {
@@ -231,9 +263,9 @@ fn bar_header(bar_index: usize, master: &MasterBar, prev: Option<&MasterBar>) ->
     parts.join(" ")
 }
 
-fn note_token(track: &Track, bar_index: usize, beat_index: usize, beat: &Beat, note: &Note) -> String {
+fn note_token(track: &Track, bar_index: usize, voice_index: usize, beat_index: usize, beat: &Beat, note: &Note) -> String {
     let mut s = String::new();
-    let next_lower = || next_note_on_string(track, bar_index, beat_index, note.string).is_some_and(|n| n.fret < note.fret);
+    let next_lower = || next_note_on_string(track, bar_index, voice_index, beat_index, note.string).is_some_and(|n| n.fret < note.fret);
     if let Some(grace) = note.effects.grace_note {
         let link = match (grace.is_hopo, grace.is_slide, grace.fret > note.fret) {
             (true, _, true) => "p",
@@ -309,11 +341,11 @@ fn drum_token(note: &Note) -> (usize, &'static str) {
 }
 
 /// The note on that string in the next beat of the voice, which may be the first beat of the next bar.
-fn next_note_on_string(track: &Track, bar_index: usize, beat_index: usize, string: i32) -> Option<&Note> {
-    let first_voice = |bar: usize| track.bars.get(bar).and_then(|b| b.voices.first());
-    let next = match first_voice(bar_index).and_then(|v| v.beats.get(beat_index + 1)) {
+fn next_note_on_string(track: &Track, bar_index: usize, voice_index: usize, beat_index: usize, string: i32) -> Option<&Note> {
+    let voice = |bar: usize| track.bars.get(bar).and_then(|b| b.voices.get(voice_index));
+    let next = match voice(bar_index).and_then(|v| v.beats.get(beat_index + 1)) {
         Some(beat) => beat,
-        None => first_voice(bar_index + 1)?.beats.first()?,
+        None => voice(bar_index + 1)?.beats.first()?,
     };
     next.notes.iter().find(|n| n.string == string)
 }
