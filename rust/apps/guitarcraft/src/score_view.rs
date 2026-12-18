@@ -936,9 +936,10 @@ mod tests {
     #[test]
     fn toggling_standard_notation_draws_the_pages_again() {
         let mut view = ScoreView::new(&band(), 0);
-        let with = view.pages[0].ops.len();
+        let ops = |v: &ScoreView| v.pages.iter().map(|p| p.ops.len()).sum::<usize>();
+        let with = ops(&view);
         view.toggle_standard();
-        assert!(!view.standard() && view.pages[0].ops.len() < with);
+        assert!(!view.standard() && ops(&view) < with);
     }
 
     #[test]
