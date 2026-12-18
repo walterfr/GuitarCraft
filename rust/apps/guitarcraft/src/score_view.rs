@@ -7,9 +7,11 @@ use egui::{
     WidgetInfo,
 };
 use guitarcraft_edit::{BeatSelection, ScoreCursor, ScoreEditor};
-use guitarcraft_model::{Bar, Beat, MasterBar, Note, Score};
+use guitarcraft_model::{Bar, Beat, MasterBar, Note, Score, Track};
 use guitarcraft_notation::legend_summary;
 use guitarcraft_render::{Anchor, BarBox, Op, ScreenPage, ScreenView, TrackStrip, note_head, render_screen};
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
 
 /// Gap between pages, in points.
 const PAGE_GAP: f32 = 24.0;
@@ -163,6 +165,12 @@ fn looped(bar: &BarBox, span: Option<(usize, usize)>) -> bool {
     span.is_some_and(|(first, last)| bar.bar_index <= last && bar.bar_index + bar.rest_bars.max(1) > first)
 }
 
+/// Whether a track was added, removed or moved between `old` and `new`, so that an index may name another track.
+fn tracks_moved(old: &[Track], new: &[Track]) -> bool {
+    let same = |a: &Track, b: &Track| a.name == b.name && a.strings == b.strings && a.bars == b.bars;
+    old.len() != new.len() || new.iter().enumerate().any(|(i, t)| !same(t, &old[i]) && old.iter().any(|o| same(t, o)))
+}
+
 pub struct ScoreView {
     pages: Vec<ScreenPage>,
     track: usize,
@@ -173,6 +181,8 @@ pub struct ScoreView {
     show_chord_diagrams: bool,
     multirests: bool,
     show_all_tracks: bool,
+    /// Tracks left out of the multi-track view; never the active one.
+    hidden: BTreeSet<usize>,
     focus_active_track: bool,
     horizontal_mode: bool,
     design_mode: bool,
@@ -202,6 +212,7 @@ impl ScoreView {
             show_chord_diagrams: true,
             multirests: false,
             show_all_tracks: false,
+            hidden: BTreeSet::new(),
             focus_active_track: false,
             horizontal_mode: false,
             design_mode: false,
@@ -226,7 +237,7 @@ impl ScoreView {
             multirests: self.multirests,
             chord_diagrams: self.show_chord_diagrams,
         };
-        self.pages = render_screen(&self.snapshot, view);
+        self.pages = render_screen(&self.snapshot, view, &self.hidden);
     }
 
     /// What a screen reader says the pages show.
@@ -237,13 +248,18 @@ impl ScoreView {
         self.snapshot.tracks.get(self.track).map_or_else(String::new, |t| t.name.clone())
     }
 
-    /// Whether the pages show every track.
+    /// Whether the pages show several tracks: all but the hidden ones.
     fn many_tracks(&self) -> bool {
         self.show_all_tracks && self.snapshot.tracks.len() > 1
     }
 
+    pub fn track(&self) -> usize {
+        self.track
+    }
+
+    /// Makes `track` the active one, which shows it when it was hidden.
     pub fn set_track(&mut self, track: usize) {
-        if self.track != track {
+        if self.hidden.remove(&track) || self.track != track {
             self.track = track;
             self.drag_bar = None;
             self.rebuild();
@@ -295,6 +311,32 @@ impl ScoreView {
     pub fn toggle_all_tracks(&mut self) {
         self.show_all_tracks = !self.show_all_tracks;
         self.rebuild();
+    }
+
+    /// Whether the pages show `track`.
+    pub fn shows_track(&self, track: usize) -> bool {
+        if self.many_tracks() { !self.hidden.contains(&track) } else { track == self.track }
+    }
+
+    /// Whether `track` is the only one the multi-track view still shows, so it cannot be hidden.
+    pub fn is_last_shown(&self, track: usize) -> bool {
+        self.shows_track(track) && self.hidden.len() + 1 >= self.snapshot.tracks.len()
+    }
+
+    /// Hides `track` from the multi-track view, or shows it again. The last one shown stays. Returns the nearest shown track
+    /// (the next one before the previous one) to go to when the active one was hidden.
+    pub fn toggle_track_shown(&mut self, track: usize) -> Option<usize> {
+        if self.is_last_shown(track) {
+            return None;
+        }
+        if !self.hidden.remove(&track) {
+            self.hidden.insert(track);
+        }
+        self.rebuild();
+        if self.shows_track(self.track) {
+            return None;
+        }
+        (0..self.snapshot.tracks.len()).filter(|t| self.shows_track(*t)).min_by_key(|t| (t.abs_diff(track), Reverse(*t)))
     }
 
     pub fn focus_active_track(&self) -> bool {
@@ -383,6 +425,9 @@ impl ScoreView {
     /// `Some(track)` when clicking another track.
     pub fn show(&mut self, ui: &mut Ui, editor: &mut ScoreEditor, playback: Option<(i32, i32)>, loop_bars: Option<(i32, i32)>) -> Option<usize> {
         if self.snapshot != *editor.score() {
+            if tracks_moved(&self.snapshot.tracks, &editor.score().tracks) {
+                self.hidden.clear();
+            }
             self.snapshot = editor.score().clone();
             self.rebuild();
         }
@@ -453,17 +498,16 @@ impl ScoreView {
     fn apply_click(&mut self, editor: &mut ScoreEditor, click: Option<Click>) -> Option<usize> {
         let Click { track_index, hit, pointing } = click?;
         // The editor stays in the voice it is in, as in the Kotlin app; its beat is clamped to that voice's.
-        if track_index != self.track {
+        let other = track_index != self.track;
+        if other {
             editor.select_track(track_index);
-            editor.set_cursor(hit.bar, hit.beat, hit.string);
             self.set_track(track_index);
-            return Some(track_index);
         }
         match pointing {
             Pointing::Place => editor.set_cursor(hit.bar, hit.beat, hit.string),
             Pointing::Extend | Pointing::DragTo => editor.extend_selection_to(hit.bar, hit.beat),
         }
-        None
+        other.then_some(track_index)
     }
 
     fn page(&self, ui: &mut Ui, page: &ScreenPage, index: usize, marks: PageMarks, drag: &mut DragState) -> Option<Click> {
@@ -916,6 +960,58 @@ mod tests {
         let c = editor.cursor();
         assert_eq!((c.track_index, c.bar_index, c.beat_index, c.string), (2, bar.bar_index, 0, 2));
         assert_eq!(view.pages[0].strips.len(), score.tracks.len(), "every track stays on the sheet");
+        let extend = Click { track_index: 1, hit: Hit { bar: bar.bar_index + 1, ..hit }, pointing: Pointing::Extend };
+        assert_eq!(view.apply_click(&mut editor, Some(extend)), Some(1));
+        let s = editor.selection().expect("Shift+click on another track selects there");
+        assert_eq!((s.track_index, s.start().bar_index, s.end().bar_index), (1, bar.bar_index, bar.bar_index + 1));
+    }
+
+    #[test]
+    fn hiding_tracks_keeps_one_shown_and_the_active_one_on_the_pages() {
+        let score = band();
+        let mut editor = ScoreEditor::new(score.clone(), ScoreCursor::default());
+        let mut view = ScoreView::new(&score, 1);
+        assert!(view.shows_track(1) && !view.shows_track(0), "one track: only the active one is shown");
+        view.toggle_all_tracks();
+        assert!((0..5).all(|t| view.shows_track(t)));
+        assert_eq!(view.toggle_track_shown(3), None);
+        assert_eq!(view.toggle_track_shown(1), Some(2), "the next shown track takes over");
+        view.set_track(2);
+        for t in [0, 4] {
+            assert_eq!(view.toggle_track_shown(t), None);
+        }
+        assert!(view.is_last_shown(2));
+        assert_eq!(view.toggle_track_shown(2), None);
+        let shown = |v: &ScoreView| v.pages[0].strips.iter().map(|s| s.track_index).collect::<Vec<_>>();
+        assert_eq!(shown(&view), [2], "the last one stays");
+        view.set_track(3);
+        assert_eq!(shown(&view), [2, 3], "going to a hidden track shows it");
+
+        // A note edit keeps the hidden tracks; moving, removing or adding a track shows them all.
+        let mut harness = Harness::new();
+        editor.select_track(3);
+        editor.set_fret(1);
+        harness.settle(&mut view, &mut editor, None);
+        assert_eq!(shown(&view), [2, 3]);
+        editor.move_current_track(1);
+        harness.settle(&mut view, &mut editor, None);
+        assert_eq!(shown(&view).len(), 5);
+    }
+
+    #[test]
+    fn a_click_below_a_hidden_track_reaches_the_track_under_the_pointer() {
+        let score = band();
+        let mut editor = ScoreEditor::new(score.clone(), ScoreCursor::default());
+        let mut view = ScoreView::new(&score, 0);
+        view.toggle_all_tracks();
+        view.toggle_track_shown(1);
+        let mut harness = Harness::new();
+        harness.settle(&mut view, &mut editor, None);
+        let strip = view.pages[0].strips[1].clone();
+        assert_eq!(strip.track_index, 2);
+        let pos = view.page_rects[0].min + Vec2::new(strip.bars[1].beats[0].center_x, strip.bars[1].string_y(2)) * view.zoom();
+        click_at(&mut harness, &mut view, &mut editor, pos);
+        assert_eq!((view.track(), editor.cursor().track_index, editor.cursor().bar_index), (2, 2, 1));
     }
 
     #[test]

@@ -230,6 +230,7 @@ impl BarBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn every_beat_is_found_again_from_its_own_centre_and_first_string() {
@@ -237,6 +238,7 @@ mod tests {
             let pages = render_screen(
                 &f.score,
                 ScreenView { track: 0, all_tracks: false, standard: true, horizontal: false, multirests: false, chord_diagrams: false },
+                &BTreeSet::new(),
             );
             let bars: Vec<_> = pages.iter().flat_map(|p| &p.strips).flat_map(|s| &s.bars).collect();
             assert!(!bars.is_empty(), "{}", f.name);
@@ -263,7 +265,7 @@ mod tests {
         let mut score = band();
         score.tracks[1].bars.truncate(3);
         let view = ScreenView { track: 0, all_tracks: true, standard: true, horizontal: false, multirests: false, chord_diagrams: false };
-        let pages = render_screen(&score, view);
+        let pages = render_screen(&score, view, &BTreeSet::new());
         assert!(pages.len() > 1);
         for page in &pages {
             assert_eq!(page.strips.len(), score.tracks.len());
@@ -286,6 +288,7 @@ mod tests {
             let pages = render_screen(
                 &score,
                 ScreenView { track: 0, all_tracks, standard: true, horizontal: true, multirests: false, chord_diagrams: false },
+                &BTreeSet::new(),
             );
             assert_eq!(pages.len(), 1);
             for strip in &pages[0].strips {
@@ -332,6 +335,7 @@ mod tests {
         let pages = render_screen(
             &score,
             ScreenView { track, all_tracks: false, standard: true, horizontal: false, multirests: false, chord_diagrams: false },
+            &BTreeSet::new(),
         );
         for syllable in ["la", "sol"] {
             let (_, y) = with_texts.iter().find(|(t, _)| t.starts_with(syllable)).unwrap();
@@ -373,14 +377,16 @@ mod tests {
     #[test]
     fn empty_bars_fold_into_one_bar_that_knows_how_many_it_stands_for() {
         let score = sparse(10, &[0, 7, 8, 9]);
-        let bars = |on: bool| render_screen(&score, view(on, false)).into_iter().flat_map(|p| p.strips).flat_map(|s| s.bars).collect::<Vec<_>>();
+        let bars = |on: bool| {
+            render_screen(&score, view(on, false), &BTreeSet::new()).into_iter().flat_map(|p| p.strips).flat_map(|s| s.bars).collect::<Vec<_>>()
+        };
         assert_eq!(bars(false).len(), 10);
         let folded = bars(true);
         assert_eq!(folded.iter().map(|b| (b.bar_index, b.rest_bars)).collect::<Vec<_>>(), [(0, 1), (1, 6), (7, 1), (8, 1), (9, 1)]);
         let rest = &folded[1];
         assert!(rest.width >= 96.0 && folded.windows(2).all(|w| w[0].x < w[1].x || w[0].top < w[1].top));
         let count = |on: bool| {
-            let pages = render_screen(&score, view(on, false));
+            let pages = render_screen(&score, view(on, false), &BTreeSet::new());
             pages.iter().flat_map(|p| &p.ops).filter(|op| matches!(op, Op::Text { text, bold: true, .. } if text == "6")).count()
         };
         assert_eq!(count(false), 0);
@@ -389,20 +395,20 @@ mod tests {
         let mut many = score.clone();
         many.tracks.push(many.tracks[0].clone());
         let all = ScreenView { all_tracks: true, ..view(true, false) };
-        assert!(render_screen(&many, all).iter().flat_map(|p| &p.strips).flat_map(|s| &s.bars).all(|b| b.rest_bars == 1));
+        assert!(render_screen(&many, all, &BTreeSet::new()).iter().flat_map(|p| &p.strips).flat_map(|s| &s.bars).all(|b| b.rest_bars == 1));
     }
 
     #[test]
     fn a_chord_diagram_stands_over_its_beat_and_makes_room_above_the_system() {
         let mut score = sparse(2, &[0, 1]);
         score.tracks[0].bars[1].voices[0].beats[0].chord_name = Some("Am".to_owned());
-        let first_bar = |on: bool| render_screen(&score, view(false, on))[0].strips[0].bars[0].top;
+        let first_bar = |on: bool| render_screen(&score, view(false, on), &BTreeSet::new())[0].strips[0].bars[0].top;
         assert!(first_bar(true) > first_bar(false), "the system is taller by the diagram");
-        let ops = |on: bool| render_screen(&score, view(false, on)).remove(0).ops;
+        let ops = |on: bool| render_screen(&score, view(false, on), &BTreeSet::new()).remove(0).ops;
         let dots = |ops: &[Op]| ops.iter().filter(|op| matches!(op, Op::Circle { fill: Some(_), radius, .. } if *radius < 1.5)).count();
         assert!(dots(&ops(true)) >= 3, "the fingering of Am");
         assert_eq!(dots(&ops(false)), 0);
-        let page = &render_screen(&score, view(false, true))[0];
+        let page = &render_screen(&score, view(false, true), &BTreeSet::new())[0];
         let bar = &page.strips[0].bars[1];
         let name = page.ops.iter().find_map(|op| match op {
             Op::Text { x, baseline_y, text, .. } if text == "Am" => Some((*x, *baseline_y)),

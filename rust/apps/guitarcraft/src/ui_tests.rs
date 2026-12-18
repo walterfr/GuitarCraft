@@ -5,7 +5,8 @@ use crate::{App, State, dialogs, panels};
 use craft_ui::runtime::access::Role;
 use craft_ui::shell::app::ShellApp as _;
 use craft_ui::testing::Fixture;
-use egui::{Key, Modifiers, Vec2};
+use craft_ui::testing::focus::AccessActionKind;
+use egui::{Key, Modifiers, Pos2, Vec2};
 use guitarcraft_model::Duration;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -103,15 +104,115 @@ fn f5_shows_the_inspector_and_f9_the_dock() {
 }
 
 #[test]
-fn muting_a_track_in_the_mixer_changes_the_mix_state() {
+fn mute_solo_and_volume_in_a_track_s_row_change_the_mix_state() {
     let (app, mut fixture) = window(true);
     press(&mut fixture, Key::F9, Modifiers::NONE);
-    let tab = fixture.by_label("Mixer").expect("mixer tab");
-    fixture.click(&tab).settle();
+    click_label(&mut fixture, "Tracks");
     assert!(app.borrow().state.docks.mix_state().muted_tracks.is_empty());
-    let mute = fixture.by_label("Mute").expect("a Mute toggle");
-    fixture.click(&mute).settle();
+    click_label(&mut fixture, "Mute, Lead Guitar");
     assert!(app.borrow().state.docks.mix_state().muted_tracks.contains(&0), "track 1 is muted");
+    click_label(&mut fixture, "Solo, Bass");
+    assert!(app.borrow().state.docks.mix_state().solo_tracks.contains(&1), "track 2 is solo");
+    let volume = fixture.by_label("Volume, Bass").expect("a volume slider");
+    fixture.access(AccessActionKind::Focus, &volume).settle();
+    press(&mut fixture, Key::ArrowLeft, Modifiers::NONE);
+    assert!(app.borrow().state.docks.mix_state().track_volumes.get(&1).is_some_and(|v| *v < 1.0), "Left turns track 2 down");
+}
+
+/// The current (track, bar) and the selected bars, first to last.
+fn place(app: &Rc<RefCell<App>>) -> ((usize, usize), Option<(usize, usize)>) {
+    let borrowed = app.borrow();
+    let editor = borrowed.state.open.as_ref().expect("open score").doc.editor();
+    let c = editor.cursor();
+    ((c.track_index, c.bar_index), editor.selection().map(|s| (s.start().bar_index, s.end().bar_index)))
+}
+
+/// Where the track bar draws the cell of `bar` (from 1) of the track whose row is named `row`.
+fn cell(fixture: &Fixture, row: &str, bar: usize) -> Pos2 {
+    let column = fixture.by_label(&format!("Go to bar {bar}")).expect("the bar's number");
+    let row = fixture.by_label(row).expect("the track's name");
+    Pos2::new(column.center().x, row.center().y)
+}
+
+#[test]
+fn clicks_in_the_track_bar_go_to_the_track_and_bar() {
+    let (app, mut fixture) = window(true);
+    press(&mut fixture, Key::F8, Modifiers::NONE);
+    let third = cell(&fixture, "2 Bass", 3);
+    fixture.click_at(third).settle();
+    assert_eq!(place(&app), ((1, 2), None));
+    assert_eq!(app.borrow().state.open.as_ref().map(|o| o.track), Some(1), "the score shows that track");
+    click_label(&mut fixture, "1 Lead Guitar");
+    assert_eq!(place(&app), ((0, 2), None), "a name keeps the bar");
+    click_label(&mut fixture, "Go to bar 2");
+    assert_eq!(place(&app), ((0, 1), None), "a number keeps the track");
+}
+
+#[test]
+fn dragging_over_cells_selects_whole_bars_both_ways_and_a_double_click_one() {
+    let (app, mut fixture) = window(true);
+    press(&mut fixture, Key::F8, Modifiers::NONE);
+    let (second, fourth) = (cell(&fixture, "2 Bass", 2), cell(&fixture, "2 Bass", 4));
+    for (from, to) in [(second, fourth), (fourth, second)] {
+        fixture.drag_at(from, to - from).settle();
+        assert_eq!(place(&app).1, Some((1, 3)));
+        let borrowed = app.borrow();
+        let open = borrowed.state.open.as_ref().expect("open score");
+        let s = open.doc.editor().selection().expect("a selection");
+        let beats = open.doc.score().tracks[1].bars[3].voices[s.voice_index].beats.len();
+        assert_eq!((s.track_index, s.start().beat_index, s.end().beat_index), (1, 0, beats - 1), "from the first beat to the last");
+    }
+    let lead = cell(&fixture, "1 Lead Guitar", 3);
+    fixture.click_at(lead).click_at(lead).settle();
+    assert_eq!((place(&app).0.0, place(&app).1), (0, Some((2, 2))));
+}
+
+#[test]
+fn the_arrow_keys_move_in_the_grid_and_enter_goes_there() {
+    let (app, mut fixture) = window(true);
+    press(&mut fixture, Key::F8, Modifiers::NONE);
+    let first = fixture.by_label("Lead Guitar, bar 1, has notes, current").expect("the current cell");
+    fixture.access(AccessActionKind::Focus, &first).settle();
+    press(&mut fixture, Key::ArrowDown, Modifiers::NONE);
+    press(&mut fixture, Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(place(&app), ((0, 0), None), "moving does not go there yet");
+    press(&mut fixture, Key::Enter, Modifiers::NONE);
+    assert_eq!(place(&app), ((1, 1), None));
+    press(&mut fixture, Key::ArrowRight, Modifiers::SHIFT);
+    press(&mut fixture, Key::ArrowRight, Modifiers::SHIFT);
+    assert_eq!(place(&app).1, Some((1, 3)));
+}
+
+#[test]
+fn the_eyes_follow_the_current_track_or_hide_tracks_from_the_sheet() {
+    let (app, mut fixture) = window(true);
+    press(&mut fixture, Key::F8, Modifiers::NONE);
+    click_label(&mut fixture, "Show in the score, Bass");
+    assert_eq!(place(&app).0.0, 1, "in the single-track view the eye makes its track current");
+    click_label(&mut fixture, "Multi-track view");
+    let shown = |app: &Rc<RefCell<App>>| {
+        let borrowed = app.borrow();
+        let open = borrowed.state.open.as_ref().expect("open score");
+        (0..open.doc.score().tracks.len()).filter(|t| open.view.shows_track(*t)).collect::<Vec<_>>()
+    };
+    let all = shown(&app);
+    assert!(all.len() > 1);
+    click_label(&mut fixture, "Show in the score, Bass");
+    assert!(!shown(&app).contains(&1));
+    assert!(shown(&app).contains(&place(&app).0.0), "the current track is one on the sheet");
+    click_label(&mut fixture, "2 Bass");
+    assert_eq!(shown(&app), all, "going to a hidden track shows it");
+}
+
+#[test]
+fn the_tracks_page_is_as_high_as_its_rows() {
+    let (_, mut fixture) = window(true);
+    press(&mut fixture, Key::F8, Modifiers::NONE);
+    let dock = fixture.by_label("Panels").expect("the dock").rect;
+    let row = fixture.by_label("1 Lead Guitar").expect("a track row").rect;
+    let last = fixture.by_label("2 Bass").expect("a track row").rect;
+    assert!(dock.bottom() > last.bottom() + row.height(), "room for the section row");
+    assert!(dock.height() < 200.0, "no empty band under two tracks: {dock:?}");
 }
 
 #[test]
@@ -270,8 +371,7 @@ fn every_bottom_dock_tab_opens_and_renders_without_error() {
     let tabs = [
         ("Piano", panels::DockTab::Piano, "Enter pitch"),
         ("Drum pads", panels::DockTab::Drums, "Closed Hi-Hat (42)"),
-        ("Global view", panels::DockTab::Global, "Close dock"),
-        ("Mixer", panels::DockTab::Mixer, "Solo"),
+        ("Tracks", panels::DockTab::Tracks, "Solo, Lead Guitar"),
     ];
     for (tab_label, expected_tab, expected_control) in tabs {
         click_label(&mut fixture, tab_label);
@@ -499,10 +599,10 @@ fn side_and_bottom_panels_leave_room_for_the_score() {
         for key in [Key::F2, Key::F5] {
             let (_, mut fixture) = window_sized(true, size);
             press(&mut fixture, key, Modifiers::NONE);
-            click_label(&mut fixture, "Toggle Mixer");
+            click_label(&mut fixture, "Toggle Tracks");
             let score = fixture.by_label("Score").expect("the score region").rect;
             assert!(score.width() > size.x / 2.0, "{key:?} at {size:?} leaves the score {score:?}");
-            assert!(score.height() > size.y / 4.0, "the mixer at {size:?} leaves the score {score:?}");
+            assert!(score.height() > size.y / 4.0, "the tracks at {size:?} leaves the score {score:?}");
         }
     }
 }

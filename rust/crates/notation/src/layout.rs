@@ -133,11 +133,11 @@ pub fn layout<'a>(score: &'a Score, track: &'a Track, max_system_width: f32) -> 
     ctx.score_layout(pack(raw, usable_width(max_system_width)))
 }
 
-/// Lays every track out so that the same bars share each system, at the same x and width: a bar is as wide as the
-/// fullest track needs. A track with fewer bars than the others gets empty ones.
-pub fn layout_all(score: &Score, max_system_width: f32) -> Vec<ScoreLayout<'_>> {
+/// Lays `tracks` out so that the same bars share each system, at the same x and width: a bar is as wide as the
+/// fullest of them needs. A track with fewer bars than the score gets empty ones.
+pub fn layout_all<'a>(score: &'a Score, tracks: impl Iterator<Item = &'a Track>, max_system_width: f32) -> Vec<ScoreLayout<'a>> {
     let count = score.tracks.iter().map(|t| t.bars.len()).max().unwrap_or(0).max(score.master_bars.len());
-    let contexts: Vec<BarContext<'_>> = score.tracks.iter().map(BarContext::of).collect();
+    let contexts: Vec<BarContext<'_>> = tracks.map(BarContext::of).collect();
     let mut tracks: Vec<Vec<RawBar<'_>>> = contexts.iter().map(|ctx| raw_bars(score, ctx, count)).collect();
     for i in 0..count {
         let content = tracks.iter().map(|bars| bars[i].content()).fold(1.0, f32::max);

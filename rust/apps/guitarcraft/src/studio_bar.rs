@@ -6,8 +6,8 @@ use crate::transport::Transport;
 use craft_ui::buttons::Button;
 use craft_ui::contract::Show as _;
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Frame, Label, Layout, Margin, Painter, Pos2, Rect, RichText, Role, ScrollArea, Sense, Slider,
-    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Label, Layout, Margin, Painter, Pos2, Rect, Response, RichText, Role, ScrollArea, Sense,
+    Slider, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2,
 };
 use guitarcraft_model::Score;
 use guitarcraft_model::theory::NOTE_NAMES;
@@ -28,8 +28,7 @@ pub enum IconKind {
     Fretboard,
     Piano,
     Drums,
-    Global,
-    Mixer,
+    Tracks,
     Tools,
     Search,
     Paper,
@@ -38,6 +37,10 @@ pub enum IconKind {
     CountIn,
     ZoomIn,
     ZoomOut,
+    Eye,
+    AllTracks,
+    /// The letter itself.
+    Letter(char),
 }
 
 /// Snapshot of the open score, cursor, zoom, and panel visibility for the studio bar.
@@ -162,16 +165,10 @@ fn paint_panel_icon(painter: &Painter, r: Rect, kind: IconKind, stroke: Stroke, 
 
 fn paint_dock_and_view_icon(painter: &Painter, r: Rect, kind: IconKind, stroke: Stroke, color: Color32) {
     match kind {
-        IconKind::Global => {
+        IconKind::Tracks => {
             for (x0, y0) in [(0.12, 0.14), (0.56, 0.14), (0.12, 0.56), (0.56, 0.56)] {
                 let cell = Rect::from_min_max(pt(r, x0, y0), pt(r, x0 + 0.32, y0 + 0.30));
                 painter.rect_stroke(cell, CornerRadius::same(1), stroke, StrokeKind::Inside);
-            }
-        }
-        IconKind::Mixer => {
-            for (x, ky) in [(0.22, 0.35), (0.5, 0.65), (0.78, 0.28)] {
-                painter.line_segment([pt(r, x, 0.12), pt(r, x, 0.88)], stroke);
-                painter.line_segment([pt(r, x - 0.1, ky), pt(r, x + 0.1, ky)], Stroke::new(2.2, color));
             }
         }
         IconKind::Tools => {
@@ -229,6 +226,29 @@ fn paint_transport_and_zoom_icon(painter: &Painter, r: Rect, kind: IconKind, str
     }
 }
 
+/// The icons of the track bar.
+fn paint_track_icon(painter: &Painter, r: Rect, kind: IconKind, stroke: Stroke, color: Color32) {
+    match kind {
+        IconKind::Eye => {
+            for lid in [0.06, 0.94] {
+                let points = [pt(r, 0.0, 0.5), pt(r, 0.3, lid), pt(r, 0.7, lid), pt(r, 1.0, 0.5)];
+                painter.add(egui::epaint::CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, stroke));
+            }
+            painter.circle_filled(pt(r, 0.5, 0.5), r.width() * 0.15, color);
+        }
+        IconKind::AllTracks => {
+            for y in [0.12, 0.42, 0.72] {
+                painter.rect_filled(Rect::from_min_max(pt(r, 0.2, y), pt(r, 0.95, y + 0.16)), CornerRadius::ZERO, color);
+            }
+            painter.line_segment([pt(r, 0.06, 0.12), pt(r, 0.06, 0.88)], stroke);
+        }
+        IconKind::Letter(letter) => {
+            painter.text(r.center(), Align2::CENTER_CENTER, letter, FontId::proportional(13.0), color);
+        }
+        _ => {}
+    }
+}
+
 /// Paints a crisp vector icon inside `rect`.
 fn paint_icon(painter: &Painter, rect: Rect, kind: IconKind, color: Color32) {
     let r = rect.shrink(4.0);
@@ -237,16 +257,22 @@ fn paint_icon(painter: &Painter, rect: Rect, kind: IconKind, color: Color32) {
         IconKind::Palette | IconKind::Inspector | IconKind::Fretboard | IconKind::Piano | IconKind::Drums => {
             paint_panel_icon(painter, r, kind, stroke, color);
         }
-        IconKind::Global | IconKind::Mixer | IconKind::Tools | IconKind::Paper | IconKind::Search => {
+        IconKind::Tracks | IconKind::Tools | IconKind::Paper | IconKind::Search => {
             paint_dock_and_view_icon(painter, r, kind, stroke, color);
         }
         IconKind::Loop | IconKind::Metronome | IconKind::CountIn | IconKind::ZoomIn | IconKind::ZoomOut => {
             paint_transport_and_zoom_icon(painter, r, kind, stroke);
         }
+        IconKind::Eye | IconKind::AllTracks | IconKind::Letter(_) => paint_track_icon(painter, r, kind, stroke, color),
     }
 }
 
 fn icon_button(ui: &mut Ui, kind: IconKind, label: &str, tooltip: &str, active: bool, is_toggle: bool) -> bool {
+    icon_response(ui, kind, label, tooltip, active, is_toggle).clicked()
+}
+
+/// A square button with an icon; `label` is its accessible name.
+pub fn icon_response(ui: &mut Ui, kind: IconKind, label: &str, tooltip: &str, active: bool, is_toggle: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON_BTN_SIDE), Sense::click());
     response.widget_info(|| {
         if is_toggle { WidgetInfo::selected(Role::Button, true, active, label) } else { WidgetInfo::labeled(Role::Button, true, label) }
@@ -264,7 +290,7 @@ fn icon_button(ui: &mut Ui, kind: IconKind, label: &str, tooltip: &str, active: 
         ui.painter().rect_stroke(rect, CornerRadius::same(4), visuals.selection.stroke, StrokeKind::Outside);
     }
     paint_icon(ui.painter(), rect, kind, icon_color);
-    response.on_hover_text(tooltip).clicked()
+    response.on_hover_text(tooltip)
 }
 
 fn show_left_controls(ui: &mut Ui, transport: &mut Transport, score: Option<&Score>, current_bar: i32, action: &mut StudioAction) {
@@ -330,8 +356,7 @@ fn show_right_toggles(ui: &mut Ui, info: Option<&StudioInfo<'_>>, action: &mut S
         (IconKind::Fretboard, tr("Toggle Fretboard"), tr("Fretboard (F9)"), DockTab::Fretboard),
         (IconKind::Piano, tr("Toggle Piano"), tr("Piano keyboard"), DockTab::Piano),
         (IconKind::Drums, tr("Toggle Drum pads"), tr("Drum pads"), DockTab::Drums),
-        (IconKind::Global, tr("Toggle Global view"), tr("Global view (F8)"), DockTab::Global),
-        (IconKind::Mixer, tr("Toggle Mixer"), tr("Track mixer"), DockTab::Mixer),
+        (IconKind::Tracks, tr("Toggle Tracks"), tr("Tracks (F8)"), DockTab::Tracks),
     ];
     for (kind, label, tip, tab) in docks {
         if icon_button(ui, kind, &label, &tip, dock == Some(tab), true) {

@@ -53,8 +53,7 @@
 	Fretboard	Braço
 	Piano	Piano
 	Drum pads	Pads de bateria
-	Global view	Visão geral
-	Mixer	Mixer
+	Tracks	Faixas
 	Inspector	Inspetor
 	Close dock	Fechar painel
 
@@ -124,8 +123,7 @@
 	Toggle Fretboard	Alternar Braço
 	Toggle Piano	Alternar Piano
 	Toggle Drum pads	Alternar Bateria
-	Toggle Global view	Alternar Visão global
-	Toggle Mixer	Alternar Mixer
+	Toggle Tracks	Alternar Faixas
 	Toggle Tools	Alternar Ferramentas
 	Open Command Palette	Abrir Paleta de comandos
 	Toggle Paper Theme	Alternar Tema do papel
@@ -295,8 +293,7 @@
 	Inspector (F5)	Inspetor (F5)
 	Fretboard (F9)	Braço (F9)
 	Piano keyboard	Teclado de piano
-	Global view (F8)	Visão geral (F8)
-	Track mixer	Mixer de faixas
+	Tracks (F8)	Faixas (F8)
 	Audio tools & metronome	Ferramentas de áudio e metrônomo
 	Command palette (Ctrl+E)	Paleta de comandos (Ctrl+E)
 	Toggle dark/light paper	Alternar papel escuro/claro
@@ -581,7 +578,7 @@
 	Reverb (%)	Reverb (%)
 	Mute	Mudo
 	Solo	Solo
-	Volume %	Volume %
+	Volume	Volume
 	The fretboard needs a track with strings (not a drum track).	O braço precisa de uma faixa com cordas (não de bateria).
 	Fretboard ({track})	Braço ({track})
 	Root	Tônica
@@ -596,6 +593,13 @@
 	Drum pads enter notes on a drum track: pick a track made for drums.	Os pads inserem notas em uma faixa de bateria: escolha uma faixa de bateria.
 	{track}, bar {bar}, has notes	{track}, compasso {bar}, com notas
 	{track}, bar {bar}, empty	{track}, compasso {bar}, vazio
+	current	atual
+	selected	selecionado
+	Tracks ({n})	Faixas ({n})
+	Show in the score	Mostrar na partitura
+	The last shown track cannot be hidden	A última faixa visível não pode ser ocultada
+	Go to bar {n}	Ir para o compasso {n}
+	{section}, bar {n}	{section}, compasso {n}
 	Bar {bar}, beat {beat}	Compasso {bar}, tempo {beat}
 	Bar {bar}, voice {voice}, beat {beat}	Compasso {bar}, voz {voice}, tempo {beat}
 	{prefix}, {notes}	{prefix}, {notes}

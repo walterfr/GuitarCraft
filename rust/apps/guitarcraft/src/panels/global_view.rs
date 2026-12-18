@@ -1,15 +1,35 @@
-//! The global view: every track against every bar; a cell shows whether the bar has notes, density, loop range and playback bar.
+//! The track bar: one row per track with its visibility, mute, solo and volume, then a cell per bar. The header, the section
+//! row and the controls stay put while the cells scroll.
 
-use super::{AMBER, Outcome};
-use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use super::mixer::{Mix, TrackMix};
+use super::{AMBER, INK, Outcome, PAPER, contrast};
+use crate::i18n::{tr, tr_fmt};
+use crate::score_view::ScoreView;
+use crate::studio_bar::{IconKind, icon_response};
+use craft_ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft_ui::value_drag::Slider;
+use egui::{
+    Align2, Color32, EventFilter, FontId, Id, Key, PointerButton, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
+};
+use guitarcraft_edit::ScoreEditor;
 use guitarcraft_engine::Document;
-use guitarcraft_model::{Bar, MasterBar, Track};
+use guitarcraft_model::{Bar, Score, Track};
+use std::ops::Range;
 
-const CELL: Vec2 = Vec2::new(26.0, 20.0);
-const NAME_WIDTH: f32 = 140.0;
-const SWATCH_SIZE: Vec2 = Vec2::new(6.0, 14.0);
-const MARKER_HEIGHT: f32 = 14.0;
-const HEADER_HEIGHT: f32 = 15.0;
+/// Height of every row and width of a bar's column; a cell leaves a gap of one point to the next.
+const ROW: f32 = 24.0;
+/// Width of the controls left of the cells, and where each starts in it.
+const LEFT: f32 = 300.0;
+const STRIPE: f32 = 4.0;
+const EYE_X: f32 = 130.0;
+const MUTE_X: f32 = EYE_X + ROW + 1.0;
+const SOLO_X: f32 = MUTE_X + ROW + 1.0;
+const VOLUME_X: f32 = SOLO_X + ROW + 5.0;
+const VOLUME_WIDTH: f32 = 86.0;
+const MAX_VOLUME: f64 = 150.0;
+/// A track colour whose brightest channel is below this is hard to tell from an empty cell.
+const DARK_BELOW: u8 = 0x60;
 
 const TRACK_PALETTE: [Color32; 8] = [
     Color32::from_rgb(0x4E, 0x9A, 0xD6),
@@ -22,209 +42,559 @@ const TRACK_PALETTE: [Color32; 8] = [
     Color32::from_rgb(0xC9, 0x8A, 0x3A),
 ];
 
-/// Count of non-rest, non-empty played notes across all voices in `bar`.
-pub fn note_count(bar: &Bar) -> usize {
-    bar.voices.iter().flat_map(|v| &v.beats).filter(|b| !b.is_rest && !b.is_empty).map(|b| b.notes.len()).sum()
+/// Whether `bar` has a played note in any voice.
+fn has_notes(bar: &Bar) -> bool {
+    bar.voices.iter().flat_map(|v| &v.beats).any(|b| !b.is_rest && !b.is_empty && !b.notes.is_empty())
 }
 
 /// Whether 0-based `bar_index` falls inside `loop_bars` (0-based, either order).
-pub fn in_loop_range(bar_index: usize, loop_bars: Option<(i32, i32)>) -> bool {
+fn in_loop_range(bar_index: usize, loop_bars: Option<(i32, i32)>) -> bool {
     let Some((a, b)) = loop_bars else { return false };
     let Ok(idx) = i32::try_from(bar_index) else { return false };
     idx >= a.min(b) && idx <= a.max(b)
 }
 
-fn truncate_marker(title: &str) -> String {
-    let trimmed = title.trim();
-    let mut chars = trimmed.chars();
-    let head: String = chars.by_ref().take(4).collect();
-    if chars.next().is_some() { format!("{head}…") } else { head }
+/// The track's own colour, or the palette's for its index when it has none (black) or a dark one.
+fn track_color(color_rgb: i32, index: usize) -> Color32 {
+    let [_, r, g, b] = color_rgb.to_be_bytes();
+    if r.max(g).max(b) < DARK_BELOW { TRACK_PALETTE[index % TRACK_PALETTE.len()] } else { Color32::from_rgb(r, g, b) }
 }
 
-fn header_spacer(ui: &mut Ui, height: f32) {
-    let width = SWATCH_SIZE.x + ui.spacing().item_spacing.x + NAME_WIDTH;
-    ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+/// Selects the whole bars between `a` and `b` (either order) of `track`, in the voice the editor lands in.
+fn select_bars(editor: &mut ScoreEditor, track: usize, a: usize, b: usize) {
+    editor.select_track(track);
+    editor.set_cursor(a.min(b), 0, editor.cursor().string);
+    editor.extend_selection_to(a.max(b), usize::MAX);
 }
 
-fn draw_marker_row(ui: &mut Ui, master_bars: &[MasterBar]) {
-    ui.horizontal(|ui| {
-        header_spacer(ui, MARKER_HEIGHT);
-        for mb in master_bars {
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(CELL.x, MARKER_HEIGHT), Sense::hover());
-            if let Some(marker) = &mb.marker
-                && !marker.title.trim().is_empty()
-            {
-                let label = truncate_marker(&marker.title);
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(8.5), AMBER);
-            }
-        }
-    });
+/// What the panel keeps between frames.
+#[derive(Default)]
+pub struct State {
+    /// The (track, bar) of the grid's Tab stop.
+    stop: (usize, usize),
+    /// Where Shift+arrows extend the selection from.
+    anchor: usize,
+    /// The (track, bar) a mouse drag began on, and the bar it is at.
+    drag: Option<(usize, usize, usize)>,
 }
 
-fn draw_bar_header(ui: &mut Ui, bar_count: usize, playback_bar: Option<i32>, loop_bars: Option<(i32, i32)>) {
-    ui.horizontal(|ui| {
-        header_spacer(ui, HEADER_HEIGHT);
-        let text_color = ui.visuals().text_color();
-        for b in 0..bar_count {
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(CELL.x, HEADER_HEIGHT), Sense::hover());
-            let p = ui.painter();
-            if in_loop_range(b, loop_bars) {
-                p.rect_filled(rect.shrink(1.0), 2.0, AMBER.gamma_multiply(0.18));
-            }
-            let playing = playback_bar == Some(b as i32);
-            if playing {
-                p.rect_filled(Rect::from_min_size(rect.left_top(), Vec2::new(2.5, rect.height())), 0.5, AMBER);
-            }
-            let color = if playing { AMBER } else { text_color };
-            p.text(rect.center(), Align2::CENTER_CENTER, (b + 1).to_string(), FontId::proportional(9.0), color);
-        }
-    });
+/// What the user asked for this frame.
+#[derive(Clone, Copy)]
+enum Ask {
+    Track(usize),
+    Bar(usize, usize),
+    Bars(usize, usize, usize),
+    ToggleShown(usize),
+    ToggleAllTracks,
 }
 
-fn draw_track_swatch(ui: &mut Ui, track_index: usize, active: bool) {
-    let (rect, _) = ui.allocate_exact_size(SWATCH_SIZE, Sense::hover());
-    let color = TRACK_PALETTE[track_index % TRACK_PALETTE.len()];
-    let p = ui.painter();
-    p.rect_filled(rect, 2.0, color);
-    if active {
-        p.rect_stroke(rect, 2.0, Stroke::new(1.5, AMBER), StrokeKind::Outside);
+/// Where the rows and columns are this frame.
+#[derive(Clone, Copy)]
+struct Grid {
+    /// Top left of the first track's first cell, wherever it has scrolled to.
+    origin: Pos2,
+    /// The panel on the screen.
+    view: Rect,
+    tracks: usize,
+    bars: usize,
+    id: Id,
+}
+
+impl Grid {
+    /// The room of the cells: what the header, the section row and the controls leave.
+    fn cells(&self) -> Rect {
+        Rect::from_min_max(self.view.min + vec2(LEFT, ROW), pos2(self.view.right(), self.sections_top()))
+    }
+
+    /// The section row follows the last track, or stays at the bottom edge while tracks scroll under it.
+    fn sections_top(&self) -> f32 {
+        (self.origin.y + self.tracks as f32 * ROW).min(self.view.bottom() - ROW)
+    }
+
+    fn bar_left(&self, bar: usize) -> f32 {
+        self.origin.x + bar as f32 * ROW
+    }
+
+    fn cell(&self, track: usize, bar: usize) -> Rect {
+        Rect::from_min_size(pos2(self.bar_left(bar), self.origin.y + track as f32 * ROW), Vec2::splat(ROW - 1.0))
+    }
+
+    fn bar_at(&self, x: f32) -> usize {
+        (((x - self.origin.x) / ROW).max(0.0) as usize).min(self.bars.saturating_sub(1))
+    }
+
+    fn cell_id(&self, track: usize, bar: usize) -> Id {
+        self.id.with(("cell", track, bar))
+    }
+
+    fn visible_bars(&self) -> Range<usize> {
+        if self.bars == 0 { 0..0 } else { self.bar_at(self.view.left() + LEFT)..self.bar_at(self.view.right()) + 1 }
+    }
+
+    /// Scrolls so that `rect` is clear of the parts that stay put.
+    fn reveal(&self, ui: &Ui, rect: Rect) {
+        ui.scroll_to_rect(Rect::from_min_max(rect.min - vec2(LEFT, ROW), rect.max + vec2(0.0, ROW)), None);
     }
 }
 
-struct CellVisual {
-    here: bool,
-    in_loop: bool,
-    playing: bool,
-    notes: usize,
+/// A child of `ui` that paints and takes the pointer only inside `clip`.
+fn clipped(ui: &mut Ui, clip: Rect) -> Ui {
+    let mut child = ui.new_child(UiBuilder::new().max_rect(clip));
+    child.set_clip_rect(clip.intersect(ui.clip_rect()));
+    child
 }
 
-fn draw_matrix_cell(ui: &mut Ui, track_name: &str, bar_index: usize, state: CellVisual) -> bool {
-    let (rect, response) = ui.allocate_exact_size(CELL, Sense::click());
-    let filled = state.notes > 0;
-    response.widget_info(|| {
-        let args = [("track", track_name), ("bar", &(bar_index + 1).to_string())];
-        let label = if filled {
-            crate::i18n::tr_fmt("{track}, bar {bar}, has notes", &args)
-        } else {
-            crate::i18n::tr_fmt("{track}, bar {bar}, empty", &args)
-        };
-        WidgetInfo::selected(egui::Role::Button, true, state.here, label)
-    });
-    let v = ui.visuals();
-    let base_fill = if filled {
-        v.selection.bg_fill
-    } else if state.in_loop {
-        v.faint_bg_color
-    } else {
-        v.extreme_bg_color
-    };
-    let edge = if state.here {
-        Stroke::new(2.0, AMBER)
-    } else if state.in_loop {
-        Stroke::new(1.0, AMBER.gamma_multiply(0.55))
-    } else {
-        Stroke::new(1.0, v.text_color().gamma_multiply(0.55))
-    };
-    let p = ui.painter();
-    p.rect(rect.shrink(1.0), 2.0, base_fill, edge, StrokeKind::Inside);
-    if state.in_loop && filled {
-        p.rect_filled(rect.shrink(2.0), 1.5, AMBER.gamma_multiply(0.14));
-    }
+/// The panel's colour, `amount` of the way to the text's.
+fn raised(ui: &Ui, amount: f32) -> Color32 {
+    ui.visuals().panel_fill.lerp_to_gamma(ui.visuals().strong_text_color(), amount)
+}
+
+/// Text that stands back a little, still readable on the panel.
+fn dim_text(ui: &Ui) -> Color32 {
+    raised(ui, 0.75)
+}
+
+fn empty_cell(ui: &Ui) -> Color32 {
+    raised(ui, 0.12)
+}
+
+fn focus_ring(ui: &Ui, response: &Response, rect: Rect) {
     if response.has_focus() {
-        p.rect_stroke(rect, 2.0, v.selection.stroke, StrokeKind::Outside);
+        ui.painter().rect_stroke(rect, 2.0, Stroke::new(2.0, ui.visuals().strong_text_color()), StrokeKind::Inside);
     }
-    if filled {
-        let inner = rect.shrink(4.0);
-        let density = (state.notes.clamp(1, 12) as f32) / 12.0;
-        let bar_w = (inner.width() * (0.25 + 0.75 * density)).max(4.0);
-        let bar_h = (inner.height() * (0.30 + 0.70 * density)).max(4.0);
-        let bar_rect = Rect::from_min_size(Pos2::new(inner.left(), inner.bottom() - bar_h), Vec2::new(bar_w, bar_h));
-        let bar_color = if state.here { AMBER } else { v.text_color().gamma_multiply(0.8) };
-        p.rect_filled(bar_rect, 1.5, bar_color);
-    }
-    if state.playing {
-        p.rect_filled(Rect::from_min_size(rect.left_top(), Vec2::new(2.5, rect.height())), 0.5, AMBER);
-    }
-    response.clicked()
 }
 
-fn draw_track_row(
-    ui: &mut Ui,
-    track_index: usize,
-    track: &Track,
-    cursor: (usize, usize),
+/// What the rows show of the rest of the app.
+struct Shown<'a> {
+    score: &'a Score,
+    /// The current track, and the bar to mark: the playback's, or the cursor's while it is stopped.
+    current: (usize, usize),
+    /// The track of the selection, its first and its last bar.
+    selected: Option<(usize, usize, usize)>,
     playback_bar: Option<i32>,
     loop_bars: Option<(i32, i32)>,
-) -> Option<usize> {
-    let mut clicked_bar = None;
-    ui.horizontal(|ui| {
-        draw_track_swatch(ui, track_index, cursor.0 == track_index);
-        ui.add_sized([NAME_WIDTH, CELL.y], egui::Label::new(format!("{}. {}", track_index + 1, track.name)).truncate());
-        for (b, bar) in track.bars.iter().enumerate() {
-            let state = CellVisual {
-                here: cursor.0 == track_index && cursor.1 == b,
-                in_loop: in_loop_range(b, loop_bars),
-                playing: playback_bar == Some(b as i32),
-                notes: note_count(bar),
-            };
-            if draw_matrix_cell(ui, &track.name, b, state) {
-                clicked_bar = Some(b);
-            }
-        }
-    });
-    clicked_bar
 }
 
-pub fn show_with_playback(ui: &mut Ui, doc: &mut Document, playback_bar: Option<i32>, loop_bars: Option<(i32, i32)>) -> Outcome {
-    let cursor = doc.editor().cursor();
-    let mut jump = None;
-    egui::ScrollArea::both().auto_shrink([false, true]).show(ui, |ui| {
-        let score = doc.score();
-        draw_marker_row(ui, &score.master_bars);
-        draw_bar_header(ui, score.master_bars.len(), playback_bar, loop_bars);
-        for (t, track) in score.tracks.iter().enumerate() {
-            if let Some(bar) = draw_track_row(ui, t, track, (cursor.track_index, cursor.bar_index), playback_bar, loop_bars) {
-                jump = Some((t, bar));
+impl Shown<'_> {
+    fn playing(&self, bar: usize) -> bool {
+        self.playback_bar.is_some_and(|b| usize::try_from(b) == Ok(bar))
+    }
+
+    fn selects(&self, track: usize, bar: usize) -> bool {
+        self.selected.is_some_and(|(t, from, to)| t == track && (from..=to).contains(&bar))
+    }
+}
+
+/// Moves the Tab stop with the arrow keys while it has the focus; Shift+Left and Shift+Right select the bars on the way.
+/// Returns whether the stop moved, and the selection to make.
+fn grid_keys(ui: &Ui, grid: &Grid, state: &mut State, cursor: (usize, usize)) -> (bool, Option<Ask>) {
+    let id = grid.cell_id(state.stop.0, state.stop.1);
+    if !ui.memory(|m| m.has_focus(id)) {
+        state.stop = cursor;
+        state.anchor = cursor.1;
+        return (false, None);
+    }
+    ui.memory_mut(|m| m.set_focus_lock_filter(id, EventFilter { horizontal_arrows: true, vertical_arrows: true, ..EventFilter::default() }));
+    let (pressed, shift) = ui.input(|i| {
+        let keys = [(Key::ArrowLeft, (0, -1)), (Key::ArrowRight, (0, 1)), (Key::ArrowUp, (-1, 0)), (Key::ArrowDown, (1, 0))];
+        let plain = !i.modifiers.command && !i.modifiers.alt;
+        (keys.into_iter().find(|(key, _)| plain && i.key_pressed(*key)).map(|(_, by)| by), i.modifiers.shift)
+    });
+    let Some((down, right)) = pressed.filter(|by| !shift || by.0 == 0) else { return (false, None) };
+    let step = |at: usize, by: isize, count: usize| at.saturating_add_signed(by).min(count.saturating_sub(1));
+    state.stop = (step(state.stop.0, down, grid.tracks), step(state.stop.1, right, grid.bars));
+    if shift {
+        return (true, Some(Ask::Bars(state.stop.0, state.anchor, state.stop.1)));
+    }
+    state.anchor = state.stop.1;
+    (true, None)
+}
+
+struct CellFace {
+    fill: Color32,
+    filled: bool,
+    here: bool,
+    selected: bool,
+    /// Whether the selection begins and whether it ends here.
+    ends: (bool, bool),
+}
+
+/// Ink or paper, whichever stands out on `fill`.
+fn mark_color(fill: Color32) -> Color32 {
+    if contrast(INK, fill) >= contrast(PAPER, fill) { INK } else { PAPER }
+}
+
+fn paint_cell(ui: &Ui, rect: Rect, response: &Response, face: &CellFace) {
+    let mut fill = face.fill;
+    if face.selected {
+        fill = fill.lerp_to_gamma(PAPER, 0.5);
+    }
+    if response.hovered() {
+        fill = fill.lerp_to_gamma(Color32::WHITE, 0.25);
+    }
+    ui.painter().rect_filled(rect, 0.0, fill);
+    if face.here {
+        ui.painter().rect_filled(Rect::from_center_size(rect.center(), Vec2::splat(ROW * 0.5)), 3.0, mark_color(fill));
+    }
+    for (end, x) in [(face.ends.0, rect.left() + 1.0), (face.ends.1, rect.right() - 1.0)] {
+        if end {
+            ui.painter().vline(x, rect.y_range(), Stroke::new(2.0, mark_color(fill)));
+        }
+    }
+    focus_ring(ui, response, rect);
+}
+
+fn cell_label(track: &str, bar: usize, face: &CellFace) -> String {
+    let args = [("track", track), ("bar", &(bar + 1).to_string())];
+    let mut label = if face.filled { tr_fmt("{track}, bar {bar}, has notes", &args) } else { tr_fmt("{track}, bar {bar}, empty", &args) };
+    for (on, word) in [(face.here, tr("current")), (face.selected, tr("selected"))] {
+        if on {
+            label = format!("{label}, {word}");
+        }
+    }
+    label
+}
+
+/// The cells of one track in `color`. The one at the Tab `stop` is there even when it is scrolled out of sight. Returns the
+/// cell that was clicked or dragged from, and what that asks.
+fn track_cells(ui: &Ui, grid: &Grid, shown: &Shown<'_>, (t, track): (usize, &Track), (color, stop): (Color32, Option<usize>)) -> Option<(Ask, bool)> {
+    let visible = grid.visible_bars();
+    let mut ask = None;
+    // A finger drags to scroll; only the mouse drags to select.
+    let pointer = if ui.input(|i| i.any_touches()) { Sense::CLICK } else { Sense::CLICK | Sense::DRAG };
+    for bar in visible.clone().chain(stop.filter(|b| !visible.contains(b))) {
+        let rect = grid.cell(t, bar);
+        let sense = if stop == Some(bar) { pointer | Sense::FOCUSABLE } else { pointer };
+        let response = ui.interact(rect, grid.cell_id(t, bar), sense);
+        let filled = track.bars.get(bar).is_some_and(has_notes);
+        let fill = if filled { color } else { empty_cell(ui) };
+        let ends = shown.selected.map_or((false, false), |(track, from, to)| (track == t && from == bar, track == t && to == bar));
+        let face = CellFace { fill, filled, here: shown.current == (t, bar), selected: shown.selects(t, bar), ends };
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, face.here || face.selected, cell_label(&track.name, bar, &face)));
+        paint_cell(ui, rect, &response, &face);
+        let dragged = response.drag_started_by(PointerButton::Primary);
+        if dragged || response.double_clicked() {
+            ask = Some((Ask::Bars(t, bar, bar), dragged));
+        } else if response.clicked() {
+            ask = Some((Ask::Bar(t, bar), false));
+        }
+    }
+    ask
+}
+
+/// The lines over the cells: the loop and the playback position.
+fn paint_grid_lines(ui: &Ui, grid: &Grid, shown: &Shown<'_>) {
+    let painter = ui.painter();
+    for bar in grid.visible_bars() {
+        let (first, last) = (grid.cell(0, bar), grid.cell(grid.tracks.saturating_sub(1), bar));
+        if in_loop_range(bar, shown.loop_bars) {
+            for t in 0..grid.tracks {
+                painter.rect_filled(grid.cell(t, bar).with_min_y(grid.cell(t, bar).bottom() - 2.0).expand2(vec2(0.5, 0.0)), 0.0, AMBER);
             }
         }
+        if shown.playing(bar) {
+            painter.rect_filled(Rect::from_min_max(first.min, pos2(first.left() + 2.5, last.bottom())), 0.0, AMBER);
+        }
+    }
+}
+
+/// The grid: what was asked, by the pointer or the keys.
+fn cells(ui: &Ui, grid: &Grid, shown: &Shown<'_>, state: &mut State, mix: &Mix) -> Option<Ask> {
+    let (moved, mut ask) = grid_keys(ui, grid, state, shown.current);
+    let mix = mix.state();
+    let empty = empty_cell(ui);
+    for (t, track) in shown.score.tracks.iter().enumerate() {
+        let stop = (state.stop.0 == t).then_some(state.stop.1);
+        if stop.is_none() && !grid.cells().y_range().intersects(grid.cell(t, 0).y_range()) {
+            continue;
+        }
+        let mut color = track_color(track.color_rgb, t);
+        if !i32::try_from(t).is_ok_and(|t| mix.is_audible(t)) {
+            color = color.lerp_to_gamma(empty, 0.6);
+        }
+        if let Some((asked, dragged)) = track_cells(ui, grid, shown, (t, track), (color, stop)) {
+            if let Ask::Bars(_, bar, _) = asked
+                && dragged
+            {
+                state.drag = Some((t, bar, bar));
+            }
+            ask = Some(asked);
+        }
+    }
+    let stop = grid.cell_id(state.stop.0, state.stop.1);
+    if moved {
+        ui.memory_mut(|m| m.request_focus(stop));
+    }
+    if moved || ui.ctx().read_response(stop).is_some_and(|r| r.gained_focus()) {
+        grid.reveal(ui, grid.cell(state.stop.0, state.stop.1));
+    }
+    paint_grid_lines(ui, grid, shown);
+    drag_on(ui, grid, state).or(ask)
+}
+
+/// A drag that goes on selects up to the bar under the pointer, wherever the pointer is.
+fn drag_on(ui: &Ui, grid: &Grid, state: &mut State) -> Option<Ask> {
+    let (t, from, at) = state.drag?;
+    let Some(pos) = ui.input(|i| i.pointer.latest_pos().filter(|_| i.pointer.primary_down())) else {
+        state.drag = None;
+        return None;
+    };
+    let to = grid.bar_at(pos.x);
+    grid.reveal(ui, grid.cell(t, to));
+    state.drag = Some((t, from, to));
+    (to != at).then_some(Ask::Bars(t, from, to))
+}
+
+/// The bar numbers: a click goes to that bar of the current track.
+fn header_bars(ui: &Ui, grid: &Grid, shown: &Shown<'_>) -> Option<Ask> {
+    let mut ask = None;
+    let (track, mark) = shown.current;
+    for bar in grid.visible_bars() {
+        let rect = Rect::from_min_size(pos2(grid.bar_left(bar), grid.view.top()), Vec2::splat(ROW - 1.0));
+        let response = ui.interact(rect, grid.id.with(("bar", bar)), Sense::CLICK);
+        let label = || tr_fmt("Go to bar {n}", &[("n", &(bar + 1).to_string())]);
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, bar == mark, label()));
+        if in_loop_range(bar, shown.loop_bars) {
+            ui.painter().rect_filled(rect.expand2(vec2(0.5, 0.0)), 0.0, AMBER.gamma_multiply(0.25));
+        }
+        if response.hovered() {
+            ui.painter().rect_filled(rect, 2.0, raised(ui, 0.12));
+        }
+        if bar == mark {
+            let (x, y) = (rect.center().x, rect.top() + 1.0);
+            ui.painter().add(Shape::convex_polygon(vec![pos2(x - 5.0, y), pos2(x + 5.0, y), pos2(x, y + 6.0)], AMBER, Stroke::NONE));
+        }
+        if response.clicked() {
+            ask = Some(Ask::Bar(track, bar));
+        }
+    }
+    // After the cells' marks, as a number may be wider than its cell: 1, 4, 8, 12...
+    for bar in grid.visible_bars().filter(|b| *b == 0 || (b + 1).is_multiple_of(4)) {
+        let at = pos2(grid.bar_left(bar) + (ROW - 1.0) / 2.0, grid.view.top() + ROW - 2.0);
+        ui.painter().text(at, Align2::CENTER_BOTTOM, (bar + 1).to_string(), FontId::proportional(11.0), ui.visuals().strong_text_color());
+    }
+    ask
+}
+
+/// The section row: a name runs from its first bar to the next section; a click goes to the bar under the pointer.
+fn section_strip(ui: &Ui, grid: &Grid, shown: &Shown<'_>) -> Option<Ask> {
+    let mut ask = None;
+    let named = shown.score.master_bars.iter().enumerate().filter_map(|(b, m)| Some((b, m.marker.as_ref()?.title.trim())));
+    let mut spans: Vec<(usize, &str)> = named.filter(|(_, name)| !name.is_empty()).collect();
+    if spans.first().is_none_or(|(bar, _)| *bar > 0) {
+        spans.insert(0, (0, ""));
+    }
+    for (i, &(bar, name)) in spans.iter().enumerate() {
+        let end = grid.view.right().max(grid.bar_left(grid.bars));
+        let right = spans.get(i + 1).map_or(end, |(next, _)| grid.bar_left(*next));
+        let rect = Rect::from_min_max(pos2(grid.bar_left(bar), grid.sections_top()), pos2(right, grid.sections_top() + ROW));
+        let response = ui.interact(rect, grid.id.with(("section", bar)), Sense::CLICK);
+        let n = (bar + 1).to_string();
+        let label =
+            if name.is_empty() { tr_fmt("Go to bar {n}", &[("n", &n)]) } else { tr_fmt("{section}, bar {n}", &[("section", name), ("n", &n)]) };
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label.clone()));
+        if response.clicked() {
+            ask = Some(Ask::Bar(shown.current.0, response.interact_pointer_pos().map_or(bar, |p| grid.bar_at(p.x))));
+        }
+        if name.is_empty() {
+            continue;
+        }
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        let (x, y) = (rect.left() + 3.0, rect.top() + 6.0);
+        painter.vline(x, y..=rect.bottom() - 5.0, Stroke::new(1.5, AMBER));
+        painter.add(Shape::convex_polygon(vec![pos2(x, y), pos2(x + 8.0, y + 3.0), pos2(x, y + 6.0)], AMBER, Stroke::NONE));
+        painter.text(pos2(x + 12.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.0), ui.visuals().strong_text_color());
+        response.on_hover_text(name);
+    }
+    ask
+}
+
+/// The number and name of a track: a click makes it the current one.
+fn name_button(ui: &Ui, grid: &Grid, t: usize, track: &Track, current: bool) -> Response {
+    let row = Rect::from_min_size(pos2(grid.view.left(), grid.cell(t, 0).top()), vec2(LEFT, ROW - 1.0));
+    let rect = Rect::from_min_max(row.min + vec2(STRIPE, 0.0), pos2(row.left() + EYE_X - 2.0, row.bottom()));
+    let response = ui.interact(rect, grid.id.with(("name", t)), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, current, format!("{} {}", t + 1, track.name)));
+    let painter = ui.painter();
+    if current {
+        painter.rect_filled(row, 0.0, raised(ui, 0.16));
+    } else if response.hovered() {
+        painter.rect_filled(rect, 0.0, raised(ui, 0.08));
+    }
+    painter.rect_filled(row.with_max_x(row.left() + STRIPE), 0.0, track_color(track.color_rgb, t));
+    let font = FontId::proportional(12.0);
+    painter.text(pos2(rect.left() + 20.0, rect.center().y), Align2::RIGHT_CENTER, t + 1, font.clone(), dim_text(ui));
+    let color = ui.visuals().strong_text_color();
+    let mut job = egui::text::LayoutJob::simple_singleline(track.name.clone(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 28.0);
+    let galley = painter.layout_job(job);
+    let elided = galley.elided;
+    painter.galley(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, color);
+    focus_ring(ui, &response, rect);
+    if elided { response.on_hover_text(&track.name) } else { response }
+}
+
+/// An icon button of a row, at `at`.
+fn row_button(ui: &mut Ui, at: Pos2, kind: IconKind, (label, tooltip): (&str, &str), on: bool) -> Response {
+    let rect = Rect::from_min_size(at, Vec2::splat(ROW));
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| icon_response(ui, kind, label, tooltip, on, true)).inner
+}
+
+/// The controls of one track. Returns what was asked and whether the mix changed.
+fn track_controls(
+    ui: &mut Ui,
+    grid: &Grid,
+    (t, track): (usize, &Track),
+    (view, current): (&ScoreView, bool),
+    mix: &mut TrackMix,
+) -> (Option<Ask>, bool) {
+    let before = *mix;
+    // "Mute, Bass": the control, then whose it is.
+    let named = |control: &str| format!("{control}, {}", track.name);
+    let at = |x: f32| pos2(grid.view.left() + x, grid.cell(t, 0).top());
+    let mut ask = None;
+    let name = name_button(ui, grid, t, track, current);
+    if name.clicked() {
+        ask = Some(Ask::Track(t));
+    }
+    let show = tr("Show in the score");
+    let last = view.show_all_tracks() && view.is_last_shown(t);
+    let hint = if last { tr("The last shown track cannot be hidden") } else { show.clone() };
+    let eye = row_button(ui, at(EYE_X), IconKind::Eye, (&named(&show), &hint), view.shows_track(t));
+    if eye.clicked() {
+        ask = Some(if view.show_all_tracks() { Ask::ToggleShown(t) } else { Ask::Track(t) });
+    }
+    let mute = row_button(ui, at(MUTE_X), IconKind::Letter('M'), (&named(&tr("Mute")), &tr("Mute")), mix.muted);
+    mix.muted ^= mute.clicked();
+    let solo = row_button(ui, at(SOLO_X), IconKind::Letter('S'), (&named(&tr("Solo")), &tr("Solo")), mix.solo);
+    mix.solo ^= solo.clicked();
+    let mut volume = f64::from(mix.volume);
+    let rect = Rect::from_min_size(at(VOLUME_X), vec2(VOLUME_WIDTH, ROW - 1.0));
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let slider = ui.scope_builder(UiBuilder::new().max_rect(rect).layout(layout), |ui| {
+        Slider::new(Bind::bound(&mut volume).reset(f64::from(TrackMix::default().volume)), 0.0..=MAX_VOLUME)
+            .id_salt(("volume", t))
+            .label(named(&tr("Volume")))
+            .value_text(format!("{} %", mix.volume))
+            .step(1.0)
+            .sizing(Sizing::Fill)
+            .show(ui)
+            .response
     });
-    let Some((track, bar)) = jump else { return Outcome::default() };
+    mix.volume = volume.round() as i32;
+    if [&name, &eye, &mute, &solo, &slider.inner].iter().any(|r| r.gained_focus()) {
+        grid.reveal(ui, Rect::from_min_size(at(LEFT), Vec2::splat(ROW)));
+    }
+    (ask, *mix != before)
+}
+
+/// The header's left part: how many tracks there are, and the switch between one and several on the score.
+fn header_left(ui: &mut Ui, grid: &Grid, view: &ScoreView) -> Option<Ask> {
+    let at = |x: f32| pos2(grid.view.left() + x, grid.view.top() + ROW / 2.0);
+    let text = tr_fmt("Tracks ({n})", &[("n", &grid.tracks.to_string())]);
+    ui.painter().text(at(STRIPE + 6.0), Align2::LEFT_CENTER, text, FontId::proportional(12.0), ui.visuals().strong_text_color());
+    ui.painter().text(at(VOLUME_X + 4.0), Align2::LEFT_CENTER, tr("Volume"), FontId::proportional(11.0), dim_text(ui));
+    if grid.tracks < 2 {
+        return None;
+    }
+    let label = tr("Multi-track view");
+    let switch = row_button(ui, grid.view.min + vec2(EYE_X, 0.0), IconKind::AllTracks, (&label, &label), view.show_all_tracks());
+    switch.clicked().then_some(Ask::ToggleAllTracks)
+}
+
+fn apply(ask: Ask, doc: &mut Document, view: &mut ScoreView) -> Outcome {
     let editor = doc.editor_mut();
-    editor.select_track(track);
-    editor.set_cursor(bar, 0, editor.cursor().string);
-    Outcome { edited: false, track: Some(track) }
+    let target = match ask {
+        Ask::Track(t) => {
+            editor.select_track(t);
+            Some(t)
+        }
+        Ask::Bar(t, bar) => {
+            editor.select_track(t);
+            editor.set_cursor(bar, 0, editor.cursor().string);
+            Some(t)
+        }
+        Ask::Bars(t, a, b) => {
+            select_bars(editor, t, a, b);
+            Some(t)
+        }
+        Ask::ToggleShown(t) => view.toggle_track_shown(t),
+        Ask::ToggleAllTracks => {
+            view.toggle_all_tracks();
+            None
+        }
+    };
+    // Going to a track stops the playback, so ask for it only when it is another one.
+    Outcome { edited: false, track: target.filter(|t| *t != view.track()) }
+}
+
+/// The panel, with the playback's bar and the loop (from 0). Returns what it did and whether the mix changed.
+pub fn show(
+    ui: &mut Ui,
+    (doc, view): (&mut Document, &mut ScoreView),
+    mix: &mut Mix,
+    state: &mut State,
+    (playback_bar, loop_bars): (Option<i32>, Option<(i32, i32)>),
+) -> (Outcome, bool) {
+    let at = doc.editor().cursor();
+    let selected = doc.editor().selection().map(|s| (s.track_index, s.start().bar_index, s.end().bar_index));
+    let score = doc.score();
+    let bar = playback_bar.and_then(|b| usize::try_from(b).ok()).unwrap_or(at.bar_index);
+    let shown = Shown { score, current: (at.track_index, bar), selected, playback_bar, loop_bars };
+    let (tracks, bars) = (score.tracks.len(), score.master_bars.len());
+    let (mut ask, mut mixed) = (None, false);
+    ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+    egui::ScrollArea::both().auto_shrink([false, true]).show_viewport(ui, |ui, viewport| {
+        let min = ui.max_rect().min;
+        ui.set_min_size(vec2(LEFT + bars as f32 * ROW, (tracks + 2) as f32 * ROW));
+        let grid = Grid { origin: min + vec2(LEFT, ROW), view: viewport.translate(min.to_vec2()), tracks, bars, id: ui.scope_id().with("track bar") };
+        let panel = grid.view;
+        let row = |top: f32| Rect::from_min_size(pos2(panel.left(), top), vec2(panel.width(), ROW));
+        let (header, sections) = (row(panel.top()), row(grid.sections_top()));
+        let controls = Rect::from_min_max(header.left_bottom(), pos2(panel.left() + LEFT, sections.top()));
+        let beside = |row: Rect| row.with_min_x(panel.left() + LEFT);
+
+        ask = header_left(&mut clipped(ui, header.with_max_x(controls.right())), &grid, view);
+        let mut left = clipped(ui, controls);
+        for (t, (track, mix)) in score.tracks.iter().zip(mix.rows(tracks)).enumerate() {
+            let (asked, changed) = track_controls(&mut left, &grid, (t, track), (view, shown.current.0 == t), mix);
+            ask = asked.or(ask);
+            mixed |= changed;
+        }
+        ask = cells(&clipped(ui, grid.cells()), &grid, &shown, state, mix).or(ask);
+        ask = header_bars(&clipped(ui, beside(header)), &grid, &shown).or(ask);
+        ask = section_strip(&clipped(ui, beside(sections)), &grid, &shown).or(ask);
+        let at = sections.left_center() + vec2(STRIPE + 6.0, 0.0);
+        ui.painter().text(at, Align2::LEFT_CENTER, tr("Sections"), FontId::proportional(12.0), dim_text(ui));
+    });
+    (ask.map_or_else(Outcome::default, |ask| apply(ask, doc, view)), mixed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use guitarcraft_edit::ScoreEditor;
 
     #[test]
     fn only_bars_with_played_notes_count_as_filled() {
         let mut d = Document::new(ScoreEditor::blank_score("t", 120, 2));
-        assert_eq!(note_count(&d.score().tracks[0].bars[0]), 0);
+        assert!(!has_notes(&d.score().tracks[0].bars[0]));
         d.editor_mut().set_fret(3);
-        assert!(note_count(&d.score().tracks[0].bars[0]) > 0 && note_count(&d.score().tracks[0].bars[1]) == 0);
+        assert!(has_notes(&d.score().tracks[0].bars[0]) && !has_notes(&d.score().tracks[0].bars[1]));
     }
 
     #[test]
-    fn note_count_and_in_loop_range_handle_chords_and_reversed_bounds() {
-        let mut d = Document::new(ScoreEditor::blank_score("t", 120, 4));
-        {
-            let ed = d.editor_mut();
-            ed.set_cursor(1, 0, 1);
-            ed.set_fret(5);
-            ed.set_cursor(1, 0, 2);
-            ed.set_fret(7);
-        }
-        assert_eq!(note_count(&d.score().tracks[0].bars[0]), 0);
-        assert_eq!(note_count(&d.score().tracks[0].bars[1]), 2);
-
+    fn the_loop_range_takes_its_ends_in_either_order() {
         assert!(!in_loop_range(0, None));
         assert!(!in_loop_range(0, Some((1, 2))));
         assert!(in_loop_range(1, Some((1, 2))));
         assert!(in_loop_range(2, Some((2, 1))));
         assert!(!in_loop_range(3, Some((2, 1))));
+    }
+
+    #[test]
+    fn a_black_or_dark_track_colour_gives_way_to_the_palette() {
+        assert_eq!(track_color(0, 9), TRACK_PALETTE[1], "black is no colour of its own, and the palette goes round");
+        assert_eq!(track_color(0x20_205F, 1), TRACK_PALETTE[1]);
+        assert_eq!(track_color(0x00_0060, 0), Color32::from_rgb(0, 0, 0x60), "one bright channel is enough");
     }
 }

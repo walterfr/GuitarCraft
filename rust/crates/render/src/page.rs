@@ -1,6 +1,6 @@
 //! Pages of a track: header, systems of notation and tablature, footer. Floats follow the Kotlin order of operations.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use guitarcraft_model::theory::{ChordDiagramShape, find_chord_diagram};
 use guitarcraft_model::{
@@ -87,11 +87,12 @@ pub fn render_annotated(score: &Score, track_index: usize, standard_notation: bo
 
 /// What the screen shows, as [`render_annotated`] draws it, with where its bars and beats are, for pointing at the score.
 /// One track comes on A4 pages; several tracks one page a system, as tall as it needs; the horizontal view is one page
-/// with a single system, as wide as it needs.
-pub fn render_screen(score: &Score, view: ScreenView) -> Vec<ScreenPage> {
+/// with a single system, as wide as it needs. The tracks of `hidden` are left out when several are shown; every index
+/// stays the score's own.
+pub fn render_screen(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>) -> Vec<ScreenPage> {
     let many = view.all_tracks && score.tracks.len() > 1;
     if many || view.horizontal {
-        return continuous(score, view, many);
+        return continuous(score, view, hidden, many);
     }
     let (doc, maps) = paged(score, view.track, (view.standard, true), Screen::of(view), PageSize::A4);
     let (width, height) = (fl(doc.page_size.width_pt()), fl(doc.page_size.height_pt()));
@@ -166,13 +167,14 @@ fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), scre
     (Document { page_size, pages }, maps)
 }
 
-fn continuous(score: &Score, view: ScreenView, many: bool) -> Vec<ScreenPage> {
+fn continuous(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>, many: bool) -> Vec<ScreenPage> {
     let content_width = fl(PageSize::A4.width_pt()) - MARGIN_X * 2.0;
     let system_width = if view.horizontal { f32::MAX } else { content_width };
-    let shown: Vec<(usize, &Track)> = score.tracks.iter().enumerate().filter(|(i, _)| many || *i == view.track).collect();
+    let shown: Vec<(usize, &Track)> =
+        score.tracks.iter().enumerate().filter(|(i, _)| if many { !hidden.contains(i) } else { *i == view.track }).collect();
     let screen = Screen::of(view);
     let laid: Vec<(ScoreLayout<'_>, BTreeMap<usize, MultirestGroup>)> = if many {
-        layout_all(score, system_width).into_iter().map(|l| (l, BTreeMap::new())).collect()
+        layout_all(score, shown.iter().map(|(_, t)| *t), system_width).into_iter().map(|l| (l, BTreeMap::new())).collect()
     } else {
         shown.iter().map(|(_, t)| laid_out(score, t, system_width, screen)).collect()
     };

@@ -1,4 +1,4 @@
-//! The side and bottom panels: the inspector on the end side, and a bottom dock of fretboard, piano, drum pads, global view and mixer.
+//! The side and bottom panels: the inspector on the end side, and a bottom dock of fretboard, piano, drum pads and tracks.
 
 mod drums;
 mod fretboard;
@@ -7,6 +7,7 @@ mod inspector;
 mod mixer;
 mod piano;
 
+use crate::score_view::ScoreView;
 use craft_ui::buttons::{Button, ToggleButton};
 use craft_ui::choice::Checkbox;
 use craft_ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _, Sizing};
@@ -25,26 +26,41 @@ pub(crate) const AMBER: egui::Color32 = egui::Color32::from_rgb(0xE8, 0xA2, 0x3A
 /// Brand ink.
 pub(crate) const INK: egui::Color32 = egui::Color32::from_rgb(0x0B, 0x0B, 0x0C);
 
+/// Brand paper.
+pub(crate) const PAPER: egui::Color32 = egui::Color32::from_rgb(0xEF, 0xE9, 0xDC);
+
+fn luminance(c: egui::Color32) -> f64 {
+    let lin = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+}
+
+/// The WCAG contrast ratio of two colours.
+fn contrast(a: egui::Color32, b: egui::Color32) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 /// The pages of the bottom dock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DockTab {
     Fretboard,
     Piano,
     Drums,
-    Global,
-    Mixer,
+    Tracks,
 }
 
 impl DockTab {
-    const ALL: [DockTab; 5] = [DockTab::Fretboard, DockTab::Piano, DockTab::Drums, DockTab::Global, DockTab::Mixer];
+    const ALL: [DockTab; 4] = [DockTab::Fretboard, DockTab::Piano, DockTab::Drums, DockTab::Tracks];
 
     fn label(self) -> &'static str {
         match self {
             DockTab::Fretboard => "Fretboard",
             DockTab::Piano => "Piano",
             DockTab::Drums => "Drum pads",
-            DockTab::Global => "Global view",
-            DockTab::Mixer => "Mixer",
+            DockTab::Tracks => "Tracks",
         }
     }
 }
@@ -84,11 +100,12 @@ pub struct Docks {
     pub dock: Option<DockTab>,
     pub mix: Mix,
     fret: fretboard::State,
+    tracks: global_view::State,
     mix_changed: bool,
 }
 
 impl Docks {
-    /// F5 / F6 toggle the inspector, F9 the fretboard and F8 the global view (a key on the open page closes the dock).
+    /// F5 / F6 toggle the inspector, F9 the fretboard and F8 the tracks (a key on the open page closes the dock).
     pub fn handle_keys(&mut self, ui: &Ui) {
         let pressed = |key| ui.input(|i| i.key_pressed(key));
         if pressed(Key::F5) || pressed(Key::F6) {
@@ -98,7 +115,7 @@ impl Docks {
             self.toggle(DockTab::Fretboard);
         }
         if pressed(Key::F8) {
-            self.toggle(DockTab::Global);
+            self.toggle(DockTab::Tracks);
         }
     }
 
@@ -111,19 +128,20 @@ impl Docks {
         self.mix.state()
     }
 
-    /// Whether the mixer changed since the last call, so the player needs the new mix.
+    /// Whether the mix changed since the last call, so the player needs the new mix.
     pub fn take_mix_changed(&mut self) -> bool {
         std::mem::take(&mut self.mix_changed)
     }
 
-    /// The bottom dock: a tab row, then the page.
-    #[allow(dead_code)]
-    pub fn show_dock(&mut self, ui: &mut Ui, doc: &mut Document) -> Outcome {
-        self.show_dock_with_playback(ui, doc, None, None)
-    }
-
-    /// The bottom dock with live playback bar and loop range forwarded to Global View.
-    pub fn show_dock_with_playback(&mut self, ui: &mut Ui, doc: &mut Document, playback_bar: Option<i32>, loop_bars: Option<(i32, i32)>) -> Outcome {
+    /// The bottom dock: a tab row, then the page. The tracks page marks the playback's bar and the looped bars.
+    pub fn show_dock(
+        &mut self,
+        ui: &mut Ui,
+        doc: &mut Document,
+        view: &mut ScoreView,
+        playback_bar: Option<i32>,
+        loop_bars: Option<(i32, i32)>,
+    ) -> Outcome {
         self.mix.sync(doc.score().tracks.len());
         let mut out = Outcome::default();
         ui.horizontal(|ui| {
@@ -143,8 +161,11 @@ impl Docks {
             Some(DockTab::Fretboard) => out = out.merge(fretboard::show(ui, doc, &mut self.fret)),
             Some(DockTab::Piano) => out = out.merge(piano::show(ui, doc)),
             Some(DockTab::Drums) => out = out.merge(drums::show(ui, doc)),
-            Some(DockTab::Global) => out = out.merge(global_view::show_with_playback(ui, doc, playback_bar, loop_bars)),
-            Some(DockTab::Mixer) => self.mix_changed |= self.mix.show(ui, doc.score()),
+            Some(DockTab::Tracks) => {
+                let (done, mixed) = global_view::show(ui, (doc, view), &mut self.mix, &mut self.tracks, (playback_bar, loop_bars));
+                self.mix_changed |= mixed;
+                out = out.merge(done);
+            }
             None => {}
         }
         out
@@ -210,19 +231,6 @@ pub(crate) fn toggle(ui: &mut Ui, label: &str, salt: impl std::hash::Hash + std:
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn luminance(c: egui::Color32) -> f64 {
-        let lin = |v: u8| {
-            let v = f64::from(v) / 255.0;
-            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
-    }
-
-    fn contrast(a: egui::Color32, b: egui::Color32) -> f64 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
 
     /// The colours the panels and curve editor paint with, on both themes. The app's own theme is applied by the shell, so egui's two
     /// stock palettes stand in for it here: this guards the pairs we choose (amber/ink) and the roles we pick (text vs weak text).
@@ -294,9 +302,9 @@ mod tests {
         let mut docks = Docks::default();
         docks.toggle(DockTab::Fretboard);
         assert_eq!(docks.dock, Some(DockTab::Fretboard));
-        docks.toggle(DockTab::Global);
-        assert_eq!(docks.dock, Some(DockTab::Global));
-        docks.toggle(DockTab::Global);
+        docks.toggle(DockTab::Tracks);
+        assert_eq!(docks.dock, Some(DockTab::Tracks));
+        docks.toggle(DockTab::Tracks);
         assert_eq!(docks.dock, None);
     }
 }
