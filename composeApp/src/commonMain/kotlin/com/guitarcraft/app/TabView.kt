@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
@@ -145,8 +146,8 @@ private data class DesignHandle(
     val scale: Float,
 )
 
-/** Length of an un-beamed stem on screen. */
-private const val NOTATION_STEM_DP = 20f
+/** The filled and half heads of Bravura are 1.18 spaces wide; ours are 1.34, at the same height. */
+private const val HEAD_STRETCH = 2f * HEAD_RX / 6.4f / 1.18f
 
 /** Font size of the fret numbers: digits 9.7 high on lines 12 apart. */
 private const val FRET_FONT_DP = 13.5f
@@ -311,12 +312,12 @@ fun TabView(
             fontFamily = FontFamily.Monospace,
         )
     }
-    val timeSigStyle = remember(lightPaperTheme, zoom) {
+    val timeSigStyle = remember(lightPaperTheme, zoom, density) {
         TextStyle(
             color = palette.text,
-            fontSize = (12f * zoom).sp,
-            fontWeight = FontWeight.ExtraBold,
-            fontFamily = FontFamily.Monospace,
+            fontSize = with(density) { (TIME_FONT * zoom).dp.toSp() },
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.SansSerif,
         )
     }
 
@@ -369,12 +370,12 @@ fun TabView(
     // Staff top of each system below the top margin, then the end of the last one.
     // How far each system's marks above the staff move up over notes that rise above it; its space above grows as much.
     val systemRisesDp = remember(scoreLayout, showStandardNotation) {
-        scoreLayout.systems.map { if (showStandardNotation) max(0f, it.bars.notationRise(notationStepDp, NOTATION_STEM_DP) - 3f) else 0f }
+        scoreLayout.systems.map { if (showStandardNotation) max(0f, it.bars.notationRise(notationStepDp, scoreLayout.grandStaff) - 3f) else 0f }
     }
     // How far each system's tablature, and all that hangs on it, moves down to stay clear of low notation.
     val systemDropsDp = remember(scoreLayout, showStandardNotation) {
         scoreLayout.systems.map {
-            if (showStandardNotation) it.bars.tabDrop(notationStepDp, NOTATION_STEM_DP, notationToTabGapDp, scoreLayout.grandStaff) else 0f
+            if (showStandardNotation) it.bars.tabDrop(notationStepDp, notationToTabGapDp, scoreLayout.grandStaff) else 0f
         }
     }
     val systemTopsDp = remember(scoreLayout, dynamics, systemStepDp, systemRisesDp, systemDropsDp) {
@@ -1431,8 +1432,6 @@ private fun PercussionLegendStrip(palette: TabPalette) {
                         noteHead = piece.noteHead,
                         cx = size.width / 2f,
                         cy = size.height / 2f,
-                        headRx = 3.8f * dp,
-                        headRy = 2.6f * dp,
                         isHollow = false,
                         color = palette.text,
                         dp = dp,
@@ -1641,9 +1640,9 @@ private fun buildMultiTrackSystems(
             } else {
                 if (stripHasDiagrams) 56f else 24f
             }
-            val rise = if (showStandardNotation) max(0f, trackBars.notationRise(notationHeightDp / 8f, NOTATION_STEM_DP) - 3f) else 0f
+            val rise = if (showStandardNotation) max(0f, trackBars.notationRise(notationHeightDp / 8f, tl.grandStaff) - 3f) else 0f
             val drop = if (showStandardNotation) {
-                trackBars.tabDrop(notationHeightDp / 8f, NOTATION_STEM_DP, notationToTabGapDp, tl.grandStaff)
+                trackBars.tabDrop(notationHeightDp / 8f, notationToTabGapDp, tl.grandStaff)
             } else {
                 0f
             }
@@ -1983,15 +1982,11 @@ private fun DrawScope.drawTimeSignature(
     showStandardNotation: Boolean,
     timeSigCache: TextCache,
 ) {
-    val numRes = timeSigCache.measure(ts.numerator.toString())
-    val denRes = timeSigCache.measure(ts.denominator.toString())
-    if (showStandardNotation) {
-        drawText(numRes, topLeft = Offset(x - numRes.size.width / 2f, notationTop))
-        drawText(denRes, topLeft = Offset(x - denRes.size.width / 2f, notationMid))
-    } else {
-        val tabMid = (tabTop + tabBottom) / 2f
-        drawText(numRes, topLeft = Offset(x - numRes.size.width / 2f, tabMid - numRes.size.height))
-        drawText(denRes, topLeft = Offset(x - denRes.size.width / 2f, tabMid))
+    val mid = if (showStandardNotation) notationMid else (tabTop + tabBottom) / 2f
+    // Each digit sits just inside its half of the staff.
+    for ((value, bottom) in listOf(ts.numerator to mid, ts.denominator to mid + (notationMid - notationTop))) {
+        val res = timeSigCache.measure(value.toString())
+        drawText(res, topLeft = Offset(x - res.size.width / 2f, bottom - (notationMid - notationTop) * 0.02f - res.firstBaseline))
     }
 }
 
@@ -2225,13 +2220,10 @@ private fun DrawScope.drawStandardNotationBar(
     smuflCache: TextCache?,
     grandStaff: Boolean,
 ) {
-    val headRx = 4.2f * dp
-    val smuflHeadW = smuflCache?.measure(SmuflGlyphs.NOTEHEAD_BLACK)?.size?.width?.toFloat()
-    val effectiveHeadRx = if (smuflHeadW != null && smuflHeadW > 0f) smuflHeadW / 2f else headRx
-    val headShift = effectiveHeadRx * 1.55f
+    val headShift = HEAD_SHIFT * dp
 
     for (voice in bar.staffVoices(grandStaff, headShift / dp)) {
-        drawNotationVoice(voice, barOriginX, notationMid, notationStep, headRx, effectiveHeadRx, headShift, dp, palette, smallCache, cueCache, smuflCache)
+        drawNotationVoice(voice, barOriginX, notationMid, notationStep, headShift, dp, palette, smallCache, cueCache, smuflCache)
     }
 }
 
@@ -2240,8 +2232,6 @@ private fun DrawScope.drawNotationVoice(
     barOriginX: Float,
     notationMid: Float,
     notationStep: Float,
-    headRx: Float,
-    effectiveHeadRx: Float,
     headShift: Float,
     dp: Float,
     palette: TabPalette,
@@ -2249,13 +2239,7 @@ private fun DrawScope.drawNotationVoice(
     cueCache: TextCache,
     smuflCache: TextCache?,
 ) {
-    val beamedBeatIndices = HashSet<Int>()
-    for (group in voice.beamGroups) {
-        for (i in group.startBeatIndex..group.endBeatIndex) beamedBeatIndices.add(i)
-    }
-    val headRy = 2.9f * dp
-
-    // Draw noteheads, ledger lines, accidentals, augmentation dots, rests, and single stems/flags
+    // Draw noteheads, ledger lines, accidentals, augmentation dots and rests
     for (bl in voice.beats) {
         val beat = bl.beat
         val cx = barOriginX + bl.xInBar * dp + 5f * dp
@@ -2272,12 +2256,14 @@ private fun DrawScope.drawNotationVoice(
         if (beat.isEmpty || bl.notes.isEmpty()) continue
 
         val isHollow = beat.duration == Duration.WHOLE || beat.duration == Duration.HALF
+        val headRx = (if (beat.duration == Duration.WHOLE) WHOLE_HEAD_RX else HEAD_RX) * dp
         val sortedNotes = bl.notes.sortedBy { noteStaffStep(it) }
+        val accidentalColumns = accidentalColumns(sortedNotes)
 
         // Ledger lines from extreme note steps
         val minStep = noteStaffStep(sortedNotes.first()).coerceIn(-20, 20)
         val maxStep = noteStaffStep(sortedNotes.last()).coerceIn(-20, 20)
-        val ledger = effectiveHeadRx + LEDGER_REACH * dp
+        val ledger = headRx + LEDGER_REACH * dp
         if (maxStep >= 6) {
             for (step in 6..maxStep step 2) {
                 val ly = notationMid - step * notationStep
@@ -2291,7 +2277,7 @@ private fun DrawScope.drawNotationVoice(
             }
         }
 
-        // Draw each notehead (nudging seconds by effectiveHeadRx * 1.6)
+        // Draw each notehead (a second stands beside its neighbour)
         var prevStep: Int? = null
         var prevOffset = false
         for (nl in sortedNotes) {
@@ -2301,41 +2287,23 @@ private fun DrawScope.drawNotationVoice(
             prevStep = step
             prevOffset = nudgeRight
 
-            val nx = if (nudgeRight) cx + effectiveHeadRx * 1.6f else cx
+            val nx = if (nudgeRight) cx + headShift else cx
             val ny = notationMid - step * notationStep
             val headColor = if (nl.note.isGhost) palette.mutedText else palette.text
 
             // Accidental
-            if (smuflCache != null) {
-                val accGlyph = when (nl.stavePitch.accidental) {
-                    1 -> SmuflGlyphs.SHARP
-                    -1 -> SmuflGlyphs.FLAT
-                    2 -> SmuflGlyphs.NATURAL
-                    else -> null
-                }
-                if (accGlyph != null) {
-                    val accRes = smuflCache.measure(accGlyph)
-                    drawText(
-                        accRes,
-                        topLeft = Offset(accidentalX - effectiveHeadRx - accRes.size.width - 2.5f * dp, ny - accRes.firstBaseline),
-                        color = headColor,
-                    )
-                }
-            } else {
-                when (nl.stavePitch.accidental) {
-                    1 -> {
-                        val accRes = smallCache.measure("#")
-                        drawText(accRes, topLeft = Offset(accidentalX - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
-                    }
-                    -1 -> {
-                        val accRes = smallCache.measure("b")
-                        drawText(accRes, topLeft = Offset(accidentalX - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
-                    }
-                    2 -> {
-                        val accRes = smallCache.measure("n")
-                        drawText(accRes, topLeft = Offset(accidentalX - 11.5f * dp, ny - accRes.size.height / 2f), color = headColor)
-                    }
-                }
+            val accidental = when (nl.stavePitch.accidental) {
+                1 -> SmuflGlyphs.SHARP to "#"
+                -1 -> SmuflGlyphs.FLAT to "b"
+                2 -> SmuflGlyphs.NATURAL to "n"
+                else -> null
+            }
+            if (accidental != null) {
+                val accRes = smuflCache?.measure(accidental.first) ?: smallCache.measure(accidental.second)
+                val accY = if (smuflCache != null) ny - accRes.firstBaseline else ny - accRes.size.height / 2f
+                val column = accidentalColumns[nl] ?: 0
+                val right = accidentalX - headRx - ACCIDENTAL_GAP * dp - column * (accRes.size.width + ACCIDENTAL_GAP * dp)
+                drawText(accRes, topLeft = Offset(right - accRes.size.width, accY), color = headColor)
             }
 
             val wholeHalfGlyph = if (beat.duration == Duration.WHOLE) SmuflGlyphs.NOTEHEAD_WHOLE else SmuflGlyphs.NOTEHEAD_HALF
@@ -2344,40 +2312,19 @@ private fun DrawScope.drawNotationVoice(
                     noteHead = piece.noteHead,
                     cx = nx,
                     cy = ny,
-                    headRx = headRx,
-                    headRy = headRy,
                     isHollow = isHollow,
                     color = headColor,
                     dp = dp,
                     smuflCache = smuflCache,
                     wholeHalfGlyph = wholeHalfGlyph,
                 )
-            } else if (smuflCache != null) {
-                val headGlyph = when (beat.duration) {
-                    Duration.WHOLE -> SmuflGlyphs.NOTEHEAD_WHOLE
-                    Duration.HALF -> SmuflGlyphs.NOTEHEAD_HALF
-                    else -> SmuflGlyphs.NOTEHEAD_BLACK
-                }
-                val headRes = smuflCache.measure(headGlyph)
-                drawText(
-                    headRes,
-                    topLeft = Offset(nx - headRes.size.width / 2f, ny - headRes.firstBaseline),
-                    color = headColor,
-                )
             } else {
-                rotate(degrees = -18f, pivot = Offset(nx, ny)) {
-                    drawOval(
-                        color = headColor,
-                        topLeft = Offset(nx - headRx, ny - headRy),
-                        size = Size(headRx * 2f, headRy * 2f),
-                        style = if (isHollow) Stroke(width = 1.4f * dp) else Fill,
-                    )
-                }
+                drawNoteHead(nx, ny, isHollow, wholeHalfGlyph, headColor, dp, smuflCache)
             }
 
             for (dotIdx in 0 until beat.dotCount) {
                 val dotY = if (step % 2 == 0) ny - notationStep * 0.7f else ny
-                drawCircle(headColor, 1.5f * dp, Offset(nx + effectiveHeadRx + 3.5f * dp + dotIdx * 3f * dp, dotY))
+                drawCircle(headColor, 1.5f * dp, Offset(nx + headRx + 3.5f * dp + dotIdx * 3f * dp, dotY))
             }
 
             val grace = nl.note.effects.graceNote
@@ -2391,8 +2338,8 @@ private fun DrawScope.drawNotationVoice(
                     hasAccidental = nl.stavePitch.accidental != 0,
                     notationMid = notationMid,
                     notationStep = notationStep,
-                    headRx = effectiveHeadRx,
-                    headRy = headRy,
+                    headRx = headRx,
+                    headRy = HEAD_RY * dp,
                     color = headColor,
                     dp = dp,
                     palette = palette,
@@ -2402,184 +2349,59 @@ private fun DrawScope.drawNotationVoice(
             val fingerLabel = formatFingeringLabel(nl.note)
             if (fingerLabel != null) {
                 val fRes = cueCache.measure(fingerLabel)
-                val fx = nx + effectiveHeadRx + (if (beat.dotCount > 0) 6.5f + (beat.dotCount - 1) * 3f else 2f) * dp
+                val fx = nx + headRx + (if (beat.dotCount > 0) 6.5f + (beat.dotCount - 1) * 3f else 2f) * dp
                 val fy = ny - fRes.size.height * 0.55f
                 drawText(fRes, topLeft = Offset(fx, fy), color = palette.articulation)
             }
         }
-
-        // Un-beamed stem & flag
-        if (bl.beatIndex !in beamedBeatIndices && beat.duration != Duration.WHOLE) {
-            val avgStep = sortedNotes.map { noteStaffStep(it) }.average().toFloat()
-            val stemUp = voice.stemUp ?: (avgStep < 0f)
-            val stemX = if (stemUp) cx + effectiveHeadRx - 0.6f * dp else cx - effectiveHeadRx + 0.6f * dp
-            val yMin = notationMid - maxStep * notationStep
-            val yMax = notationMid - minStep * notationStep
-            val stemLen = NOTATION_STEM_DP * dp
-            val tipY = if (stemUp) yMin - stemLen else yMax + stemLen
-            val baseY = if (stemUp) yMax else yMin
-
-            drawLine(palette.stem, Offset(stemX, baseY), Offset(stemX, tipY), 1.2f * dp)
-
-            val flags = ScoreLayoutEngine.beamCountForDuration(beat.duration)
-            if (flags > 0) {
-                drawNotationFlags(stemX, tipY, stemUp, flags, dp, palette, smuflCache)
-            }
-        }
     }
 
-    // Draw standard notation beam groups
-    for (group in voice.beamGroups) {
-        drawNotationBeamGroup(
-            voice = voice,
-            group = group,
-            barOriginX = barOriginX,
-            notationMid = notationMid,
-            notationStep = notationStep,
-            headRx = effectiveHeadRx,
-            dp = dp,
-            palette = palette,
-        )
+    val drawn = voice.stems(notationStep, HEAD_RX * dp) { barOriginX + it.xInBar * dp + 5f * dp }
+    for (stem in drawn.stems) {
+        val tipY = notationMid + stem.tipY
+        drawLine(palette.text, Offset(stem.x, notationMid + stem.baseY), Offset(stem.x, tipY), STEM_LINE * dp)
+        if (stem.flags > 0) drawNotationFlags(stem.x, tipY, stem.isUp, stem.flags, dp, palette, smuflCache)
+    }
+    for (beam in drawn.beams) {
+        val h = BEAM_THICKNESS / 2f * dp
+        val x0 = beam.x0 - STEM_LINE / 2f * dp
+        val x1 = beam.x1 + STEM_LINE / 2f * dp
+        val shape = Path().apply {
+            moveTo(x0, notationMid + beam.y0 - h)
+            lineTo(x1, notationMid + beam.y1 - h)
+            lineTo(x1, notationMid + beam.y1 + h)
+            lineTo(x0, notationMid + beam.y0 + h)
+            close()
+        }
+        drawPath(shape, palette.text)
     }
 }
 
-private fun DrawScope.drawNotationBeamGroup(
-    voice: StaffVoice,
-    group: BeamGroup,
-    barOriginX: Float,
-    notationMid: Float,
-    notationStep: Float,
-    headRx: Float,
+/** A round head: a glyph of the music font, or an oval without it. */
+private fun DrawScope.drawNoteHead(
+    cx: Float,
+    cy: Float,
+    isHollow: Boolean,
+    hollowGlyph: String,
+    color: Color,
     dp: Float,
-    palette: TabPalette,
+    smuflCache: TextCache?,
 ) {
-    val beatsInGroup = (group.startBeatIndex..group.endBeatIndex)
-        .mapNotNull { voice.beats.getOrNull(it) }
-        .filter { it.notes.isNotEmpty() && !it.beat.isRest }
-    if (beatsInGroup.size < 2) return
-
-    val avgStep = beatsInGroup.flatMap { it.notes }.map { noteStaffStep(it) }.average().toFloat()
-    val stemUp = voice.stemUp ?: (avgStep < 0f)
-    val stemOffset = if (stemUp) headRx - 0.6f * dp else -headRx + 0.6f * dp
-
-    val firstBeat = beatsInGroup.first()
-    val lastBeat = beatsInGroup.last()
-    val firstAvg = firstBeat.notes.map { noteStaffStep(it) }.average().toFloat()
-    val lastAvg = lastBeat.notes.map { noteStaffStep(it) }.average().toFloat()
-    val rawSlope = ((firstAvg - lastAvg) * notationStep * 0.35f).coerceIn(-6f * dp, 6f * dp)
-
-    val x0 = barOriginX + firstBeat.xInBar * dp + 5f * dp + stemOffset
-    val x1 = barOriginX + lastBeat.xInBar * dp + 5f * dp + stemOffset
-    val dx = (x1 - x0).coerceAtLeast(1f)
-
-    // Compute baseline beam Y so every stem is at least 18*dp long
-    val minStemLen = 18f * dp
-    var beamY0 = if (stemUp) Float.POSITIVE_INFINITY else Float.NEGATIVE_INFINITY
-
-    for (bl in beatsInGroup) {
-        val bx = barOriginX + bl.xInBar * dp + 5f * dp + stemOffset
-        val t = (bx - x0) / dx
-        val slopeAtB = rawSlope * t
-        val minNoteY = notationMid - bl.notes.maxOf { noteStaffStep(it).coerceIn(-22, 22) } * notationStep
-        val maxNoteY = notationMid - bl.notes.minOf { noteStaffStep(it).coerceIn(-22, 22) } * notationStep
-        if (stemUp) {
-            beamY0 = min(beamY0, minNoteY - minStemLen - slopeAtB)
-        } else {
-            beamY0 = max(beamY0, maxNoteY + minStemLen - slopeAtB)
+    val whole = hollowGlyph == SmuflGlyphs.NOTEHEAD_WHOLE
+    if (smuflCache != null) {
+        val res = smuflCache.measure(if (isHollow) hollowGlyph else SmuflGlyphs.NOTEHEAD_BLACK)
+        scale(if (isHollow && whole) 1f else HEAD_STRETCH, 1f, pivot = Offset(cx, cy)) {
+            drawText(res, topLeft = Offset(cx - res.size.width / 2f, cy - res.firstBaseline), color = color)
         }
+        return
     }
-    val beamY1 = beamY0 + rawSlope
-
-    // Draw stems
-    for (bl in beatsInGroup) {
-        val bx = barOriginX + bl.xInBar * dp + 5f * dp + stemOffset
-        val t = (bx - x0) / dx
-        val by = beamY0 + (beamY1 - beamY0) * t
-        val startY = if (stemUp) {
-            notationMid - bl.notes.minOf { noteStaffStep(it).coerceIn(-22, 22) } * notationStep
-        } else {
-            notationMid - bl.notes.maxOf { noteStaffStep(it).coerceIn(-22, 22) } * notationStep
-        }
-        drawLine(palette.stem, Offset(bx, startY), Offset(bx, by), 1.2f * dp)
+    val line = 1.4f * dp
+    val inset = if (isHollow) line / 2f else 0f
+    val rx = (if (whole) WHOLE_HEAD_RX else HEAD_RX) * dp - inset
+    val ry = HEAD_RY * dp - inset
+    rotate(degrees = if (whole) 0f else HEAD_TILT, pivot = Offset(cx, cy)) {
+        drawOval(color, Offset(cx - rx, cy - ry), Size(rx * 2f, ry * 2f), style = if (isHollow) Stroke(width = line) else Fill)
     }
-
-    // Draw primary and secondary beams
-    val beamThickness = 2.6f * dp
-    val beamSpacing = 4.0f * dp
-    val dir = if (stemUp) 1f else -1f
-
-    drawLine(palette.text, Offset(x0, beamY0), Offset(x1, beamY1), beamThickness)
-
-    for (level in 2..group.maxBeams) {
-        val yShift = (level - 1) * beamSpacing * dir
-        var runStart: Int? = null
-        for (idx in beatsInGroup.indices) {
-            val bc = ScoreLayoutEngine.beamCountForDuration(beatsInGroup[idx].beat.duration)
-            if (bc >= level) {
-                if (runStart == null) runStart = idx
-            } else if (runStart != null) {
-                drawSubBeamSegment(
-                    beatsInGroup = beatsInGroup,
-                    startIdx = runStart,
-                    endIdx = idx - 1,
-                    x0 = x0,
-                    dx = dx,
-                    beamY0 = beamY0,
-                    beamY1 = beamY1,
-                    yShift = yShift,
-                    stemOffset = stemOffset,
-                    barOriginX = barOriginX,
-                    thickness = beamThickness * 0.85f,
-                    dp = dp,
-                    palette = palette,
-                )
-                runStart = null
-            }
-        }
-        if (runStart != null) {
-            drawSubBeamSegment(
-                beatsInGroup = beatsInGroup,
-                startIdx = runStart,
-                endIdx = beatsInGroup.lastIndex,
-                x0 = x0,
-                dx = dx,
-                beamY0 = beamY0,
-                beamY1 = beamY1,
-                yShift = yShift,
-                stemOffset = stemOffset,
-                barOriginX = barOriginX,
-                thickness = beamThickness * 0.85f,
-                dp = dp,
-                palette = palette,
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawSubBeamSegment(
-    beatsInGroup: List<BeatLayout>,
-    startIdx: Int,
-    endIdx: Int,
-    x0: Float,
-    dx: Float,
-    beamY0: Float,
-    beamY1: Float,
-    yShift: Float,
-    stemOffset: Float,
-    barOriginX: Float,
-    thickness: Float,
-    dp: Float,
-    palette: TabPalette,
-) {
-    val sx = barOriginX + beatsInGroup[startIdx].xInBar * dp + 5f * dp + stemOffset
-    val ex = if (endIdx > startIdx) {
-        barOriginX + beatsInGroup[endIdx].xInBar * dp + 5f * dp + stemOffset
-    } else {
-        if (startIdx == 0) sx + 7f * dp else sx - 7f * dp
-    }
-    val sy = beamY0 + (beamY1 - beamY0) * ((sx - x0) / dx) + yShift
-    val ey = beamY0 + (beamY1 - beamY0) * ((ex - x0) / dx) + yShift
-    drawLine(palette.text, Offset(sx, sy), Offset(ex, ey), thickness)
 }
 
 private fun DrawScope.drawNotationFlags(
@@ -2601,7 +2423,7 @@ private fun DrawScope.drawNotationFlags(
         val flagRes = smuflCache.measure(flagGlyph)
         drawText(
             flagRes,
-            topLeft = Offset(stemX - 0.6f * dp, tipY - flagRes.firstBaseline),
+            topLeft = Offset(stemX - STEM_LINE / 2f * dp, tipY - flagRes.firstBaseline),
             color = palette.text,
         )
         return
@@ -3462,8 +3284,6 @@ private fun DrawScope.drawPercussionNoteHead(
     noteHead: PercussionNoteHead,
     cx: Float,
     cy: Float,
-    headRx: Float,
-    headRy: Float,
     isHollow: Boolean,
     color: Color,
     dp: Float,
@@ -3528,22 +3348,7 @@ private fun DrawScope.drawPercussionNoteHead(
                 style = if (isHollow) Stroke(width = 1.4f * dp) else Fill,
             )
         }
-        PercussionNoteHead.NORMAL -> {
-            if (smuflCache != null) {
-                val glyph = if (isHollow) wholeHalfGlyph else SmuflGlyphs.NOTEHEAD_BLACK
-                val res = smuflCache.measure(glyph)
-                drawText(res, topLeft = Offset(cx - res.size.width / 2f, cy - res.firstBaseline), color = color)
-            } else {
-                rotate(degrees = -18f, pivot = Offset(cx, cy)) {
-                    drawOval(
-                        color = color,
-                        topLeft = Offset(cx - headRx, cy - headRy),
-                        size = Size(headRx * 2f, headRy * 2f),
-                        style = if (isHollow) Stroke(width = 1.4f * dp) else Fill,
-                    )
-                }
-            }
-        }
+        PercussionNoteHead.NORMAL -> drawNoteHead(cx, cy, isHollow, wholeHalfGlyph, color, dp, smuflCache)
     }
 }
 

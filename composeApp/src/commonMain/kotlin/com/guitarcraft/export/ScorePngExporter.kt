@@ -1,29 +1,41 @@
 package com.guitarcraft.export
 
+import com.guitarcraft.app.ACCIDENTAL_GAP
 import com.guitarcraft.app.BARLINE
 import com.guitarcraft.app.BARLINE_GAP
+import com.guitarcraft.app.BEAM_THICKNESS
 import com.guitarcraft.app.DYNAMICS_ROW
 import com.guitarcraft.app.FRET_CLEAR
 import com.guitarcraft.app.FRET_SHIFT
+import com.guitarcraft.app.HEAD_RX
+import com.guitarcraft.app.HEAD_RY
+import com.guitarcraft.app.HEAD_SHIFT
+import com.guitarcraft.app.HEAD_TILT
 import com.guitarcraft.app.LEDGER_LINE
 import com.guitarcraft.app.LEDGER_REACH
 import com.guitarcraft.app.REPEAT_DOT_GAP
 import com.guitarcraft.app.STAFF_LINE
+import com.guitarcraft.app.STEM_LINE
 import com.guitarcraft.app.SYSTEM_LINE
 import com.guitarcraft.app.StaffVoice
 import com.guitarcraft.app.THICK_BARLINE
+import com.guitarcraft.app.TIME_FONT
+import com.guitarcraft.app.WHOLE_HEAD_RX
+import com.guitarcraft.app.accidentalColumns
 import com.guitarcraft.app.adjacentBeat
 import com.guitarcraft.app.fretBaseline
 import com.guitarcraft.app.haveDynamics
 import com.guitarcraft.app.leftPad
 import com.guitarcraft.app.mapBeats
 import com.guitarcraft.app.notationRise
+import com.guitarcraft.app.noteStaffStep
 import com.guitarcraft.app.placeFret
 import com.guitarcraft.app.repeatStartX
 import com.guitarcraft.app.rhythmVoice
 import com.guitarcraft.app.staffVoices
-import com.guitarcraft.app.tabDrop
+import com.guitarcraft.app.stems
 import com.guitarcraft.app.tabBeats
+import com.guitarcraft.app.tabDrop
 import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
@@ -40,12 +52,12 @@ import com.guitarcraft.layout.onStaff
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
-import com.guitarcraft.model.showsTimeSignatureAfter
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
+import com.guitarcraft.model.showsTimeSignatureAfter
 import com.guitarcraft.theory.MusicTheory
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -216,17 +228,16 @@ internal object ScorePngRenderer {
     private const val NOTATION_HEIGHT = NOTATION_STEP * 8f
 
     /** The 8 under an octave clef: font size and baseline below the staff middle, in staff steps. */
-    private const val CLEF_8_FONT_SIZE = 7f
-    private const val CLEF_8_TREBLE_STEPS = 9.0f
-    private const val CLEF_8_BASS_STEPS = 6.2f
+    private const val CLEF_8_FONT_SIZE = 8f
+    private const val CLEF_8_TREBLE_STEPS = 9.4f
+    private const val CLEF_8_BASS_STEPS = 6.8f
 
-    /** Length of an un-beamed stem. */
-    private const val STEM_LEN = 16.5f
     private const val NOTATION_TO_TAB_GAP = 22f
     private const val TAB_LINE_SPACING = 9.6f
 
     /** Font size of the fret numbers: digits 7.8 high. */
     private const val FRET_FONT = 10.9f
+    private const val ACCIDENTAL_WIDTH = 6f
     private const val GRAND_STAFF_GAP = 16f
     private const val BELOW_SPACE = 38f
 
@@ -294,8 +305,8 @@ internal object ScorePngRenderer {
                     bar.masterBar.alternateEndingMask != 0 ||
                     bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
             }
-            val rise = if (includeStandardNotation) max(0f, sys.bars.notationRise(NOTATION_STEP, STEM_LEN) - 3f) else 0f
-            val drop = if (includeStandardNotation) sys.bars.tabDrop(NOTATION_STEP, STEM_LEN, NOTATION_TO_TAB_GAP, grandStaff) else 0f
+            val rise = if (includeStandardNotation) max(0f, sys.bars.notationRise(NOTATION_STEP, grandStaff) - 3f) else 0f
+            val drop = if (includeStandardNotation) sys.bars.tabDrop(NOTATION_STEP, NOTATION_TO_TAB_GAP, grandStaff) else 0f
             val aboveSpace = rise + when {
                 hasDirectionsOrTempo -> 36f
                 hasTopDecorations -> 30f
@@ -546,7 +557,7 @@ internal object ScorePngRenderer {
         tabBottom: Float,
     ) {
         if (showStandardNotation) {
-            val clefX = MARGIN_X + 10f * xScale
+            val clefX = MARGIN_X + 13f * xScale
             when {
                 scoreLayout.isPercussion -> drawPercussionClef(canvas, clefX, notationMid)
                 scoreLayout.useBassClef -> drawBassClef(canvas, clefX, notationMid)
@@ -564,9 +575,9 @@ internal object ScorePngRenderer {
                         canvas = canvas,
                         keySignature = firstBar.masterBar.keySignature,
                         useBassClef = bass,
-                        startX = MARGIN_X + 21f * xScale,
+                        startX = MARGIN_X + 29f * xScale,
                         notationMid = mid,
-                        stepX = 5.8f * xScale,
+                        stepX = 7.5f * xScale,
                     )
                 }
             }
@@ -590,69 +601,46 @@ internal object ScorePngRenderer {
 
     private fun drawPercussionClef(canvas: PngDrawCanvas, cx: Float, notationMid: Float) {
         val halfH = NOTATION_STEP * 2f
-        canvas.drawRect(cx - 2.6f, notationMid - halfH, 1.8f, halfH * 2f, fillColor = COLOR_TEXT)
-        canvas.drawRect(cx + 0.8f, notationMid - halfH, 1.8f, halfH * 2f, fillColor = COLOR_TEXT)
+        canvas.drawRect(cx - 4.4f, notationMid - halfH, 3.2f, halfH * 2f, fillColor = COLOR_TEXT)
+        canvas.drawRect(cx + 1.2f, notationMid - halfH, 3.2f, halfH * 2f, fillColor = COLOR_TEXT)
     }
 
+    /** Our own G clef, 7 spaces high: a stem with a loop on top and a hook below, and the spiral around the G line. */
     private fun drawTrebleClef(canvas: PngDrawCanvas, cx: Float, notationMid: Float) {
-        val step = NOTATION_STEP
-        val gLineY = notationMid + 2f * step
-        canvas.drawCubicCurve(
-            x0 = cx + 1.2f, y0 = notationMid - 5.2f * step,
-            c1x = cx + 5.0f, c1y = notationMid - 3.2f * step,
-            c2x = cx - 3.4f, c2y = notationMid - 0.8f * step,
-            x1 = cx + 0.8f, y1 = notationMid + 5.2f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.2f,
-        )
-        canvas.drawCubicCurve(
-            x0 = cx + 0.8f, y0 = notationMid + 5.2f * step,
-            c1x = cx + 1.2f, c1y = notationMid + 6.6f * step,
-            c2x = cx - 3.0f, c2y = notationMid + 6.6f * step,
-            x1 = cx - 3.0f, y1 = notationMid + 5.0f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.2f,
-        )
-        canvas.drawCubicCurve(
-            x0 = cx + 0.6f, y0 = gLineY + 1.8f * step,
-            c1x = cx - 4.8f, c1y = gLineY + 1.8f * step,
-            c2x = cx - 4.8f, c2y = gLineY - 2.2f * step,
-            x1 = cx + 0.4f, y1 = gLineY - 2.2f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.2f,
-        )
-        canvas.drawCubicCurve(
-            x0 = cx + 0.4f, y0 = gLineY - 2.2f * step,
-            c1x = cx + 4.4f, c1y = gLineY - 2.2f * step,
-            c2x = cx + 4.4f, c2y = gLineY + 1.6f * step,
-            x1 = cx + 0.4f, y1 = gLineY + 1.6f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.2f,
-        )
+        val g = notationMid + 2f * NOTATION_STEP
+        // Cubic curves around (cx, g): start, two control points, end, line width.
+        for (c in TREBLE_CLEF) {
+            canvas.drawCubicCurve(
+                cx + c[0], g + c[1], cx + c[2], g + c[3], cx + c[4], g + c[5], cx + c[6], g + c[7], COLOR_TEXT, c[8],
+            )
+        }
+        canvas.drawCircle(cx - 3.9f, g + 12f, 2f, fillColor = COLOR_TEXT)
     }
 
+    private val TREBLE_CLEF = listOf(
+        // Hook at the foot, the stem up from it, and the loop on top.
+        floatArrayOf(-5.2f, 12.6f, -5.4f, 17.2f, 4.6f, 17.8f, 3.4f, 10.4f, 1.1f),
+        floatArrayOf(3.4f, 10.4f, 2.2f, 2f, -1.6f, -11f, -1.6f, -17.6f, 1.1f),
+        floatArrayOf(-1.6f, -17.6f, -1.6f, -23f, 1.4f, -27f, 3.2f, -27f, 1.2f),
+        floatArrayOf(3.2f, -27f, 5f, -25f, 5.4f, -18.6f, 0f, -13.6f, 1.6f),
+        // Down the left side, round the bottom and into the spiral.
+        floatArrayOf(0f, -13.6f, -6.6f, -8.6f, -8.4f, -5.6f, -8.2f, -0.4f, 2.2f),
+        floatArrayOf(-8.2f, -0.4f, -7.8f, 4.6f, -3.4f, 6.4f, 0.8f, 6.4f, 1.6f),
+        floatArrayOf(0.8f, 6.4f, 5f, 6.4f, 7.8f, 3.6f, 7.8f, 0f, 1.6f),
+        floatArrayOf(7.8f, 0f, 7.8f, -3.8f, 5f, -5.6f, 2f, -5.6f, 2f),
+        floatArrayOf(2f, -5.6f, -2f, -5.6f, -4.2f, -2.8f, -4f, 0f, 1.6f),
+        floatArrayOf(-4f, 0f, -3.8f, 2f, -2.2f, 3.2f, -0.6f, 3.8f, 1.1f),
+    )
+
+    /** Our own F clef: the two dots stand around the F line. */
     private fun drawBassClef(canvas: PngDrawCanvas, cx: Float, notationMid: Float) {
-        val step = NOTATION_STEP
-        val fLineY = notationMid - 2f * step
-        canvas.drawCubicCurve(
-            x0 = cx - 3.2f, y0 = fLineY,
-            c1x = cx - 3.2f, c1y = fLineY - 2.6f * step,
-            c2x = cx + 4.0f, c2y = fLineY - 2.6f * step,
-            x1 = cx + 4.0f, y1 = fLineY + 0.4f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.3f,
-        )
-        canvas.drawCubicCurve(
-            x0 = cx + 4.0f, y0 = fLineY + 0.4f * step,
-            c1x = cx + 4.0f, c1y = fLineY + 3.0f * step,
-            c2x = cx - 0.8f, c2y = fLineY + 4.4f * step,
-            x1 = cx - 3.2f, y1 = fLineY + 4.8f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.3f,
-        )
-        canvas.drawCircle(cx - 2.6f, fLineY, 1.4f, fillColor = COLOR_TEXT)
-        canvas.drawCircle(cx + 6.2f, fLineY - step, 1.0f, fillColor = COLOR_TEXT)
-        canvas.drawCircle(cx + 6.2f, fLineY + step, 1.0f, fillColor = COLOR_TEXT)
+        val f = notationMid - 2f * NOTATION_STEP
+        canvas.drawCircle(cx - 5.4f, f + 0.4f, 2.5f, fillColor = COLOR_TEXT)
+        canvas.drawCubicCurve(cx - 7.4f, f - 0.4f, cx - 7f, f - 7.6f, cx + 4.6f, f - 8.6f, cx + 4.6f, f + 0.6f, COLOR_TEXT, 1.6f)
+        canvas.drawCubicCurve(cx + 4.4f, f + 0.2f, cx + 4.4f, f + 7.4f, cx - 1f, f + 12f, cx - 7.8f, f + 14.8f, COLOR_TEXT, 1.6f)
+        canvas.drawCubicCurve(cx + 4f, f - 3f, cx + 5.4f, f - 1f, cx + 5f, f + 4f, cx + 3.2f, f + 6.6f, COLOR_TEXT, 2f)
+        canvas.drawCircle(cx + 8.2f, f - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+        canvas.drawCircle(cx + 8.2f, f + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
     }
 
     private fun drawKeySignature(
@@ -668,18 +656,9 @@ internal object ScorePngRenderer {
         val isSharp = keySignature > 0
         val trebleSteps = if (isSharp) listOf(4, 1, 5, 2, -1, 3, 0) else listOf(0, 3, -1, 2, -2, 1, -3)
         val shift = if (useBassClef) -2 else 0
-        val symbol = if (isSharp) "#" else "b"
         for (i in 0 until count) {
-            val step = trebleSteps[i] + shift
-            val y = notationMid - step * NOTATION_STEP + 2.8f
-            canvas.drawText(
-                x = startX + i * stepX,
-                baselineY = y,
-                text = symbol,
-                fontSize = 8.5f,
-                bold = true,
-                color = COLOR_TEXT,
-            )
+            val y = notationMid - (trebleSteps[i] + shift) * NOTATION_STEP
+            drawAccidental(canvas, if (isSharp) 1 else -1, startX + i * stepX, y, COLOR_TEXT)
         }
     }
 
@@ -693,15 +672,9 @@ internal object ScorePngRenderer {
         tabBottom: Float,
         showStandardNotation: Boolean,
     ) {
-        val numStr = ts.numerator.toString()
-        val denStr = ts.denominator.toString()
-        if (showStandardNotation) {
-            canvas.drawText(x, notationTop + 11.5f, numStr, 11.5f, bold = true, color = COLOR_TEXT, anchor = PngTextAnchor.CENTER)
-            canvas.drawText(x, notationMid + 11.5f, denStr, 11.5f, bold = true, color = COLOR_TEXT, anchor = PngTextAnchor.CENTER)
-        } else {
-            val tabMid = (tabTop + tabBottom) / 2f
-            canvas.drawText(x, tabMid - 2f, numStr, 11.5f, bold = true, color = COLOR_TEXT, anchor = PngTextAnchor.CENTER)
-            canvas.drawText(x, tabMid + 10f, denStr, 11.5f, bold = true, color = COLOR_TEXT, anchor = PngTextAnchor.CENTER)
+        val mid = if (showStandardNotation) notationMid else (tabTop + tabBottom) / 2f
+        for ((value, bottom) in listOf(ts.numerator to mid, ts.denominator to mid + (notationMid - notationTop))) {
+            canvas.drawText(x, bottom - 0.3f, value.toString(), TIME_FONT, bold = true, color = COLOR_TEXT, anchor = PngTextAnchor.CENTER)
         }
     }
 
@@ -810,18 +783,18 @@ internal object ScorePngRenderer {
                     canvas = canvas,
                     keySignature = bar.masterBar.keySignature,
                     useBassClef = bass,
-                    startX = barX + ((if (bar.masterBar.isRepeatStart) 10f else 0f) + 5f) * xScale,
+                    startX = barX + ((if (bar.masterBar.isRepeatStart) 10f else 0f) + 9f) * xScale,
                     notationMid = mid,
-                    stepX = 5.8f * xScale,
+                    stepX = 7.5f * xScale,
                 )
             }
         }
 
         if (tsChanged) {
             val tsX = if (isFirstInSystem) {
-                barX + (30f + keyAccCount * 6f + 8f) * xScale
+                barX + (44f + keyAccCount * 8f) * xScale
             } else {
-                barX + ((if (bar.masterBar.isRepeatStart) 10f else 0f) + 12f + (if (keyChanged) keyAccCount * 6f else 0f)) * xScale
+                barX + ((if (bar.masterBar.isRepeatStart) 10f else 0f) + 14f + (if (keyChanged) keyAccCount * 8f else 0f)) * xScale
             }
             drawTimeSignature(
                 canvas = canvas,
@@ -1024,10 +997,8 @@ internal object ScorePngRenderer {
         notationMid: Float,
         grandStaff: Boolean,
     ) {
-        val headRx = 3.2f
-        val headShift = headRx * 1.55f
-        for (voice in bar.staffVoices(grandStaff, headShift / xScale)) {
-            drawNotationVoice(canvas, track, useBassClef, bar.masterBar.keySignature < 0, voice, barOriginX, xScale, notationMid, headRx, headShift)
+        for (voice in bar.staffVoices(grandStaff, HEAD_SHIFT / xScale)) {
+            drawNotationVoice(canvas, track, useBassClef, bar.masterBar.keySignature < 0, voice, barOriginX, xScale, notationMid)
         }
     }
 
@@ -1040,21 +1011,11 @@ internal object ScorePngRenderer {
         barOriginX: Float,
         xScale: Float,
         notationMid: Float,
-        headRx: Float,
-        headShift: Float,
     ) {
-        val beamedBeatIndices = HashSet<Int>()
-        for (group in voice.beamGroups) {
-            for (i in group.startBeatIndex..group.endBeatIndex) {
-                beamedBeatIndices.add(i)
-            }
-        }
-        val headRy = 2.2f
-
         for (bl in voice.beats) {
             val beat = bl.beat
             val cx = barOriginX + bl.xInBar * xScale + 4.5f * xScale
-            val accidentalX = (if (bl.beatIndex in voice.movedBeats) cx - headShift else cx) - 8.5f
+            val accidentalX = if (bl.beatIndex in voice.movedBeats) cx - HEAD_SHIFT else cx
 
             if (beat.isRest) {
                 val restMid = notationMid - voice.restStep(bl.beatIndex) * NOTATION_STEP
@@ -1067,20 +1028,11 @@ internal object ScorePngRenderer {
             if (beat.isEmpty || bl.notes.isEmpty()) continue
 
             val isHollow = beat.duration == Duration.WHOLE || beat.duration == Duration.HALF
-            val sortedNotes = bl.notes.sortedBy {
-                if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep
-            }
-
-            val minStep = (if (sortedNotes.first().isPercussion) {
-                PercussionMap.pieceForMidi(sortedNotes.first().midiPitch).staffStep
-            } else {
-                sortedNotes.first().stavePitch.staffStep
-            }).coerceIn(-20, 20)
-            val maxStep = (if (sortedNotes.last().isPercussion) {
-                PercussionMap.pieceForMidi(sortedNotes.last().midiPitch).staffStep
-            } else {
-                sortedNotes.last().stavePitch.staffStep
-            }).coerceIn(-20, 20)
+            val headRx = if (beat.duration == Duration.WHOLE) WHOLE_HEAD_RX else HEAD_RX
+            val sortedNotes = bl.notes.sortedBy(::noteStaffStep)
+            val accidentalColumns = accidentalColumns(sortedNotes)
+            val minStep = noteStaffStep(sortedNotes.first()).coerceIn(-20, 20)
+            val maxStep = noteStaffStep(sortedNotes.last()).coerceIn(-20, 20)
 
             val ledger = headRx + LEDGER_REACH
             if (maxStep >= 6) {
@@ -1105,16 +1057,13 @@ internal object ScorePngRenderer {
                 prevStep = step
                 prevOffset = nudgeRight
 
-                val nx = if (nudgeRight) cx + headRx * 1.55f else cx
+                val nx = if (nudgeRight) cx + HEAD_SHIFT else cx
                 val ny = notationMid - step * NOTATION_STEP
                 val noteColor = if (nl.note.isGhost) COLOR_MUTED else COLOR_TEXT
 
-                if (!nl.isPercussion) {
-                    when (nl.stavePitch.accidental) {
-                        1 -> canvas.drawText(accidentalX, ny + 2.5f, "#", 7.5f, bold = true, color = noteColor)
-                        -1 -> canvas.drawText(accidentalX, ny + 2.5f, "b", 7.5f, bold = true, color = noteColor)
-                        2 -> canvas.drawText(accidentalX, ny + 2.5f, "n", 7.5f, bold = true, color = noteColor)
-                    }
+                accidentalColumns[nl]?.let { column ->
+                    val right = accidentalX - headRx - ACCIDENTAL_GAP - column * (ACCIDENTAL_WIDTH + ACCIDENTAL_GAP)
+                    drawAccidental(canvas, nl.stavePitch.accidental, right - ACCIDENTAL_WIDTH / 2f, ny, noteColor)
                 }
 
                 // Grace note cue on standard notation
@@ -1131,91 +1080,81 @@ internal object ScorePngRenderer {
                             ScoreLayoutEngine.midiToStavePitch(graceMidi, useBassClef, preferFlats).staffStep -
                             ScoreLayoutEngine.midiToStavePitch(nl.midiPitch, useBassClef, preferFlats).staffStep
                         ).coerceIn(-22, 22)
-                    val gx = nx - 7.5f
+                    val gx = nx - headRx - if (nl.stavePitch.accidental != 0) 11f else 4.5f
                     val gy = notationMid - graceStep * NOTATION_STEP
-                    canvas.drawTiltedOval(gx, gy, 2.0f, 1.4f, -18f, fillColor = COLOR_ACCENT)
-                    canvas.drawLine(gx + 1.8f, gy, gx + 1.8f, gy - 9f, COLOR_ACCENT, 0.7f)
-                    canvas.drawLine(gx + 0.2f, gy - 4f, gx + 4.0f, gy - 7.5f, COLOR_ACCENT, 0.7f)
-                    canvas.drawQuadCurve(gx + 1.5f, gy + 2f, (gx + nx) / 2f, max(gy, ny) + 4f, nx - headRx, ny + 1.5f, COLOR_ACCENT, 0.65f)
+                    canvas.drawTiltedOval(gx, gy, 2.9f, 2.0f, HEAD_TILT, fillColor = COLOR_ACCENT)
+                    canvas.drawLine(gx + 2.5f, gy, gx + 2.5f, gy - 11f, COLOR_ACCENT, 0.7f)
+                    canvas.drawLine(gx + 0.4f, gy - 5.5f, gx + 4.6f, gy - 9.5f, COLOR_ACCENT, 0.7f)
+                    canvas.drawQuadCurve(gx + 1f, gy + 3f, (gx + nx) / 2f, max(gy, ny) + 6f, nx - headRx / 2f, ny + 3.5f, COLOR_ACCENT, 0.65f)
                 }
 
                 if (piece != null) {
-                    drawPercussionHead(canvas, piece.noteHead, nx, ny, headRx, headRy, isHollow, noteColor)
+                    drawPercussionHead(canvas, piece.noteHead, nx, ny, isHollow, beat.duration == Duration.WHOLE, noteColor)
                 } else if (nl.note.isDead) {
-                    val r = 2.4f
+                    val r = 3.2f
                     canvas.drawLine(nx - r, ny - r, nx + r, ny + r, noteColor, 1.0f)
                     canvas.drawLine(nx - r, ny + r, nx + r, ny - r, noteColor, 1.0f)
-                } else if (isHollow) {
-                    canvas.drawTiltedOval(
-                        cx = nx,
-                        cy = ny,
-                        rx = headRx,
-                        ry = headRy,
-                        angleDeg = -18f,
-                        fillColor = COLOR_BG,
-                        strokeColor = noteColor,
-                        strokeWidth = 1.1f,
-                    )
                 } else {
-                    canvas.drawTiltedOval(
-                        cx = nx,
-                        cy = ny,
-                        rx = headRx,
-                        ry = headRy,
-                        angleDeg = -18f,
-                        fillColor = noteColor,
-                    )
+                    drawNoteHead(canvas, nx, ny, isHollow, beat.duration == Duration.WHOLE, noteColor)
                 }
 
                 for (dotIdx in 0 until beat.dotCount) {
                     val dotY = if (step % 2 == 0) ny - NOTATION_STEP * 0.7f else ny
-                    canvas.drawCircle(nx + headRx + 2.5f + dotIdx * 3f, dotY, 1.1f, fillColor = noteColor)
-                }
-            }
-
-            if (bl.beatIndex !in beamedBeatIndices && beat.duration != Duration.WHOLE) {
-                val avgStep = sortedNotes.map {
-                    if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep
-                }.average().toFloat()
-                val stemUp = voice.stemUp ?: (avgStep < 0f)
-                val stemX = if (stemUp) cx + headRx - 0.5f else cx - headRx + 0.5f
-                val yMin = notationMid - maxStep * NOTATION_STEP
-                val yMax = notationMid - minStep * NOTATION_STEP
-                val stemLen = STEM_LEN
-                val tipY = if (stemUp) yMin - stemLen else yMax + stemLen
-                val baseY = if (stemUp) yMax else yMin
-                canvas.drawLine(stemX, baseY, stemX, tipY, COLOR_TEXT, 0.9f)
-
-                val flags = ScoreLayoutEngine.beamCountForDuration(beat.duration)
-                if (flags > 0) {
-                    val dir = if (stemUp) 1f else -1f
-                    for (i in 0 until flags) {
-                        val fy = tipY + i * 3.0f * dir
-                        canvas.drawQuadCurve(
-                            x0 = stemX,
-                            y0 = fy,
-                            cx = stemX + 4.8f,
-                            cy = fy + 2.4f * dir,
-                            x1 = stemX + 3.6f,
-                            y1 = fy + 6.4f * dir,
-                            color = COLOR_TEXT,
-                            strokeWidth = 1.1f,
-                        )
-                    }
+                    canvas.drawCircle(nx + headRx + 3f + dotIdx * 3.5f, dotY, 1.3f, fillColor = noteColor)
                 }
             }
         }
 
-        for (group in voice.beamGroups) {
-            drawNotationBeamGroup(
-                canvas = canvas,
-                voice = voice,
-                group = group,
-                barOriginX = barOriginX,
-                xScale = xScale,
-                notationMid = notationMid,
-                headRx = headRx,
-            )
+        val drawn = voice.stems(NOTATION_STEP, HEAD_RX) { barOriginX + (it.xInBar + 4.5f) * xScale }
+        for (stem in drawn.stems) {
+            val tipY = notationMid + stem.tipY
+            canvas.drawLine(stem.x, notationMid + stem.baseY, stem.x, tipY, COLOR_TEXT, STEM_LINE)
+            val dir = if (stem.isUp) 1f else -1f
+            for (i in 0 until stem.flags) {
+                val fy = tipY + i * 4.5f * dir
+                canvas.drawQuadCurve(stem.x, fy, stem.x + 6.5f, fy + 4f * dir, stem.x + 4.4f, fy + 10f * dir, COLOR_TEXT, 1.4f)
+            }
+        }
+        val edge = STEM_LINE / 2f
+        for (beam in drawn.beams) {
+            slantedBar(canvas, beam.x0 - edge, notationMid + beam.y0, beam.x1 + edge, notationMid + beam.y1, BEAM_THICKNESS, COLOR_TEXT)
+        }
+    }
+
+    /** A thick line with upright ends, its middle from (x0, y0) to (x1, y1). */
+    private fun slantedBar(canvas: PngDrawCanvas, x0: Float, y0: Float, x1: Float, y1: Float, thickness: Float, color: Int) {
+        val h = thickness / 2f
+        canvas.drawPolygon(floatArrayOf(x0, x1, x1, x0), floatArrayOf(y0 - h, y1 - h, y1 + h, y0 + h), fillColor = color)
+    }
+
+    private fun drawNoteHead(canvas: PngDrawCanvas, cx: Float, cy: Float, isHollow: Boolean, isWhole: Boolean, color: Int) {
+        canvas.drawTiltedOval(cx, cy, if (isWhole) WHOLE_HEAD_RX else HEAD_RX, HEAD_RY, if (isWhole) 0f else HEAD_TILT, fillColor = color)
+        if (!isHollow) return
+        // The inside is a narrower oval, so the outside keeps the size of a filled head.
+        if (isWhole) {
+            canvas.drawTiltedOval(cx, cy, 2.5f, 2.1f, 60f, fillColor = COLOR_BG)
+        } else {
+            canvas.drawTiltedOval(cx, cy, 3.5f, 1.6f, -28f, fillColor = COLOR_BG)
+        }
+    }
+
+    /** Sharp (1), flat (-1) or natural (2), [ACCIDENTAL_WIDTH] wide around [cx]; [y] is the height of its note. */
+    private fun drawAccidental(canvas: PngDrawCanvas, accidental: Int, cx: Float, y: Float, color: Int) {
+        when (accidental) {
+            1 -> {
+                canvas.drawLine(cx - 1.2f, y - 6.1f, cx - 1.2f, y + 6.7f, color, 0.8f)
+                canvas.drawLine(cx + 1.2f, y - 6.7f, cx + 1.2f, y + 6.1f, color, 0.8f)
+                for (dy in listOf(-2.4f, 2.4f)) slantedBar(canvas, cx - 3f, y + dy + 0.8f, cx + 3f, y + dy - 0.8f, 1.8f, color)
+            }
+            -1 -> {
+                canvas.drawLine(cx - 2f, y - 9.5f, cx - 2f, y + 3.6f, color, 0.8f)
+                canvas.drawCubicCurve(cx - 2f, y - 1f, cx + 0.5f, y - 4.2f, cx + 4.8f, y - 2.2f, cx - 2f, y + 3.4f, color, 1.3f)
+            }
+            2 -> {
+                canvas.drawLine(cx - 1.8f, y - 7.4f, cx - 1.8f, y + 3.2f, color, 0.8f)
+                canvas.drawLine(cx + 1.8f, y - 3.2f, cx + 1.8f, y + 7.4f, color, 0.8f)
+                for (dy in listOf(-2.6f, 2.6f)) slantedBar(canvas, cx - 2f, y + dy + 0.5f, cx + 2f, y + dy - 0.5f, 1.6f, color)
+            }
         }
     }
 
@@ -1224,26 +1163,25 @@ internal object ScorePngRenderer {
         noteHead: PercussionNoteHead,
         cx: Float,
         cy: Float,
-        headRx: Float,
-        headRy: Float,
         isHollow: Boolean,
+        isWhole: Boolean,
         color: Int,
     ) {
         when (noteHead) {
             PercussionNoteHead.CROSS -> {
-                val r = 2.6f
+                val r = 3.2f
                 canvas.drawLine(cx - r, cy - r, cx + r, cy + r, color, 1.1f)
                 canvas.drawLine(cx - r, cy + r, cx + r, cy - r, color, 1.1f)
             }
             PercussionNoteHead.CIRCLE_CROSS -> {
-                val r = 2.2f
+                val r = 2.7f
                 canvas.drawLine(cx - r, cy - r, cx + r, cy + r, color, 1.0f)
                 canvas.drawLine(cx - r, cy + r, cx + r, cy - r, color, 1.0f)
-                canvas.drawCircle(cx, cy, 3.4f, fillColor = null, strokeColor = color, strokeWidth = 0.95f)
+                canvas.drawCircle(cx, cy, 4.2f, fillColor = null, strokeColor = color, strokeWidth = 0.95f)
             }
             PercussionNoteHead.DIAMOND -> {
-                val xs = floatArrayOf(cx, cx + 3.2f, cx, cx - 3.2f)
-                val ys = floatArrayOf(cy - 2.6f, cy, cy + 2.6f, cy)
+                val xs = floatArrayOf(cx, cx + HEAD_RX, cx, cx - HEAD_RX)
+                val ys = floatArrayOf(cy - 3.4f, cy, cy + 3.4f, cy)
                 canvas.drawPolygon(
                     xs = xs,
                     ys = ys,
@@ -1253,8 +1191,8 @@ internal object ScorePngRenderer {
                 )
             }
             PercussionNoteHead.TRIANGLE -> {
-                val xs = floatArrayOf(cx, cx + 3.0f, cx - 3.0f)
-                val ys = floatArrayOf(cy - 2.6f, cy + 2.4f, cy + 2.4f)
+                val xs = floatArrayOf(cx, cx + 4f, cx - 4f)
+                val ys = floatArrayOf(cy - 3.3f, cy + 3.3f, cy + 3.3f)
                 canvas.drawPolygon(
                     xs = xs,
                     ys = ys,
@@ -1263,146 +1201,8 @@ internal object ScorePngRenderer {
                     strokeWidth = 1.0f,
                 )
             }
-            PercussionNoteHead.NORMAL -> {
-                canvas.drawTiltedOval(
-                    cx = cx,
-                    cy = cy,
-                    rx = headRx,
-                    ry = headRy,
-                    angleDeg = -18f,
-                    fillColor = if (isHollow) COLOR_BG else color,
-                    strokeColor = if (isHollow) color else null,
-                    strokeWidth = 1.1f,
-                )
-            }
+            PercussionNoteHead.NORMAL -> drawNoteHead(canvas, cx, cy, isHollow, isWhole, color)
         }
-    }
-
-    private fun drawNotationBeamGroup(
-        canvas: PngDrawCanvas,
-        voice: StaffVoice,
-        group: BeamGroup,
-        barOriginX: Float,
-        xScale: Float,
-        notationMid: Float,
-        headRx: Float,
-    ) {
-        val beatsInGroup = (group.startBeatIndex..group.endBeatIndex)
-            .mapNotNull { voice.beats.getOrNull(it) }
-            .filter { it.notes.isNotEmpty() && !it.beat.isRest }
-        if (beatsInGroup.size < 2) return
-
-        val avgStep = beatsInGroup.flatMap { it.notes }.map {
-            if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep
-        }.average().toFloat()
-        val stemUp = voice.stemUp ?: (avgStep < 0f)
-        val stemOffset = if (stemUp) headRx - 0.5f else -headRx + 0.5f
-
-        val firstBeat = beatsInGroup.first()
-        val lastBeat = beatsInGroup.last()
-        val firstAvg = firstBeat.notes.map {
-            if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep
-        }.average().toFloat()
-        val lastAvg = lastBeat.notes.map {
-            if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep
-        }.average().toFloat()
-        val rawSlope = ((firstAvg - lastAvg) * NOTATION_STEP * 0.35f).coerceIn(-5f, 5f)
-
-        val x0 = barOriginX + firstBeat.xInBar * xScale + 4.5f * xScale + stemOffset
-        val x1 = barOriginX + lastBeat.xInBar * xScale + 4.5f * xScale + stemOffset
-        val dx = (x1 - x0).coerceAtLeast(1f)
-
-        val minStemLen = 15f
-        var beamY0 = if (stemUp) Float.POSITIVE_INFINITY else Float.NEGATIVE_INFINITY
-        for (bl in beatsInGroup) {
-            val bx = barOriginX + bl.xInBar * xScale + 4.5f * xScale + stemOffset
-            val t = (bx - x0) / dx
-            val slopeAtB = rawSlope * t
-            val minNoteY = notationMid - bl.notes.maxOf {
-                (if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep).coerceIn(-22, 22)
-            } * NOTATION_STEP
-            val maxNoteY = notationMid - bl.notes.minOf {
-                (if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep).coerceIn(-22, 22)
-            } * NOTATION_STEP
-            beamY0 = if (stemUp) {
-                min(beamY0, minNoteY - minStemLen - slopeAtB)
-            } else {
-                max(beamY0, maxNoteY + minStemLen - slopeAtB)
-            }
-        }
-        val beamY1 = beamY0 + rawSlope
-
-        for (bl in beatsInGroup) {
-            val bx = barOriginX + bl.xInBar * xScale + 4.5f * xScale + stemOffset
-            val t = (bx - x0) / dx
-            val by = beamY0 + (beamY1 - beamY0) * t
-            val startY = if (stemUp) {
-                notationMid - bl.notes.minOf {
-                    (if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep).coerceIn(-22, 22)
-                } * NOTATION_STEP
-            } else {
-                notationMid - bl.notes.maxOf {
-                    (if (it.isPercussion) PercussionMap.pieceForMidi(it.midiPitch).staffStep else it.stavePitch.staffStep).coerceIn(-22, 22)
-                } * NOTATION_STEP
-            }
-            canvas.drawLine(bx, startY, bx, by, COLOR_TEXT, 0.9f)
-        }
-
-        val beamThickness = 2.1f
-        val beamSpacing = 3.2f
-        val dir = if (stemUp) 1f else -1f
-        canvas.drawLine(x0, beamY0, x1, beamY1, COLOR_TEXT, beamThickness)
-
-        for (level in 2..group.maxBeams) {
-            val yShift = (level - 1) * beamSpacing * dir
-            var runStart: Int? = null
-            for (idx in beatsInGroup.indices) {
-                val bc = ScoreLayoutEngine.beamCountForDuration(beatsInGroup[idx].beat.duration)
-                if (bc >= level) {
-                    if (runStart == null) runStart = idx
-                } else if (runStart != null) {
-                    drawNotationSubBeam(
-                        canvas, beatsInGroup, runStart, idx - 1,
-                        x0, dx, beamY0, beamY1, yShift, stemOffset, barOriginX, xScale, beamThickness * 0.85f,
-                    )
-                    runStart = null
-                }
-            }
-            if (runStart != null) {
-                drawNotationSubBeam(
-                    canvas, beatsInGroup, runStart, beatsInGroup.lastIndex,
-                    x0, dx, beamY0, beamY1, yShift, stemOffset, barOriginX, xScale, beamThickness * 0.85f,
-                )
-            }
-        }
-    }
-
-    private fun drawNotationSubBeam(
-        canvas: PngDrawCanvas,
-        beatsInGroup: List<BeatLayout>,
-        startIdx: Int,
-        endIdx: Int,
-        x0: Float,
-        dx: Float,
-        beamY0: Float,
-        beamY1: Float,
-        yShift: Float,
-        stemOffset: Float,
-        barOriginX: Float,
-        xScale: Float,
-        thickness: Float,
-    ) {
-        val sx = barOriginX + beatsInGroup[startIdx].xInBar * xScale + 4.5f * xScale + stemOffset
-        val ex = if (endIdx > startIdx) {
-            barOriginX + beatsInGroup[endIdx].xInBar * xScale + 4.5f * xScale + stemOffset
-        } else if (startIdx == 0) {
-            sx + 5.5f
-        } else {
-            sx - 5.5f
-        }
-        val sy = beamY0 + (beamY1 - beamY0) * ((sx - x0) / dx) + yShift
-        val ey = beamY0 + (beamY1 - beamY0) * ((ex - x0) / dx) + yShift
-        canvas.drawLine(sx, sy, ex, ey, COLOR_TEXT, thickness)
     }
 
     private fun drawStandardRest(
@@ -1412,24 +1212,30 @@ internal object ScorePngRenderer {
         notationMid: Float,
     ) {
         when (duration) {
-            Duration.WHOLE -> canvas.drawRect(cx - 3.5f, notationMid - 2f * NOTATION_STEP, 7f, 2.6f, fillColor = COLOR_TEXT)
-            Duration.HALF -> canvas.drawRect(cx - 3.5f, notationMid - 2.6f, 7f, 2.6f, fillColor = COLOR_TEXT)
+            Duration.WHOLE -> canvas.drawRect(cx - 3.8f, notationMid - 2f * NOTATION_STEP, 7.6f, 3.2f, fillColor = COLOR_TEXT)
+            Duration.HALF -> canvas.drawRect(cx - 3.8f, notationMid - 3.2f, 7.6f, 3.2f, fillColor = COLOR_TEXT)
             Duration.QUARTER -> {
-                canvas.drawLine(cx - 1.5f, notationMid - 5.5f, cx + 2.0f, notationMid - 2.0f, COLOR_TEXT, 1.3f)
-                canvas.drawLine(cx + 2.0f, notationMid - 2.0f, cx - 1.5f, notationMid + 1.2f, COLOR_TEXT, 1.3f)
-                canvas.drawLine(cx - 1.5f, notationMid + 1.2f, cx + 1.5f, notationMid + 4.2f, COLOR_TEXT, 1.3f)
-                canvas.drawQuadCurve(cx + 1.5f, notationMid + 4.2f, cx - 2.0f, notationMid + 4.0f, cx - 0.8f, notationMid + 6.4f, COLOR_TEXT, 1.3f)
+                canvas.drawLine(cx - 2f, notationMid - 8.5f, cx + 2.6f, notationMid - 3.2f, COLOR_TEXT, 1.6f)
+                canvas.drawLine(cx + 2.2f, notationMid - 2.8f, cx - 1.4f, notationMid + 0.6f, COLOR_TEXT, 2.8f)
+                canvas.drawLine(cx - 1.8f, notationMid + 1f, cx + 2.6f, notationMid + 5.4f, COLOR_TEXT, 1.6f)
+                canvas.drawCubicCurve(
+                    cx + 2.6f, notationMid + 5.4f,
+                    cx - 3.5f, notationMid + 3f,
+                    cx - 4.2f, notationMid + 6.5f,
+                    cx - 0.4f, notationMid + 9f,
+                    COLOR_TEXT, 1.5f,
+                )
             }
             else -> {
                 val hooks = ScoreLayoutEngine.beamCountForDuration(duration).coerceAtLeast(1)
-                val topY = notationMid - 4f
-                val botY = notationMid + 5f
-                canvas.drawLine(cx + 1.6f, topY, cx - 1.6f, botY, COLOR_TEXT, 1.1f)
+                val topY = notationMid - 5f - (hooks - 1) * 3.2f
+                val bottomY = notationMid + 6.5f + (hooks - 2).coerceAtLeast(0) * 2f
+                canvas.drawLine(cx + 2.4f, topY, cx - 1.4f, bottomY, COLOR_TEXT, 1.1f)
                 for (i in 0 until hooks) {
-                    val hy = topY + i * 2.8f
-                    val hx = cx + 1.6f - i * 0.9f
-                    canvas.drawCircle(hx - 2.0f, hy + 0.4f, 1.3f, fillColor = COLOR_TEXT)
-                    canvas.drawLine(hx - 2.0f, hy + 0.8f, hx, hy, COLOR_TEXT, 1.0f)
+                    val hy = topY + i * 5f
+                    val hx = cx + 2.4f - i * 5f * 3.8f / (bottomY - topY)
+                    canvas.drawCircle(hx - 4.2f, hy + 0.6f, 1.6f, fillColor = COLOR_TEXT)
+                    canvas.drawQuadCurve(hx - 4.2f, hy + 1.8f, hx - 1.2f, hy + 2.6f, hx, hy, COLOR_TEXT, 1.0f)
                 }
             }
         }

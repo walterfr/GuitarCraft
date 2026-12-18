@@ -114,7 +114,7 @@ class ScoreVoicesTest {
         }
         val step = 3f
         val gap = 30f
-        fun drop(bar: BarLayout) = listOf(bar).tabDrop(step, stemLen = 18f, gap = gap, grandStaff = false)
+        fun drop(bar: BarLayout) = listOf(bar).tabDrop(step, gap = gap, grandStaff = false)
         val low = bar(upperString = 6)
         val (first, second) = low.staffVoices(grandStaff = false, headShift = 5f)
         val rest = second.restStep(second.beats[0].beatIndex)
