@@ -927,15 +927,7 @@ fun TabView(
                                 }
                             }
 
-                            for (s in 0 until stripLayout.stringCount) {
-                                val y = tabTop + s * tabLineSpacing
-                                drawLine(
-                                    color = palette.line,
-                                    start = Offset(leftMargin, y),
-                                    end = Offset(leftMargin + sysWidth, y),
-                                    strokeWidth = staffLine,
-                                )
-                            }
+                            drawStringLines(strip.bars, stripLayout.stringCount, leftMargin, sysWidth, tabTop, tabLineSpacing, dp, palette, noteCache)
 
                             drawSystemClefAndTabLabel(
                                 scoreLayout = stripLayout,
@@ -1129,15 +1121,7 @@ fun TabView(
                         }
                     }
 
-                    for (s in 0 until scoreLayout.stringCount) {
-                        val y = tabTop + s * tabLineSpacing
-                        drawLine(
-                            color = palette.line,
-                            start = Offset(leftMargin, y),
-                            end = Offset(leftMargin + sysWidth, y),
-                            strokeWidth = staffLine,
-                        )
-                    }
+                    drawStringLines(system.bars, scoreLayout.stringCount, leftMargin, sysWidth, tabTop, tabLineSpacing, dp, palette, noteCache)
 
                     // System left closing barline connecting both staves
                     drawLine(
@@ -2023,7 +2007,7 @@ private fun DrawScope.drawBarHeader(
     val markTop = staffTop - rise
     if (drawBarNumberAndMarkers) {
         val numRes = metaCache.measure("${bar.barIndex + 1}")
-        drawText(numRes, topLeft = Offset(barX - numRes.size.width / 2f, staffTop - BAR_NUMBER_RISE * dp - numRes.firstBaseline))
+        drawText(numRes, topLeft = Offset(barX - numRes.size.width / 2f, (if (showStandardNotation) staffTop else markTop) - BAR_NUMBER_RISE * dp - numRes.firstBaseline))
 
         val marker = bar.masterBar.marker?.title
         if (!marker.isNullOrBlank()) {
@@ -2327,7 +2311,7 @@ private fun DrawScope.drawNotationVoice(
 
             for (dotIdx in 0 until beat.dotCount) {
                 val dotY = if (step % 2 == 0) ny - notationStep * 0.7f else ny
-                drawCircle(headColor, 1.5f * dp, Offset(nx + headRx + 3.5f * dp + dotIdx * 3f * dp, dotY))
+                drawCircle(headColor, 1.5f * dp, Offset(cx + headRx + (sortedNotes.dotShift() + 3.5f) * dp + dotIdx * 3f * dp, dotY))
             }
 
             val grace = nl.note.effects.graceNote
@@ -2556,6 +2540,40 @@ private fun DrawScope.drawDynamicsBar(
     }
 }
 
+/** The string lines of one system, each interrupted at its fret numbers. */
+private fun DrawScope.drawStringLines(
+    bars: List<BarLayout>,
+    stringCount: Int,
+    leftMargin: Float,
+    sysWidth: Float,
+    tabTop: Float,
+    tabLineSpacing: Float,
+    dp: Float,
+    palette: TabPalette,
+    noteCache: TextCache,
+) {
+    val numbers = Array(stringCount) { ArrayList<Pair<Float, Float>>() }
+    for (bar in bars) {
+        for ((voiceIndex, bl) in bar.tabBeats()) {
+            for (nl in bl.notes) {
+                val (shift, drawn) = placeTabFret(bar, voiceIndex, bl, nl.note, dp, noteCache)
+                if (!drawn) continue
+                val center = leftMargin + (bar.x + bl.xInBar + 5f) * dp + shift
+                val half = noteCache.measure(formatTabNoteLabel(nl.note)).size.width / 2f + FRET_CLEAR * dp
+                numbers.getOrNull(nl.note.string - 1)?.add(center - half to center + half)
+            }
+        }
+    }
+    for ((s, gaps) in numbers.withIndex()) {
+        val y = tabTop + s * tabLineSpacing
+        var x = leftMargin
+        for ((from, to) in gaps.sortedBy { it.first } + (leftMargin + sysWidth to 0f)) {
+            if (from > x) drawLine(palette.line, Offset(x, y), Offset(from, y), staffLineWidth(dp))
+            x = max(x, to)
+        }
+    }
+}
+
 private fun DrawScope.drawTabBar(
     bar: BarLayout,
     systemBars: List<BarLayout>,
@@ -2588,8 +2606,6 @@ private fun DrawScope.drawTabBar(
     }
 
     var lastDiagramRightX = initialLastDiagramRightX
-    // Only the string line is wiped out behind a number, so nothing shows on a highlight or a neighbouring string.
-    val lineBreak = staffLineWidth(dp) + 2f
 
     for ((voiceIndex, bl) in bar.tabBeats()) {
         val beat = bl.beat
@@ -2598,6 +2614,7 @@ private fun DrawScope.drawTabBar(
         val rowTop = staffTop - rise
 
         // Chord diagram + chord name or beat text above top staff
+        val hasPalmMute = bl.notes.any { it.note.effects.palmMute }
         val diagram = if (showChordDiagrams && !beat.chordName.isNullOrBlank()) {
             chordDiagrams[beat.chordName]
         } else {
@@ -2628,12 +2645,11 @@ private fun DrawScope.drawTabBar(
             val chordOrText = beat.chordName ?: beat.text
             if (!chordOrText.isNullOrBlank()) {
                 val cRes = markerCache.measure(chordOrText.take(14))
-                drawText(cRes, topLeft = Offset(beatX, rowTop - 15f * dp))
+                drawText(cRes, topLeft = Offset(beatX, rowTop - (if (hasPalmMute) 24f else 15f) * dp))
             }
         }
 
         // Palm mute (P.M.) & vibrato wave above staff
-        val hasPalmMute = bl.notes.any { it.note.effects.palmMute }
         val hasVibrato = beat.effects.vibrato || bl.notes.any { it.note.effects.vibrato }
         val tempoBpm = beat.automation?.tempoBpm
         if (tempoBpm != null && tempoBpm > 0) {
@@ -2641,6 +2657,7 @@ private fun DrawScope.drawTabBar(
             val hasChordOrText = diagram != null || !beat.chordName.isNullOrBlank() || !beat.text.isNullOrBlank()
             val tempoY = when {
                 diagram != null -> rowTop - 64f * dp
+                hasChordOrText && hasPalmMute -> rowTop - 35f * dp
                 hasChordOrText || hasPalmMute -> rowTop - 26f * dp
                 else -> rowTop - 15f * dp
             }
@@ -2698,11 +2715,6 @@ private fun DrawScope.drawTabBar(
             val textColor = if (note.isGhost) palette.mutedText else palette.text
 
             if (drawNumber) {
-                drawRect(
-                    color = palette.bg,
-                    topLeft = Offset(noteCenterX - w / 2f - FRET_CLEAR * dp, ny - lineBreak / 2f),
-                    size = Size(w + 2f * FRET_CLEAR * dp, lineBreak),
-                )
                 drawText(
                     textLayoutResult = measured,
                     topLeft = Offset(noteCenterX - w / 2f, ny + fretBaseline(note) * FRET_FONT_DP * dp - measured.firstBaseline),
@@ -2810,6 +2822,7 @@ private fun DrawScope.drawTabBar(
                 val hRes = smallCache.measure(hopoLabel)
                 val labelTop = arcY - 4.5f * dp - hRes.firstBaseline
                 if (note.string > 1) {
+                    val lineBreak = staffLineWidth(dp) + 2f
                     drawRect(palette.bg, Offset(midX - hRes.size.width / 2f, ny - tabLineSpacing - lineBreak / 2f), Size(hRes.size.width.toFloat(), lineBreak))
                 }
                 drawText(hRes, topLeft = Offset(midX - hRes.size.width / 2f, labelTop), color = palette.accent)

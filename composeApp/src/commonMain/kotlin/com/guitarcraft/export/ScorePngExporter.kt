@@ -31,6 +31,7 @@ import com.guitarcraft.app.accidentalColumns
 import com.guitarcraft.app.adjacentBeat
 import com.guitarcraft.app.bends
 import com.guitarcraft.app.fretBaseline
+import com.guitarcraft.app.dotShift
 import com.guitarcraft.app.haveDynamics
 import com.guitarcraft.app.leftPad
 import com.guitarcraft.app.mapBeats
@@ -710,7 +711,7 @@ internal object ScorePngRenderer {
     ) {
         canvas.drawText(
             x = barX,
-            baselineY = staffTop - BAR_NUMBER_RISE,
+            baselineY = staffTop - (if (showStandardNotation) 0f else rise) - BAR_NUMBER_RISE,
             text = "${bar.barIndex + 1}",
             fontSize = 8f,
             color = COLOR_MUTED,
@@ -1111,7 +1112,7 @@ internal object ScorePngRenderer {
 
                 for (dotIdx in 0 until beat.dotCount) {
                     val dotY = if (step % 2 == 0) ny - NOTATION_STEP * 0.7f else ny
-                    canvas.drawCircle(nx + headRx + 3f + dotIdx * 3.5f, dotY, 1.3f, fillColor = noteColor)
+                    canvas.drawCircle(cx + headRx + sortedNotes.dotShift() + 3f + dotIdx * 3.5f, dotY, 1.3f, fillColor = noteColor)
                 }
             }
         }
@@ -1323,12 +1324,12 @@ internal object ScorePngRenderer {
             val together = tabBeats.map { it.second }.filter { abs(it.xInBar - bl.xInBar) <= 0.5f }
             val rightFingers = together.flatMap { it.notes }.mapNotNull { it.note.effects.rightFinger?.symbol }.distinct()
             if (together.first() === bl && rightFingers.isNotEmpty()) {
-                val rfY = if (showStandardNotation) tabTop - 4.5f else staffTop - rise - 13f
+                val rfY = if (showStandardNotation) tabTop - 5.5f else staffTop - rise - 13f
                 canvas.drawText(
                     x = beatCenterX,
                     baselineY = rfY,
                     text = rightFingers.joinToString(""),
-                    fontSize = 6.2f,
+                    fontSize = 7f,
                     bold = true,
                     color = COLOR_ACCENT,
                     anchor = PngTextAnchor.CENTER,
@@ -1387,11 +1388,11 @@ internal object ScorePngRenderer {
                 var leftEdgeX = noteCenterX - maskW / 2f
                 if (grace != null) {
                     val gLabel = grace.fret.toString()
-                    val gW = canvas.measureTextWidth(gLabel, 5.6f, bold = true, monospace = true)
+                    val gW = canvas.measureTextWidth(gLabel, 7f, bold = true, monospace = true)
                     val gx = leftEdgeX - gW / 2f - 2.0f
-                    canvas.drawRect(gx - gW / 2f - 1f, ny - 3.2f, gW + 2f, 6.2f, fillColor = COLOR_BG)
-                    canvas.drawText(gx, ny + 2.0f, gLabel, 5.6f, bold = true, monospace = true, color = COLOR_ACCENT, anchor = PngTextAnchor.CENTER)
-                    canvas.drawQuadCurve(gx, ny - 2.6f, (gx + leftEdgeX) / 2f, ny - 5.5f, leftEdgeX + 0.5f, ny - 2.6f, COLOR_ACCENT, 0.7f)
+                    canvas.drawRect(gx - gW / 2f - 1f, ny - maskH / 2f, gW + 2f, maskH, fillColor = COLOR_BG)
+                    canvas.drawText(gx, ny + 2.5f, gLabel, 7f, bold = true, monospace = true, color = COLOR_ACCENT, anchor = PngTextAnchor.CENTER)
+                    canvas.drawQuadCurve(gx, ny - 3.6f, (gx + leftEdgeX) / 2f, ny - 7f, leftEdgeX + 1.5f, ny - 4f, COLOR_ACCENT, 0.7f)
                     leftEdgeX = gx - gW / 2f - 1.5f
                 }
 
@@ -1400,9 +1401,9 @@ internal object ScorePngRenderer {
                 if (leftFinger != null) {
                     canvas.drawText(
                         x = leftEdgeX - 1.5f,
-                        baselineY = ny + 2.2f,
+                        baselineY = ny - 1f,
                         text = leftFinger,
-                        fontSize = 5.8f,
+                        fontSize = 6.5f,
                         bold = true,
                         color = COLOR_MUTED,
                         anchor = PngTextAnchor.RIGHT,

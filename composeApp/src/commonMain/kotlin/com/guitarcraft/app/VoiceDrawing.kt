@@ -56,7 +56,7 @@ internal fun BarLayout.leftPad(prevMasterBar: MasterBar?, isFirstInSystem: Boole
 
 /** The opening repeat sign stands on the barline, or after clef, key and time at the start of a system. */
 internal fun BarLayout.repeatStartX(prevMasterBar: MasterBar?, isFirstInSystem: Boolean): Float =
-    if (isFirstInSystem) leftPad(prevMasterBar, true) - 24f else 0f
+    if (isFirstInSystem) leftPad(prevMasterBar, true) - 27f else 0f
 
 /** Half the width and height of a filled or half note head; the whole note is wider. */
 internal const val HEAD_RX = 4.2f
@@ -272,6 +272,12 @@ internal fun StaffVoice.stems(step: Float, headRx: Float, centerX: (BeatLayout) 
     return Stems(stems, beams, tuplets)
 }
 
+/** Beside the heads of a chord with seconds its dots stand right of the displaced ones: how far all of them move. */
+internal fun List<NoteLayout>.dotShift(): Float {
+    val steps = map(::noteStaffStep).sorted()
+    return if (steps.zipWithNext().any { (a, b) -> b - a == 1 }) HEAD_SHIFT else 0f
+}
+
 /** Column of each accidental of a chord, 0 nearest to the heads: signs closer than 6 staff steps stand side by side. */
 internal fun accidentalColumns(notes: List<NoteLayout>): Map<NoteLayout, Int> {
     val lowest = ArrayList<Int>()
@@ -413,9 +419,11 @@ private const val NUMBER_SPACE = 12f
 
 /** What the tablature of this bar needs free above its top line: for the numbers on it, and for bends, arcs and grace notes. */
 private fun BarLayout.spaceAboveTab(): Float {
-    val notes = tabBeats().flatMap { it.second.notes }.map { it.note }
+    val beats = tabBeats().map { it.second }
+    val bendRows = beats.maxOfOrNull { b -> (b.bends().values.maxOrNull() ?: -1) + 1 } ?: 0
+    val notes = beats.flatMap { it.notes }.map { it.note }
     return when {
-        notes.any { it.effects.bendPoints.isNotEmpty() } -> BEND_RISE + BEND_LABEL_ROW + 4f
+        bendRows > 0 -> BEND_RISE + bendRows * BEND_LABEL_ROW + 4f
         notes.any { it.string == 1 && (it.effects.hammerOnPullOff || it.effects.graceNote != null) } -> 21f
         else -> NUMBER_SPACE
     }

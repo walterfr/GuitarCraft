@@ -8,10 +8,17 @@ import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
 import com.guitarcraft.model.Track
 import com.guitarcraft.model.Voice
+import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertTrue
+
+/** The top row of every staff and string line: the only rows with ink across a whole bar. The thin ones are pale grey. */
+internal fun staffLines(img: BufferedImage): List<Int> {
+    fun isLine(y: Int) = (0 until img.width).count { (img.getRGB(it, y) and 0xFF) < 250 } > 300
+    return (1 until img.height).filter { isLine(it) && !isLine(it - 1) }
+}
 
 class ScorePngGrandStaffTest {
     private fun score(grand: Boolean): Score {
@@ -44,8 +51,8 @@ class ScorePngGrandStaffTest {
         val img = ImageIO.read(ByteArrayInputStream(ScorePngExporter.exportPng(score)))
         fun dark(x: Int, y: Int) = (img.getRGB(x, y) and 0xFF) < 160
         fun rowDark(y: Int) = (0 until img.width).count { dark(it, y) }
-        // Staff lines are the only rows dark across the whole narrow bar: the first 5 such rows are the treble staff, the next 5 the bass staff.
-        val lines = (0 until img.height).filter { rowDark(it) > 300 }
+        // The first 5 lines are the treble staff, the next 5 the bass staff.
+        val lines = staffLines(img)
         val (trebleLines, bassLines) = lines.take(10).chunked(5)
         fun ink(lines: List<Int>) = ((lines.first() - 14)..(lines.last() + 3)).sumOf(::rowDark)
         // Same staff shape, so the bass staff only matches the treble one if it carries the H-bar too.
