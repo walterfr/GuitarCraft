@@ -326,24 +326,26 @@ private class SvgCanvas(private val sb: StringBuilder) : ScoreCanvas {
 }
 
 /**
- * Draws nothing; keeps the highest y any drawing reaches: its top for a shape, the top of its control points for a
- * curve, three quarters of its size above the baseline for text.
+ * Draws nothing; keeps the highest and lowest y any drawing reaches: the edges of a shape, the outermost control points
+ * of a curve, from three quarters of its size above the baseline to a quarter below it for text.
  */
-private class InkTop : ScoreCanvas {
+private class InkExtent : ScoreCanvas {
     var top = 0f
+    var bottom = 0f
 
-    private fun reach(y: Float) {
-        top = min(top, y)
+    private fun reach(from: Float, to: Float) {
+        top = min(top, from)
+        bottom = max(bottom, to)
     }
 
     override fun drawRect(x: Float, y: Float, width: Float, height: Float, fillColor: Int?, strokeColor: Int?, strokeWidth: Float) =
-        reach(y)
+        reach(y, y + height)
 
     override fun drawLine(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, strokeWidth: Float) =
-        reach(min(y1, y2) - strokeWidth / 2f)
+        reach(min(y1, y2) - strokeWidth / 2f, max(y1, y2) + strokeWidth / 2f)
 
     override fun drawCircle(cx: Float, cy: Float, radius: Float, fillColor: Int?, strokeColor: Int?, strokeWidth: Float) =
-        reach(cy - radius)
+        reach(cy - radius, cy + radius)
 
     override fun drawTiltedOval(
         cx: Float,
@@ -354,10 +356,10 @@ private class InkTop : ScoreCanvas {
         fillColor: Int?,
         strokeColor: Int?,
         strokeWidth: Float,
-    ) = reach(cy - max(rx, ry))
+    ) = reach(cy - max(rx, ry), cy + max(rx, ry))
 
     override fun drawQuadCurve(x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float, color: Int, strokeWidth: Float) =
-        reach(min(min(y0, cy), y1))
+        reach(min(min(y0, cy), y1), max(max(y0, cy), y1))
 
     override fun drawCubicCurve(
         x0: Float,
@@ -370,10 +372,10 @@ private class InkTop : ScoreCanvas {
         y1: Float,
         color: Int,
         strokeWidth: Float,
-    ) = reach(min(min(y0, c1y), min(c2y, y1)))
+    ) = reach(min(min(y0, c1y), min(c2y, y1)), max(max(y0, c1y), max(c2y, y1)))
 
     override fun drawText(x: Float, baselineY: Float, text: String, fontSize: Float, bold: Boolean, color: Int, anchor: TextAnchor) =
-        reach(baselineY - fontSize * 0.75f)
+        reach(baselineY - fontSize * 0.75f, baselineY + fontSize * 0.25f)
 }
 
 internal fun escapeXml(text: String): String {
@@ -453,6 +455,8 @@ internal data class PlacedSystem(
     val aboveSpace: Float,
     /** How far the marks above the staff rise to clear the notes. */
     val rise: Float,
+    /** How far the tablature moves down to clear the notes. */
+    val drop: Float,
     val height: Float,
     val bars: List<BarLayout>,
     val width: Float,
@@ -486,8 +490,8 @@ private class StaffVoice(
     val beamGroups: List<BeamGroup>,
     /** The fixed stem direction; null follows the notes. */
     val stemUp: Boolean?,
-    /** The y its rests are centred on. */
-    val restMid: Float,
+    /** The y each rest beat is centred on. */
+    val restMids: List<Float>,
     /** The centre x of each beat, and how far its heads and stem stand right of it to clear another voice. */
     val centers: List<Float>,
     val shifts: List<Float>,
@@ -503,6 +507,9 @@ private fun BarLayout.beatsOf(voiceIndex: Int): List<BeatLayout> = voices().firs
 private fun VoiceLayout.plays(): Boolean = beats.any { it.plays() }
 
 private fun BeatLayout.plays(): Boolean = !beat.isRest && !beat.isEmpty && notes.isNotEmpty()
+
+/** The tick each beat starts at in the bar, then the tick the last one ends at. */
+private fun List<BeatLayout>.starts(): List<Int> = runningFold(0) { tick, bl -> tick + bl.ticks }
 
 private val BeatLayout.isHollow: Boolean get() = beat.duration == Duration.WHOLE || beat.duration == Duration.HALF
 
@@ -528,6 +535,9 @@ internal object ScoreVectorRenderer {
 
     /** How far notes may reach above the top staff line before the marks there rise. */
     private const val MARKS_FREE = 3f
+
+    /** How far notes may reach below the bottom staff line before the tablature there drops. */
+    private const val TAB_FREE = NOTATION_TO_TAB_GAP - 4f
     private const val GRAND_STAFF_GAP = 16f
     private const val TAB_LINE_SPACING = 8.5f
     private const val BELOW_SPACE = 34f
@@ -599,14 +609,14 @@ internal object ScoreVectorRenderer {
                         bar.masterBar.alternateEndingMask != 0 ||
                         bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
                 }
-                val rise = if (showStandard) notesRise(sys.bars, grandStaff) else 0f
+                val (rise, drop) = if (showStandard) notesReach(sys.bars, grandStaff) else 0f to 0f
                 val aboveSpace = when {
                     hasDirectionsOrTempo -> 34f
                     hasTopDecorations -> 28f
                     else -> 20f
                 } + rise
                 val hasDynamics = sys.bars.any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in marks } }
-                val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE + (if (hasDynamics) DYNAMICS_ROW else 0f)
+                val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE + (if (hasDynamics) DYNAMICS_ROW else 0f) + drop
 
                 if (currentSystems.isNotEmpty() && cursorY + sysHeight > maxContentY) {
                     pages.add(ScorePagePlan(currentSystems))
@@ -626,6 +636,7 @@ internal object ScoreVectorRenderer {
                         yTop = cursorY,
                         aboveSpace = aboveSpace,
                         rise = rise,
+                        drop = drop,
                         height = sysHeight,
                         bars = sys.bars,
                         width = sys.width * xScale,
@@ -656,15 +667,19 @@ internal object ScoreVectorRenderer {
     }
 
     /**
-     * How far the notes of [bars] reach above the top staff line past what the marks there leave free: the notes are
-     * drawn on a staff whose top line is at 0, at a scale of 1, and their highest ink is taken.
+     * How far the notes of [bars] reach above the top staff line past what the marks there leave free, and below the
+     * bottom one past what the tablature leaves free: they are drawn with the top line at 0, at a scale of 1, and their
+     * outermost ink is taken.
      */
-    private fun notesRise(bars: List<BarLayout>, grandStaff: Boolean): Float {
-        val ink = InkTop()
+    private fun notesReach(bars: List<BarLayout>, grandStaff: Boolean): Pair<Float, Float> {
+        val ink = InkExtent()
+        val bassTop = NOTATION_HEIGHT + GRAND_STAFF_GAP
         for (bar in bars) {
             drawStandardNotationBar(ink, if (grandStaff) bar.onStaff(bass = false) else bar, 0f, 1f, 4f * NOTATION_STEP, grandStaff)
+            if (grandStaff) drawStandardNotationBar(ink, bar.onStaff(bass = true), 0f, 1f, bassTop + 4f * NOTATION_STEP, true)
         }
-        return max(-ink.top - MARKS_FREE, 0f)
+        val notationBottom = (if (grandStaff) bassTop else 0f) + NOTATION_HEIGHT
+        return max(-ink.top - MARKS_FREE, 0f) to max(ink.bottom - notationBottom - TAB_FREE, 0f)
     }
 
     fun renderPage(
@@ -751,7 +766,7 @@ internal object ScoreVectorRenderer {
                 val notationMid = notationTop + 4f * NOTATION_STEP
                 val bassTop = if (doc.grandStaff) notationTop + NOTATION_HEIGHT + GRAND_STAFF_GAP else null
                 val notationBottom = (bassTop ?: notationTop) + NOTATION_HEIGHT
-                val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP else staffTop
+                val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP + sys.drop else staffTop
                 val tabBottom = tabTop + tabHeight
 
                 renderSystem(
@@ -1315,7 +1330,7 @@ internal object ScoreVectorRenderer {
                 beats = voice.beats,
                 beamGroups = voice.beamGroups,
                 stemUp = if (fixedStems) upper else null,
-                restMid = if (shared) notationMid - (if (upper) 4f else -4f) * NOTATION_STEP else notationMid,
+                restMids = voice.beats.map { bl -> if (shared) notationMid - restStep(voice, bl, voices) * NOTATION_STEP else notationMid },
                 centers = voice.beats.map { barOriginX + it.xInBar * xScale + 4.5f * xScale },
                 shifts = voice.beats.map { bl ->
                     if (bl.plays() && lowerVoices.any { startTogether(it, bl, xScale) && headsClash(it, bl) }) HEAD_RX * 1.55f else 0f
@@ -1323,6 +1338,32 @@ internal object ScoreVectorRenderer {
             )
             drawStaffVoice(canvas, drawn, notationMid)
         }
+    }
+
+    /**
+     * The staff step a rest of a shared bar is centred on: its ink 2 steps clear of the heads other voices sound while it
+     * lasts, above them for voices 1 and 3 and below for 2 and 4, at least 4 steps from the middle line, on a line (even step).
+     */
+    private fun restStep(voice: VoiceLayout, rest: BeatLayout, voices: List<VoiceLayout>): Int {
+        val from = voice.beats.starts()[rest.beatIndex]
+        val to = from + rest.ticks
+        val steps = voices.filter { it !== voice }.flatMap { other ->
+            val starts = other.beats.starts()
+            other.beats.filter { it.plays() && starts[it.beatIndex] < to && starts[it.beatIndex] + it.ticks > from }
+        }.flatMap { it.notes }.map { it.stavePitch.staffStep }
+        val upper = voice.voiceIndex % 2 == 0
+        val clear = 2 + restHalfHeight(rest.beat.duration)
+        val step = if (upper) maxOf(4, steps.maxOfOrNull { it + clear } ?: 4) else minOf(-4, steps.minOfOrNull { it - clear } ?: -4)
+        return if (step % 2 == 0) step else step + (if (upper) 1 else -1)
+    }
+
+    /** How far a rest reaches from its centre, in staff steps. */
+    private fun restHalfHeight(duration: Duration): Int = when (duration) {
+        Duration.WHOLE, Duration.HALF -> 1
+        Duration.EIGHTH -> 2
+        Duration.QUARTER, Duration.SIXTEENTH -> 3
+        Duration.THIRTY_SECOND -> 4
+        Duration.SIXTY_FOURTH -> 5
     }
 
     /** Whether heads of the two beats touch: a step apart, or on the same step and not alike. */
@@ -1348,9 +1389,10 @@ internal object ScoreVectorRenderer {
             val cx = voice.headX(bl)
 
             if (beat.isRest) {
-                drawStandardRest(canvas, beat.duration, cx, voice.restMid)
+                val restMid = voice.restMids[bl.beatIndex]
+                drawStandardRest(canvas, beat.duration, cx, restMid)
                 for (dotIdx in 0 until beat.dotCount) {
-                    canvas.drawCircle(cx + 5.5f + dotIdx * 3f, voice.restMid - NOTATION_STEP, 1.1f, fillColor = COLOR_TEXT)
+                    canvas.drawCircle(cx + 5.5f + dotIdx * 3f, restMid - NOTATION_STEP, 1.1f, fillColor = COLOR_TEXT)
                 }
                 continue
             }

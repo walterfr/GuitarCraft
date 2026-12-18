@@ -1218,9 +1218,11 @@ mod tests {
         let wash = AMBER.gamma_multiply(0.3);
         assert_eq!(filled_with(&harness.settle(&mut view, &mut editor, None), wash), 4, "the fourth to the seventh eighth");
 
-        // A bar without voice 2 takes the beats of voice 1.
-        let last = bar(&view, 5);
-        let click = view.drag_target(&view.page_rects, editor.cursor(), at(&last, &last.beats[3])).unwrap();
+        // A bar without voice 2 takes the beats of voice 1; it is the last bar of the last page.
+        let last = view.pages.last().unwrap().strips[0].bars.last().unwrap();
+        let origin = view.page_rects.last().unwrap().min;
+        let pos = origin + Vec2::new(last.beats[3].center_x, last.string_y(5)) * z;
+        let click = view.drag_target(&view.page_rects, editor.cursor(), pos).unwrap();
         assert_eq!((click.hit.bar, click.hit.beat), (5, 3));
     }
 

@@ -203,3 +203,22 @@ fn a_guitar_clef_carries_an_eight_below_it_and_a_drum_or_grand_staff_clef_does_n
     assert_eq!(eights_under_clef(|t| t.is_percussion = true), 0);
     assert_eq!(eights_under_clef(|t| t.grand_staff = true), 0);
 }
+
+#[test]
+fn a_rest_of_the_lower_voice_sits_between_a_low_note_of_the_upper_voice_and_the_tablature() {
+    // Voice 2 rests under a low voice 1 note, then plays so that it is drawn.
+    let mut score = quarters(&[&[&[(1, 95), (1, 95)], &[(5, 95), (5, 95)]]]);
+    score.tracks[0].strings[0] = 28;
+    score.tracks[0].bars[0].voices[1].beats[0] = Beat { is_rest: true, ..Beat::default() };
+    let ops = page(&score);
+    let head_bottom = ops.iter().find_map(|op| if let Op::Oval { cy, ry, .. } = op { Some(cy + ry) } else { None }).unwrap();
+    // A quarter rest is three strokes and a hook.
+    let hook = ops.iter().position(|op| matches!(op, Op::Quad { .. })).unwrap();
+    let Op::Quad { y1: rest_bottom, .. } = ops[hook] else { unreachable!() };
+    let strokes = ops[hook - 3..hook].iter().filter_map(|op| if let Op::Line { y1, y2, .. } = op { Some(y1.min(*y2)) } else { None });
+    let rest_top = strokes.fold(f32::MAX, f32::min);
+    // The tablature's six lines are the last wide ones.
+    let wide = |op: &Op| if let Op::Line { x1, y1, x2, y2, .. } = op { (y1 == y2 && x2 - x1 > 30.0).then_some(*y1) } else { None };
+    let tab_top = ops.iter().rev().filter_map(wide).nth(5).unwrap();
+    assert!(head_bottom < rest_top && rest_bottom < tab_top, "head to {head_bottom}, rest {rest_top} to {rest_bottom}, tablature from {tab_top}");
+}
