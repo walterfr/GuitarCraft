@@ -134,6 +134,19 @@ impl Canvas {
         }
     }
 
+    /// Upright slices, at most a pixel wide.
+    fn draw_beam(&mut self, beam: SegmentSpec) {
+        let (a, b) = if beam.a.x <= beam.b.x { (beam.a, beam.b) } else { (beam.b, beam.a) };
+        let mut x = a.x.max(0.0);
+        let right = b.x.min(self.w as f32);
+        while x < right {
+            let next = (x.floor() + 1.0).min(right);
+            let y = a.y + (b.y - a.y) * ((x + next) / 2.0 - a.x) / (b.x - a.x);
+            self.fill_rect(RectSpec { x, y: y - beam.width / 2.0, w: next - x, h: beam.width }, beam.color);
+            x = next;
+        }
+    }
+
     fn draw_oval(&mut self, oval: OvalSpec, fill: Option<u32>, stroke: Option<Stroke>) {
         if oval.rx <= 0.0 || oval.ry <= 0.0 {
             return;
@@ -239,6 +252,12 @@ impl Canvas {
                 }
             }
             Op::Line { x1, y1, x2, y2, color, width } => self.draw_segment(SegmentSpec {
+                a: Pt { x: *x1 * scale, y: *y1 * scale + y_off },
+                b: Pt { x: *x2 * scale, y: *y2 * scale + y_off },
+                color: *color,
+                width: *width * scale,
+            }),
+            Op::Beam { x1, y1, x2, y2, color, width } => self.draw_beam(SegmentSpec {
                 a: Pt { x: *x1 * scale, y: *y1 * scale + y_off },
                 b: Pt { x: *x2 * scale, y: *y2 * scale + y_off },
                 color: *color,

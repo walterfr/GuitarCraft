@@ -3,8 +3,10 @@ package com.guitarcraft.export
 import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
+import com.guitarcraft.layout.NoteLayout
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.layout.TupletSpan
 import com.guitarcraft.layout.VoiceLayout
 import com.guitarcraft.layout.dynamicMarks
 import com.guitarcraft.layout.onStaff
@@ -117,6 +119,9 @@ internal interface ScoreCanvas {
         strokeWidth: Float = 1f,
     )
 
+    /** A thick line with upright ends, [thickness] measured upright. */
+    fun drawBeam(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, thickness: Float)
+
     fun drawCircle(
         cx: Float,
         cy: Float,
@@ -209,6 +214,15 @@ private class SvgCanvas(private val sb: StringBuilder) : ScoreCanvas {
             .append("\" stroke=\"").append(hexColor(color))
             .append("\" stroke-width=\"").append(formatCoord(strokeWidth))
             .append("\" stroke-linecap=\"round\"/>\n")
+    }
+
+    override fun drawBeam(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, thickness: Float) {
+        val h = thickness / 2f
+        sb.append("    <path d=\"M").append(formatCoord(x1)).append(' ').append(formatCoord(y1 - h))
+            .append(" L").append(formatCoord(x2)).append(' ').append(formatCoord(y2 - h))
+            .append(" L").append(formatCoord(x2)).append(' ').append(formatCoord(y2 + h))
+            .append(" L").append(formatCoord(x1)).append(' ').append(formatCoord(y1 + h))
+            .append(" Z\" fill=\"").append(hexColor(color)).append("\"/>\n")
     }
 
     override fun drawCircle(
@@ -338,6 +352,9 @@ private class ScaledCanvas(private val inner: ScoreCanvas) : ScoreCanvas {
     override fun drawLine(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, strokeWidth: Float) =
         inner.drawLine(s(x1), s(y1), s(x2), s(y2), color, s(strokeWidth))
 
+    override fun drawBeam(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, thickness: Float) =
+        inner.drawBeam(s(x1), s(y1), s(x2), s(y2), color, s(thickness))
+
     override fun drawCircle(cx: Float, cy: Float, radius: Float, fillColor: Int?, strokeColor: Int?, strokeWidth: Float) =
         inner.drawCircle(s(cx), s(cy), s(radius), fillColor, strokeColor, s(strokeWidth))
 
@@ -390,6 +407,9 @@ private class InkExtent : ScoreCanvas {
 
     override fun drawLine(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, strokeWidth: Float) =
         reach(min(y1, y2) - strokeWidth / 2f, max(y1, y2) + strokeWidth / 2f)
+
+    override fun drawBeam(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, thickness: Float) =
+        reach(min(y1, y2) - thickness / 2f, max(y1, y2) + thickness / 2f)
 
     override fun drawCircle(cx: Float, cy: Float, radius: Float, fillColor: Int?, strokeColor: Int?, strokeWidth: Float) =
         reach(cy - radius, cy + radius)
@@ -535,6 +555,7 @@ internal data class ScoreVectorDocument(
 private class StaffVoice(
     val beats: List<BeatLayout>,
     val beamGroups: List<BeamGroup>,
+    val tupletSpans: List<TupletSpan>,
     /** The fixed stem direction; null follows the notes. */
     val stemUp: Boolean?,
     /** The y each rest beat is centred on. */
@@ -542,7 +563,16 @@ private class StaffVoice(
     /** The centre x of each beat, and how far its heads and stem stand right of it to clear another voice. */
     val centers: List<Float>,
     val shifts: List<Float>,
+    /** The column of each note's accidental, per beat from the lowest note up. */
+    val accidentalColumns: List<List<Int>>,
 ) {
+    /** The highest and lowest y of the heads and stem, or the rest, of each beat drawn so far. */
+    val reach = HashMap<Int, Pair<Float, Float>>()
+
+    fun extendReach(bl: BeatLayout, y: Float) {
+        reach[bl.beatIndex] = reach.getValue(bl.beatIndex).let { (top, bottom) -> min(top, y) to max(bottom, y) }
+    }
+
     fun headX(bl: BeatLayout): Float = centers[bl.beatIndex] + shifts[bl.beatIndex]
 }
 
@@ -574,10 +604,11 @@ internal object ScoreVectorRenderer {
 
     private const val MARGIN_X = 50f
     private const val NOTATION_STEP = 3.2f
+    private const val STAFF_SPACE = NOTATION_STEP * 2f
     private const val NOTATION_HEIGHT = NOTATION_STEP * 8f
     private const val NOTATION_TO_TAB_GAP = 22f
-    private const val OCTAVE_SIGN_FONT = 7f
-    private const val OCTAVE_SIGN_TREBLE_STEPS = 9f
+    private const val OCTAVE_SIGN_FONT = 8f
+    private const val OCTAVE_SIGN_TREBLE_STEPS = 9.5f
     private const val OCTAVE_SIGN_BASS_STEPS = 6.2f
 
     /** How far notes may reach above the top staff line before the marks there rise. */
@@ -585,7 +616,7 @@ internal object ScoreVectorRenderer {
 
     /** How far notes may reach below the bottom staff line before the tablature there drops. */
     private const val TAB_FREE = NOTATION_TO_TAB_GAP - 8f
-    private const val GRAND_STAFF_GAP = 16f
+    private const val GRAND_STAFF_GAP = 25.6f
     private const val TAB_LINE_SPACING = 8.5f
     private const val BELOW_SPACE = 34f
     /** Line widths: staff and string lines, the line at the left of a system, barlines and the thick part of a repeat or final one. */
@@ -597,8 +628,54 @@ internal object ScoreVectorRenderer {
     /** How far inside its bar the thick and the thin line of a repeat or final barline stand; the thick one ends where a plain one does. */
     private const val THICK_BARLINE_INSET = 1.1f
     private const val THIN_BARLINE_INSET = 5.9f
-    private const val HEAD_RX = 3.2f
-    private const val HEAD_RY = 2.2f
+    private const val LEDGER_LINE = 0.85f
+
+    /** How far ledger lines go beyond the head; their round ends add half their width. */
+    private const val LEDGER_OVERHANG = 0.9f
+    private const val HEAD_RX = 4.2f
+    private const val HEAD_RY = 2.9f
+    private const val HEAD_ANGLE = -20f
+
+    /** Half the width of a head, as tilted, and of a whole note's. */
+    private const val HEAD_HALF = 4.1f
+    private const val WHOLE_HEAD_HALF = 5.4f
+
+    /** How far the second of two heads a step apart stands right of the first: in a chord, and between two voices. */
+    private const val HEAD_NUDGE = 7.4f
+    private const val VOICE_SHIFT = 8.6f
+    private const val STEM_WIDTH = 0.85f
+
+    /** From the middle of a head to its stem. */
+    private const val STEM_X = 3.65f
+
+    /** From the last head to the end of the stem; under a beam the shortest one is at least the second. */
+    private const val STEM_LENGTH = 21.8f
+    private const val BEAMED_STEM_LENGTH = 17f
+    private const val BEAM_THICKNESS = 3.2f
+
+    /** From one beam or flag to the next. */
+    private const val BEAM_STEP = 4.86f
+
+    /** From the outermost note, stem or beam to a tuplet bracket. */
+    private const val TUPLET_GAP = 6f
+
+    /** Accidentals nearer than this many steps stand in columns, so far apart. */
+    private const val ACCIDENTAL_STEPS = 4
+    private const val ACCIDENTAL_COLUMN = 7.4f
+
+    private val TREBLE_CLEF = listOf(
+        floatArrayOf(1.3f, 1.32f, -0.45f, 0.62f, -0.3f, 0.7f, 0.82f, 1.5f, 0.84f),
+        floatArrayOf(2f, 1.5f, 0.84f, 2.85f, 0.84f, 2.8f, -0.95f, 1.5f, -0.95f),
+        floatArrayOf(2.1f, 1.5f, -0.95f, -0.2f, -0.95f, -0.2f, 0.95f, 1.05f, 2f),
+        floatArrayOf(1.7f, 1.05f, 2f, 1.9f, 2.65f, 2.15f, 3.5f, 1.8f, 4.1f),
+        floatArrayOf(1.3f, 1.8f, 4.1f, 1.5f, 4.5f, 1.05f, 3.6f, 1.12f, 2.9f),
+        floatArrayOf(1.2f, 1.12f, 2.9f, 1.25f, 1.6f, 1.6f, -0.2f, 1.8f, -1.5f),
+        floatArrayOf(1.2f, 1.8f, -1.5f, 2f, -2.6f, 0.75f, -2.85f, 0.62f, -2.1f),
+    )
+    private val BASS_CLEF = listOf(
+        floatArrayOf(1.2f, 0.2f, 0.1f, 0.3f, 1f, 1.95f, 1.35f, 2f, -0.05f),
+        floatArrayOf(2f, 2f, -0.05f, 2f, -1.2f, 1.1f, -2f, 0.1f, -2.45f),
+    )
 
     /** How much taller a system with dynamic marks is, and their baseline under the tablature. */
     private const val DYNAMICS_ROW = 10f
@@ -845,7 +922,7 @@ internal object ScoreVectorRenderer {
                     canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, STAFF_LINE)
                 }
             }
-            if (bassTop != null) drawBrace(canvas, MARGIN_X - 3f, notationTop, bassTop + NOTATION_HEIGHT)
+            if (bassTop != null) drawBrace(canvas, MARGIN_X - 5.5f, notationTop, bassTop + NOTATION_HEIGHT)
         }
 
         for (s in 0 until doc.tabStringCount) {
@@ -951,7 +1028,7 @@ internal object ScoreVectorRenderer {
         tabBottom: Float,
     ) {
         if (showStandardNotation) {
-            val clefX = MARGIN_X + 10f * xScale
+            val clefX = MARGIN_X + 3.8f * xScale
             if (scoreLayout.useBassClef) {
                 drawBassClef(canvas, clefX, notationMid)
             } else {
@@ -966,9 +1043,9 @@ internal object ScoreVectorRenderer {
                         canvas = canvas,
                         keySignature = firstBar.masterBar.keySignature,
                         useBassClef = bass,
-                        startX = MARGIN_X + 21f * xScale,
+                        startX = MARGIN_X + 25f * xScale,
                         notationMid = mid,
-                        stepX = 5.8f * xScale,
+                        stepX = 7f * xScale,
                     )
                 }
             }
@@ -990,71 +1067,61 @@ internal object ScoreVectorRenderer {
         }
     }
 
-    private fun drawTrebleClef(canvas: ScoreCanvas, cx: Float, notationMid: Float) {
-        val step = NOTATION_STEP
-        val gLineY = notationMid + 2f * step
-        canvas.drawCubicCurve(
-            x0 = cx + 1.2f, y0 = notationMid - 5.2f * step,
-            c1x = cx + 5.0f, c1y = notationMid - 3.2f * step,
-            c2x = cx - 3.4f, c2y = notationMid - 0.8f * step,
-            x1 = cx + 0.8f, y1 = notationMid + 5.2f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.2f,
-        )
-        canvas.drawCubicCurve(
-            x0 = cx + 0.8f, y0 = notationMid + 5.2f * step,
-            c1x = cx + 1.2f, c1y = notationMid + 6.6f * step,
-            c2x = cx - 3.0f, c2y = notationMid + 6.6f * step,
-            x1 = cx - 3.0f, y1 = notationMid + 5.0f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.2f,
-        )
-        canvas.drawCubicCurve(
-            x0 = cx + 0.6f, y0 = gLineY + 1.8f * step,
-            c1x = cx - 4.8f, c1y = gLineY + 1.8f * step,
-            c2x = cx - 4.8f, c2y = gLineY - 2.2f * step,
-            x1 = cx + 0.4f, y1 = gLineY - 2.2f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.2f,
-        )
-        canvas.drawCubicCurve(
-            x0 = cx + 0.4f, y0 = gLineY - 2.2f * step,
-            c1x = cx + 4.4f, c1y = gLineY - 2.2f * step,
-            c2x = cx + 4.4f, c2y = gLineY + 1.6f * step,
-            x1 = cx + 0.4f, y1 = gLineY + 1.6f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.2f,
-        )
+    /** Draws [strokes] with the origin at ([x], [y]): each a width, then start, two control points and end, in staff spaces, y up. */
+    private fun drawStrokes(canvas: ScoreCanvas, strokes: List<FloatArray>, x: Float, y: Float) {
+        for (c in strokes) {
+            canvas.drawCubicCurve(
+                x0 = x + c[1] * STAFF_SPACE, y0 = y - c[2] * STAFF_SPACE,
+                c1x = x + c[3] * STAFF_SPACE, c1y = y - c[4] * STAFF_SPACE,
+                c2x = x + c[5] * STAFF_SPACE, c2y = y - c[6] * STAFF_SPACE,
+                x1 = x + c[7] * STAFF_SPACE, y1 = y - c[8] * STAFF_SPACE,
+                color = COLOR_TEXT,
+                strokeWidth = c[0],
+            )
+        }
+    }
+
+    /** [x] is the left edge, as for the other clefs. */
+    private fun drawTrebleClef(canvas: ScoreCanvas, x: Float, notationMid: Float) {
+        val gLineY = notationMid + STAFF_SPACE
+        drawStrokes(canvas, TREBLE_CLEF, x, gLineY)
+        canvas.drawCircle(x + 5.6f, gLineY + 13.2f, 2f, fillColor = COLOR_TEXT)
     }
 
     /** The small 8 under a clef whose notes sound an octave lower than written. */
-    private fun drawOctaveSign(canvas: ScoreCanvas, cx: Float, notationMid: Float, bassClef: Boolean) {
+    private fun drawOctaveSign(canvas: ScoreCanvas, x: Float, notationMid: Float, bassClef: Boolean) {
         val baselineY = notationMid + (if (bassClef) OCTAVE_SIGN_BASS_STEPS else OCTAVE_SIGN_TREBLE_STEPS) * NOTATION_STEP
-        canvas.drawText(cx, baselineY, "8", OCTAVE_SIGN_FONT, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
+        canvas.drawText(x + 9f, baselineY, "8", OCTAVE_SIGN_FONT, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
     }
 
-    private fun drawBassClef(canvas: ScoreCanvas, cx: Float, notationMid: Float) {
-        val step = NOTATION_STEP
-        val fLineY = notationMid - 2f * step
-        canvas.drawCubicCurve(
-            x0 = cx - 3.2f, y0 = fLineY,
-            c1x = cx - 3.2f, c1y = fLineY - 2.6f * step,
-            c2x = cx + 4.0f, c2y = fLineY - 2.6f * step,
-            x1 = cx + 4.0f, y1 = fLineY + 0.4f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.3f,
-        )
-        canvas.drawCubicCurve(
-            x0 = cx + 4.0f, y0 = fLineY + 0.4f * step,
-            c1x = cx + 4.0f, c1y = fLineY + 3.0f * step,
-            c2x = cx - 0.8f, c2y = fLineY + 4.4f * step,
-            x1 = cx - 3.2f, y1 = fLineY + 4.8f * step,
-            color = COLOR_TEXT,
-            strokeWidth = 1.3f,
-        )
-        canvas.drawCircle(cx - 2.6f, fLineY, 1.4f, fillColor = COLOR_TEXT)
-        canvas.drawCircle(cx + 6.2f, fLineY - step, 1.0f, fillColor = COLOR_TEXT)
-        canvas.drawCircle(cx + 6.2f, fLineY + step, 1.0f, fillColor = COLOR_TEXT)
+    private fun drawBassClef(canvas: ScoreCanvas, x: Float, notationMid: Float) {
+        val fLineY = notationMid - STAFF_SPACE
+        drawStrokes(canvas, BASS_CLEF, x, fLineY)
+        canvas.drawCircle(x + 2.9f, fLineY, 2.3f, fillColor = COLOR_TEXT)
+        canvas.drawCircle(x + 16.2f, fLineY - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+        canvas.drawCircle(x + 16.2f, fLineY + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+    }
+
+    /** A sharp (1), flat (-1) or natural (2) centred on [x], its note's line or space at [y]. */
+    private fun drawAccidental(canvas: ScoreCanvas, accidental: Int, x: Float, y: Float, color: Int) {
+        when (accidental) {
+            1 -> {
+                canvas.drawLine(x - 1.3f, y - 4.9f, x - 1.3f, y + 5.7f, color, 0.9f)
+                canvas.drawLine(x + 1.3f, y - 5.7f, x + 1.3f, y + 4.9f, color, 0.9f)
+                canvas.drawBeam(x - 3.3f, y - 1.1f, x + 3.3f, y - 2.9f, color, 1.7f)
+                canvas.drawBeam(x - 3.3f, y + 2.9f, x + 3.3f, y + 1.1f, color, 1.7f)
+            }
+            -1 -> {
+                canvas.drawLine(x - 2.2f, y - 8f, x - 2.2f, y + 3.2f, color, 0.9f)
+                canvas.drawCubicCurve(x - 2.2f, y - 1.2f, x + 0.6f, y - 4.4f, x + 5f, y - 1.6f, x - 2.2f, y + 3.2f, color, 1.3f)
+            }
+            2 -> {
+                canvas.drawLine(x - 1.8f, y - 5.7f, x - 1.8f, y + 2.6f, color, 0.9f)
+                canvas.drawLine(x + 1.8f, y - 2.6f, x + 1.8f, y + 5.7f, color, 0.9f)
+                canvas.drawBeam(x - 1.8f, y - 1.6f, x + 1.8f, y - 2.6f, color, 1.6f)
+                canvas.drawBeam(x - 1.8f, y + 2.6f, x + 1.8f, y + 1.6f, color, 1.6f)
+            }
+        }
     }
 
     private fun drawKeySignature(
@@ -1065,23 +1132,12 @@ internal object ScoreVectorRenderer {
         notationMid: Float,
         stepX: Float,
     ) {
-        val count = abs(keySignature).coerceAtMost(7)
-        if (count == 0) return
         val isSharp = keySignature > 0
         val trebleSteps = if (isSharp) listOf(4, 1, 5, 2, -1, 3, 0) else listOf(0, 3, -1, 2, -2, 1, -3)
         val shift = if (useBassClef) -2 else 0
-        val symbol = if (isSharp) "#" else "b"
-        for (i in 0 until count) {
-            val step = trebleSteps[i] + shift
-            val y = notationMid - step * NOTATION_STEP + 2.8f
-            canvas.drawText(
-                x = startX + i * stepX,
-                baselineY = y,
-                text = symbol,
-                fontSize = 8.5f,
-                bold = true,
-                color = COLOR_TEXT,
-            )
+        for (i in 0 until abs(keySignature).coerceAtMost(7)) {
+            val y = notationMid - (trebleSteps[i] + shift) * NOTATION_STEP
+            drawAccidental(canvas, if (isSharp) 1 else -1, startX + i * stepX + 3.4f, y, COLOR_TEXT)
         }
     }
 
@@ -1098,12 +1154,12 @@ internal object ScoreVectorRenderer {
         val numStr = ts.numerator.toString()
         val denStr = ts.denominator.toString()
         if (showStandardNotation) {
-            canvas.drawText(x, notationTop + 11.5f, numStr, 11.5f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
-            canvas.drawText(x, notationMid + 11.5f, denStr, 11.5f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
+            canvas.drawText(x, notationTop + 12.3f, numStr, 16.4f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
+            canvas.drawText(x, notationMid + 12.3f, denStr, 16.4f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
         } else {
             val tabMid = (tabTop + tabBottom) / 2f
-            canvas.drawText(x, tabMid - 2f, numStr, 11.5f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
-            canvas.drawText(x, tabMid + 10f, denStr, 11.5f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
+            canvas.drawText(x, tabMid - 0.6f, numStr, 16.4f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
+            canvas.drawText(x, tabMid + 12.8f, denStr, 16.4f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
         }
     }
 
@@ -1203,24 +1259,26 @@ internal object ScoreVectorRenderer {
         val keyChanged = prevMasterBar != null && prevMasterBar.keySignature != bar.masterBar.keySignature
         val keyAccCount = abs(bar.masterBar.keySignature).coerceAtMost(7)
 
+        // After the dots of a repeat.
+        val signaturesX = if (bar.masterBar.isRepeatStart) 15f else 5f
         if (!isFirstInSystem && keyChanged && showStandardNotation && keyAccCount > 0) {
             for ((mid, bass) in listOfNotNull(notationMid to useBassClef, bassTop?.let { it + 4f * NOTATION_STEP to true })) {
                 drawKeySignature(
                     canvas = canvas,
                     keySignature = bar.masterBar.keySignature,
                     useBassClef = bass,
-                    startX = barX + 5f * xScale,
+                    startX = barX + signaturesX * xScale,
                     notationMid = mid,
-                    stepX = 5.8f * xScale,
+                    stepX = 7f * xScale,
                 )
             }
         }
 
         if (tsChanged) {
             val tsX = if (isFirstInSystem) {
-                barX + (30f + keyAccCount * 6f + 8f) * xScale
+                barX + (35f + keyAccCount * 7f) * xScale
             } else {
-                barX + (12f + (if (keyChanged) keyAccCount * 6f else 0f)) * xScale
+                barX + (signaturesX + 9f + (if (keyChanged) keyAccCount * 7f else 0f)) * xScale
             }
             drawTimeSignature(
                 canvas = canvas,
@@ -1362,15 +1420,39 @@ internal object ScoreVectorRenderer {
             val drawn = StaffVoice(
                 beats = voice.beats,
                 beamGroups = voice.beamGroups,
+                tupletSpans = voice.tupletSpans,
                 stemUp = if (fixedStems) upper else null,
                 restMids = voice.beats.map { bl -> if (shared) notationMid - restStep(voice, bl, voices) * NOTATION_STEP else notationMid },
                 centers = voice.beats.map { barOriginX + it.xInBar * xScale + 4.5f * xScale },
                 shifts = voice.beats.map { bl ->
-                    if (bl.plays() && lowerVoices.any { startTogether(it, bl, xScale) && headsClash(it, bl) }) HEAD_RX * 1.55f else 0f
+                    if (bl.plays() && lowerVoices.any { startTogether(it, bl, xScale) && headsClash(it, bl) }) VOICE_SHIFT else 0f
                 },
+                accidentalColumns = voice.beats.map { bl -> accidentalColumns(lowerVoices.filter { startTogether(it, bl, xScale) } + bl) },
             )
             drawStaffVoice(canvas, drawn, notationMid)
         }
+    }
+
+    private fun BeatLayout.sortedNotes(): List<NoteLayout> = notes.sortedBy { it.stavePitch.staffStep }
+
+    private val NoteLayout.drawnStep: Int get() = stavePitch.staffStep.coerceIn(-22, 22)
+
+    /**
+     * The columns, from the heads to the left, of the accidentals of the last of [beats], which start together, from its lowest
+     * note up: for each the first one with room beside the accidentals placed before it.
+     */
+    private fun accidentalColumns(beats: List<BeatLayout>): List<Int> {
+        val columns = mutableListOf<MutableList<Int>>()
+        return beats.map { bl ->
+            bl.sortedNotes().map { nl ->
+                if (nl.stavePitch.accidental == 0) return@map 0
+                val free = columns.indexOfFirst { taken -> taken.none { abs(it - nl.drawnStep) in 1 until ACCIDENTAL_STEPS } }
+                val column = if (free >= 0) free else columns.size
+                if (free < 0) columns.add(mutableListOf())
+                columns[column].add(nl.drawnStep)
+                column
+            }
+        }.last()
     }
 
     /**
@@ -1425,103 +1507,35 @@ internal object ScoreVectorRenderer {
                 val restMid = voice.restMids[bl.beatIndex]
                 drawStandardRest(canvas, beat.duration, cx, restMid)
                 for (dotIdx in 0 until beat.dotCount) {
-                    canvas.drawCircle(cx + 5.5f + dotIdx * 3f, restMid - NOTATION_STEP, 1.1f, fillColor = COLOR_TEXT)
+                    canvas.drawCircle(cx + 6.5f + dotIdx * 3f, restMid - NOTATION_STEP, 1.1f, fillColor = COLOR_TEXT)
                 }
+                val half = restHalfHeight(beat.duration) * NOTATION_STEP
+                voice.reach[bl.beatIndex] = restMid - half to restMid + half
                 continue
             }
             if (beat.isEmpty || bl.notes.isEmpty()) continue
 
-            val accidentalX = voice.centers[bl.beatIndex] - 8.5f
-            val sortedNotes = bl.notes.sortedBy { it.stavePitch.staffStep }
-
-            val minStep = sortedNotes.first().stavePitch.staffStep.coerceIn(-20, 20)
-            val maxStep = sortedNotes.last().stavePitch.staffStep.coerceIn(-20, 20)
-            if (maxStep >= 6) {
-                for (step in 6..maxStep step 2) {
-                    val ly = notationMid - step * NOTATION_STEP
-                    canvas.drawLine(cx - 5.5f, ly, cx + 5.5f, ly, COLOR_LINE, 0.75f)
-                }
-            }
-            if (minStep <= -6) {
-                for (step in -6 downTo minStep step 2) {
-                    val ly = notationMid - step * NOTATION_STEP
-                    canvas.drawLine(cx - 5.5f, ly, cx + 5.5f, ly, COLOR_LINE, 0.75f)
-                }
-            }
-
-            var prevStep: Int? = null
-            var prevOffset = false
-            for (nl in sortedNotes) {
-                val step = nl.stavePitch.staffStep.coerceIn(-22, 22)
-                val nudgeRight = prevStep != null && abs(step - prevStep) == 1 && !prevOffset
-                prevStep = step
-                prevOffset = nudgeRight
-
-                val nx = if (nudgeRight) cx + HEAD_RX * 1.55f else cx
-                val ny = notationMid - step * NOTATION_STEP
-                val noteColor = if (nl.note.isGhost) COLOR_MUTED else COLOR_TEXT
-
-                when (nl.stavePitch.accidental) {
-                    1 -> canvas.drawText(accidentalX, ny + 2.5f, "#", 7.5f, bold = true, color = noteColor)
-                    -1 -> canvas.drawText(accidentalX, ny + 2.5f, "b", 7.5f, bold = true, color = noteColor)
-                    2 -> canvas.drawText(accidentalX, ny + 2.5f, "n", 7.5f, bold = true, color = noteColor)
-                }
-
-                if (nl.note.isDead) {
-                    val r = 2.4f
-                    canvas.drawLine(nx - r, ny - r, nx + r, ny + r, noteColor, 1.0f)
-                    canvas.drawLine(nx - r, ny + r, nx + r, ny - r, noteColor, 1.0f)
-                } else if (bl.isHollow) {
-                    canvas.drawTiltedOval(
-                        cx = nx,
-                        cy = ny,
-                        rx = HEAD_RX,
-                        ry = HEAD_RY,
-                        angleDeg = -18f,
-                        fillColor = COLOR_BG,
-                        strokeColor = noteColor,
-                        strokeWidth = 1.1f,
-                    )
-                } else {
-                    canvas.drawTiltedOval(
-                        cx = nx,
-                        cy = ny,
-                        rx = HEAD_RX,
-                        ry = HEAD_RY,
-                        angleDeg = -18f,
-                        fillColor = noteColor,
-                    )
-                }
-
-                for (dotIdx in 0 until beat.dotCount) {
-                    val dotY = if (step % 2 == 0) ny - NOTATION_STEP * 0.7f else ny
-                    canvas.drawCircle(nx + HEAD_RX + 2.5f + dotIdx * 3f, dotY, 1.1f, fillColor = noteColor)
-                }
-            }
-
+            drawStaffHeads(canvas, voice, bl, notationMid)
             if (bl.beatIndex !in beamedBeatIndices && beat.duration != Duration.WHOLE) {
-                val avgStep = sortedNotes.map { it.stavePitch.staffStep }.average().toFloat()
-                val stemUp = voice.stemUp ?: (avgStep < 0f)
-                val stemX = if (stemUp) cx + HEAD_RX - 0.5f else cx - HEAD_RX + 0.5f
-                val yMin = notationMid - maxStep * NOTATION_STEP
-                val yMax = notationMid - minStep * NOTATION_STEP
-                val stemLen = 16.5f
-                val tipY = if (stemUp) yMin - stemLen else yMax + stemLen
-                val baseY = if (stemUp) yMax else yMin
-                canvas.drawLine(stemX, baseY, stemX, tipY, COLOR_TEXT, 0.9f)
-
+                val (yMin, yMax) = headRange(bl, notationMid)
+                val stemUp = voice.stemUp(listOf(bl))
                 val flags = ScoreLayoutEngine.beamCountForDuration(beat.duration)
-                if (flags > 0) {
-                    val dir = if (stemUp) 1f else -1f
-                    for (i in 0 until flags) {
-                        val fy = tipY + i * 3.0f * dir
-                        canvas.drawQuadCurve(
-                            x0 = stemX,
-                            y0 = fy,
-                            cx = stemX + 4.8f,
-                            cy = fy + 2.4f * dir,
-                            x1 = stemX + 3.6f,
-                            y1 = fy + 6.4f * dir,
+                val stemX = if (stemUp) cx + STEM_X else cx - STEM_X
+                val stemLen = STEM_LENGTH + max(0, flags - 2) * BEAM_STEP
+                val tipY = if (stemUp) min(yMin - stemLen, notationMid) else max(yMax + stemLen, notationMid)
+                canvas.drawLine(stemX, if (stemUp) yMax else yMin, stemX, tipY, COLOR_TEXT, STEM_WIDTH)
+                voice.extendReach(bl, tipY)
+
+                val dir = if (stemUp) 1f else -1f
+                for (i in 0 until flags) {
+                    val fy = tipY + i * BEAM_STEP * dir
+                    // Two strokes that meet at the end: wide at the stem, thin at the tip.
+                    for (from in listOf(0f, 2f)) {
+                        canvas.drawCubicCurve(
+                            x0 = stemX, y0 = fy + from * dir,
+                            c1x = stemX + 0.6f, c1y = fy + (from + 4.5f) * dir,
+                            c2x = stemX + 7f, c2y = fy + 6f * dir,
+                            x1 = stemX + 4.4f, y1 = fy + 13f * dir,
                             color = COLOR_TEXT,
                             strokeWidth = 1.1f,
                         )
@@ -1533,6 +1547,78 @@ internal object ScoreVectorRenderer {
         for (group in voice.beamGroups) {
             drawNotationBeamGroup(canvas, voice, group, notationMid)
         }
+        drawStaffTuplets(canvas, voice)
+    }
+
+    /** The y of the highest and of the lowest head. */
+    private fun headRange(bl: BeatLayout, notationMid: Float): Pair<Float, Float> =
+        notationMid - bl.notes.maxOf { it.drawnStep } * NOTATION_STEP to notationMid - bl.notes.minOf { it.drawnStep } * NOTATION_STEP
+
+    /** Ledger lines, accidentals, heads and dots of a beat. */
+    private fun drawStaffHeads(canvas: ScoreCanvas, voice: StaffVoice, bl: BeatLayout, notationMid: Float) {
+        val duration = bl.beat.duration
+        val cx = voice.headX(bl)
+        val notes = bl.sortedNotes()
+        val headHalf = if (duration == Duration.WHOLE) WHOLE_HEAD_HALF else HEAD_HALF
+        // Of two heads a step apart the upper one stands aside.
+        val nudges = BooleanArray(notes.size)
+        for (i in 1 until notes.size) {
+            nudges[i] = !nudges[i - 1] && notes[i].drawnStep - notes[i - 1].drawnStep == 1
+        }
+        val rightEdge = cx + headHalf + (if (nudges.any { it }) HEAD_NUDGE else 0f)
+
+        for (step in (6..notes.last().drawnStep step 2) + (-6 downTo notes.first().drawnStep step 2)) {
+            val ly = notationMid - step * NOTATION_STEP
+            canvas.drawLine(cx - headHalf - LEDGER_OVERHANG, ly, rightEdge + LEDGER_OVERHANG, ly, COLOR_BARLINE, LEDGER_LINE)
+        }
+
+        for ((i, nl) in notes.withIndex()) {
+            val step = nl.drawnStep
+            val nx = if (nudges[i]) cx + HEAD_NUDGE else cx
+            val ny = notationMid - step * NOTATION_STEP
+            val noteColor = if (nl.note.isGhost) COLOR_MUTED else COLOR_TEXT
+
+            val accidentalX = voice.centers[bl.beatIndex] - headHalf - 4.6f - voice.accidentalColumns[bl.beatIndex][i] * ACCIDENTAL_COLUMN
+            drawAccidental(canvas, nl.stavePitch.accidental, accidentalX, ny, noteColor)
+
+            if (nl.note.isDead) {
+                val r = 3.2f
+                canvas.drawLine(nx - r, ny - r, nx + r, ny + r, noteColor, 1.1f)
+                canvas.drawLine(nx - r, ny + r, nx + r, ny - r, noteColor, 1.1f)
+            } else {
+                when (duration) {
+                    Duration.WHOLE -> canvas.drawTiltedOval(nx, ny, 4.7f, 2.4f, 0f, COLOR_BG, noteColor, 1.4f)
+                    Duration.HALF -> canvas.drawTiltedOval(nx, ny, HEAD_RX - 0.6f, HEAD_RY - 0.6f, HEAD_ANGLE, COLOR_BG, noteColor, 1.2f)
+                    else -> canvas.drawTiltedOval(nx, ny, HEAD_RX, HEAD_RY, HEAD_ANGLE, noteColor)
+                }
+            }
+
+            for (dotIdx in 0 until bl.beat.dotCount) {
+                val dotY = if (step % 2 == 0) ny - NOTATION_STEP * 0.7f else ny
+                canvas.drawCircle(rightEdge + 2.5f + dotIdx * 3f, dotY, 1.1f, fillColor = noteColor)
+            }
+        }
+        val (yMin, yMax) = headRange(bl, notationMid)
+        voice.reach[bl.beatIndex] = yMin - NOTATION_STEP to yMax + NOTATION_STEP
+    }
+
+    /** The number and bracket of each tuplet, on the side its stems point to. */
+    private fun drawStaffTuplets(canvas: ScoreCanvas, voice: StaffVoice) {
+        for (span in voice.tupletSpans) {
+            val beats = (span.startBeatIndex..span.endBeatIndex).mapNotNull { voice.beats.getOrNull(it) }.filter { it.beatIndex in voice.reach }
+            val lead = beats.firstOrNull { it.plays() } ?: continue
+            val group = voice.beamGroups.firstOrNull { lead.beatIndex in it.startBeatIndex..it.endBeatIndex }
+            val up = voice.stemUp(group?.let { beamedBeats(voice, it) } ?: listOf(lead))
+            val reach = beats.map { voice.reach.getValue(it.beatIndex) }
+            val y = if (up) reach.minOf { it.first } - TUPLET_GAP else reach.maxOf { it.second } + TUPLET_GAP
+            val x1 = voice.headX(beats.first()) - HEAD_HALF
+            val x2 = voice.headX(beats.last()) + HEAD_HALF
+            if (beats.size > 1) {
+                drawTupletBracket(canvas, x1, x2, y, if (up) 3f else -3f, span.enters, 8f)
+            } else {
+                canvas.drawText((x1 + x2) / 2f, y + 2.8f, span.enters.toString(), 8f, bold = true, color = COLOR_MUTED, anchor = TextAnchor.CENTER)
+            }
+        }
     }
 
     private fun beamedBeats(voice: StaffVoice, group: BeamGroup): List<BeatLayout> =
@@ -1540,106 +1626,78 @@ internal object ScoreVectorRenderer {
             .mapNotNull { voice.beats.getOrNull(it) }
             .filter { it.notes.isNotEmpty() && !it.beat.isRest }
 
+    private fun averageStep(beats: List<BeatLayout>): Float = beats.flatMap { it.notes }.map { it.stavePitch.staffStep }.average().toFloat()
+
+    private fun StaffVoice.stemUp(beats: List<BeatLayout>): Boolean = stemUp ?: (averageStep(beats) < 0f)
+
     private fun drawNotationBeamGroup(canvas: ScoreCanvas, voice: StaffVoice, group: BeamGroup, notationMid: Float) {
         val beatsInGroup = beamedBeats(voice, group)
         if (beatsInGroup.size < 2) return
 
-        val avgStep = beatsInGroup.flatMap { it.notes }.map { it.stavePitch.staffStep }.average().toFloat()
-        val stemUp = voice.stemUp ?: (avgStep < 0f)
-        val stemOffset = if (stemUp) HEAD_RX - 0.5f else -HEAD_RX + 0.5f
-
+        val stemUp = voice.stemUp(beatsInGroup)
+        val stemOffset = if (stemUp) STEM_X else -STEM_X
         val firstBeat = beatsInGroup.first()
         val lastBeat = beatsInGroup.last()
-        val firstAvg = firstBeat.notes.map { it.stavePitch.staffStep }.average().toFloat()
-        val lastAvg = lastBeat.notes.map { it.stavePitch.staffStep }.average().toFloat()
-        val rawSlope = ((firstAvg - lastAvg) * NOTATION_STEP * 0.35f).coerceIn(-5f, 5f)
+        val rawSlope = ((averageStep(listOf(firstBeat)) - averageStep(listOf(lastBeat))) * NOTATION_STEP).coerceIn(-STAFF_SPACE, STAFF_SPACE)
 
         val x0 = voice.headX(firstBeat) + stemOffset
         val x1 = voice.headX(lastBeat) + stemOffset
         val dx = (x1 - x0).coerceAtLeast(1f)
 
-        val minStemLen = 15f
+        val minStemLen = BEAMED_STEM_LENGTH + max(0, group.maxBeams - 2) * BEAM_STEP
         var beamY0 = if (stemUp) Float.POSITIVE_INFINITY else Float.NEGATIVE_INFINITY
         for (bl in beatsInGroup) {
-            val bx = voice.headX(bl) + stemOffset
-            val t = (bx - x0) / dx
-            val slopeAtB = rawSlope * t
-            val minNoteY = notationMid - bl.notes.maxOf { it.stavePitch.staffStep.coerceIn(-22, 22) } * NOTATION_STEP
-            val maxNoteY = notationMid - bl.notes.minOf { it.stavePitch.staffStep.coerceIn(-22, 22) } * NOTATION_STEP
+            val slopeAtB = rawSlope * ((voice.headX(bl) + stemOffset - x0) / dx)
+            val (yMin, yMax) = headRange(bl, notationMid)
             beamY0 = if (stemUp) {
-                min(beamY0, minNoteY - minStemLen - slopeAtB)
+                min(beamY0, min(yMin - minStemLen, notationMid) - slopeAtB)
             } else {
-                max(beamY0, maxNoteY + minStemLen - slopeAtB)
+                max(beamY0, max(yMax + minStemLen, notationMid) - slopeAtB)
             }
         }
-        val beamY1 = beamY0 + rawSlope
 
         for (bl in beatsInGroup) {
             val bx = voice.headX(bl) + stemOffset
-            val t = (bx - x0) / dx
-            val by = beamY0 + (beamY1 - beamY0) * t
-            val startY = if (stemUp) {
-                notationMid - bl.notes.minOf { it.stavePitch.staffStep.coerceIn(-22, 22) } * NOTATION_STEP
-            } else {
-                notationMid - bl.notes.maxOf { it.stavePitch.staffStep.coerceIn(-22, 22) } * NOTATION_STEP
-            }
-            canvas.drawLine(bx, startY, bx, by, COLOR_TEXT, 0.9f)
+            val by = beamY0 + rawSlope * ((bx - x0) / dx)
+            val (yMin, yMax) = headRange(bl, notationMid)
+            canvas.drawLine(bx, if (stemUp) yMax else yMin, bx, by, COLOR_TEXT, STEM_WIDTH)
+            voice.extendReach(bl, if (stemUp) by - BEAM_THICKNESS / 2f else by + BEAM_THICKNESS / 2f)
         }
 
-        val beamThickness = 2.1f
-        val beamSpacing = 3.2f
-        val dir = if (stemUp) 1f else -1f
-        canvas.drawLine(x0, beamY0, x1, beamY1, COLOR_TEXT, beamThickness)
-
-        for (level in 2..group.maxBeams) {
-            val yShift = (level - 1) * beamSpacing * dir
-            var runStart: Int? = null
-            for (idx in beatsInGroup.indices) {
-                val bc = ScoreLayoutEngine.beamCountForDuration(beatsInGroup[idx].beat.duration)
-                if (bc >= level) {
-                    if (runStart == null) runStart = idx
-                } else if (runStart != null) {
-                    drawNotationSubBeam(
-                        canvas, voice, beatsInGroup, runStart, idx - 1,
-                        x0, dx, beamY0, beamY1, yShift, stemOffset, beamThickness * 0.85f,
-                    )
-                    runStart = null
+        for (level in 1..group.maxBeams) {
+            val yShift = (level - 1) * BEAM_STEP * (if (stemUp) 1f else -1f)
+            for ((start, end) in beamRuns(beatsInGroup, level)) {
+                val sx = voice.headX(beatsInGroup[start]) + stemOffset
+                val ex = if (end > start) {
+                    voice.headX(beatsInGroup[end]) + stemOffset
+                } else if (start == 0) {
+                    sx + 7f
+                } else {
+                    sx - 7f
                 }
-            }
-            if (runStart != null) {
-                drawNotationSubBeam(
-                    canvas, voice, beatsInGroup, runStart, beatsInGroup.lastIndex,
-                    x0, dx, beamY0, beamY1, yShift, stemOffset, beamThickness * 0.85f,
-                )
+                val sy = beamY0 + rawSlope * ((sx - x0) / dx) + yShift
+                val ey = beamY0 + rawSlope * ((ex - x0) / dx) + yShift
+                // To the outer edges of the stems.
+                val edge = if (ex > sx) STEM_WIDTH / 2f else -STEM_WIDTH / 2f
+                canvas.drawBeam(sx - edge, sy, ex + edge, ey, COLOR_TEXT, BEAM_THICKNESS)
             }
         }
     }
 
-    private fun drawNotationSubBeam(
-        canvas: ScoreCanvas,
-        voice: StaffVoice,
-        beatsInGroup: List<BeatLayout>,
-        startIdx: Int,
-        endIdx: Int,
-        x0: Float,
-        dx: Float,
-        beamY0: Float,
-        beamY1: Float,
-        yShift: Float,
-        stemOffset: Float,
-        thickness: Float,
-    ) {
-        val sx = voice.headX(beatsInGroup[startIdx]) + stemOffset
-        val ex = if (endIdx > startIdx) {
-            voice.headX(beatsInGroup[endIdx]) + stemOffset
-        } else if (startIdx == 0) {
-            sx + 5.5f
-        } else {
-            sx - 5.5f
+    /** Runs of consecutive beats with at least [level] beams, as first and last index. */
+    private fun beamRuns(beats: List<BeatLayout>, level: Int): List<Pair<Int, Int>> {
+        val runs = mutableListOf<Pair<Int, Int>>()
+        var start = -1
+        for (i in 0..beats.size) {
+            val beamed = i < beats.size && ScoreLayoutEngine.beamCountForDuration(beats[i].beat.duration) >= level
+            if (beamed && start < 0) {
+                start = i
+            } else if (!beamed && start >= 0) {
+                runs.add(start to i - 1)
+                start = -1
+            }
         }
-        val sy = beamY0 + (beamY1 - beamY0) * ((sx - x0) / dx) + yShift
-        val ey = beamY0 + (beamY1 - beamY0) * ((ex - x0) / dx) + yShift
-        canvas.drawLine(sx, sy, ex, ey, COLOR_TEXT, thickness)
+        return runs
     }
 
     private fun drawStandardRest(
@@ -1649,24 +1707,24 @@ internal object ScoreVectorRenderer {
         notationMid: Float,
     ) {
         when (duration) {
-            Duration.WHOLE -> canvas.drawRect(cx - 3.5f, notationMid - 2f * NOTATION_STEP, 7f, 2.6f, fillColor = COLOR_TEXT)
-            Duration.HALF -> canvas.drawRect(cx - 3.5f, notationMid - 2.6f, 7f, 2.6f, fillColor = COLOR_TEXT)
+            Duration.WHOLE -> canvas.drawRect(cx - 3.8f, notationMid - STAFF_SPACE, 7.6f, 3.2f, fillColor = COLOR_TEXT)
+            Duration.HALF -> canvas.drawRect(cx - 3.8f, notationMid - 3.2f, 7.6f, 3.2f, fillColor = COLOR_TEXT)
             Duration.QUARTER -> {
-                canvas.drawLine(cx - 1.5f, notationMid - 5.5f, cx + 2.0f, notationMid - 2.0f, COLOR_TEXT, 1.3f)
-                canvas.drawLine(cx + 2.0f, notationMid - 2.0f, cx - 1.5f, notationMid + 1.2f, COLOR_TEXT, 1.3f)
-                canvas.drawLine(cx - 1.5f, notationMid + 1.2f, cx + 1.5f, notationMid + 4.2f, COLOR_TEXT, 1.3f)
-                canvas.drawQuadCurve(cx + 1.5f, notationMid + 4.2f, cx - 2.0f, notationMid + 4.0f, cx - 0.8f, notationMid + 6.4f, COLOR_TEXT, 1.3f)
+                canvas.drawLine(cx - 2.2f, notationMid - 8.2f, cx + 2.4f, notationMid - 3f, COLOR_TEXT, 1.4f)
+                canvas.drawLine(cx + 2.4f, notationMid - 3f, cx - 1.6f, notationMid + 1.6f, COLOR_TEXT, 2.6f)
+                canvas.drawLine(cx - 1.6f, notationMid + 1.6f, cx + 2.8f, notationMid + 6.2f, COLOR_TEXT, 1.4f)
+                canvas.drawQuadCurve(cx + 2.8f, notationMid + 6.2f, cx - 4.4f, notationMid + 4.2f, cx - 0.4f, notationMid + 9f, COLOR_TEXT, 1.6f)
             }
             else -> {
                 val hooks = ScoreLayoutEngine.beamCountForDuration(duration).coerceAtLeast(1)
-                val topY = notationMid - 4f
-                val botY = notationMid + 5f
-                canvas.drawLine(cx + 1.6f, topY, cx - 1.6f, botY, COLOR_TEXT, 1.1f)
+                val half = 5.5f + (hooks - 1) * 2.4f
+                val topY = notationMid - half
+                canvas.drawLine(cx + 2.6f, topY, cx - 2.6f, notationMid + half, COLOR_TEXT, 1.1f)
                 for (i in 0 until hooks) {
-                    val hy = topY + i * 2.8f
-                    val hx = cx + 1.6f - i * 0.9f
-                    canvas.drawCircle(hx - 2.0f, hy + 0.4f, 1.3f, fillColor = COLOR_TEXT)
-                    canvas.drawLine(hx - 2.0f, hy + 0.8f, hx, hy, COLOR_TEXT, 1.0f)
+                    val hy = topY + i * 4.8f
+                    val hx = cx + 2.6f - 2.6f * (i * 4.8f) / half
+                    canvas.drawCircle(hx - 4.2f, hy + 0.9f, 1.6f, fillColor = COLOR_TEXT)
+                    canvas.drawQuadCurve(hx - 4.2f, hy + 2f, hx - 1.4f, hy + 3.2f, hx, hy, COLOR_TEXT, 1f)
                 }
             }
         }
@@ -1896,29 +1954,11 @@ internal object ScoreVectorRenderer {
 
             for (level in 2..group.maxBeams) {
                 val ly = beamY - (level - 1) * beamStep
-                var runStart: Int? = null
-                for (idx in beats.indices) {
-                    val bc = ScoreLayoutEngine.beamCountForDuration(beats[idx].beat.duration)
-                    if (bc >= level) {
-                        if (runStart == null) runStart = idx
-                    } else if (runStart != null) {
-                        val sx = barOriginX + beats[runStart].xInBar * xScale + 4.5f * xScale
-                        val ex = if (idx - 1 > runStart) {
-                            barOriginX + beats[idx - 1].xInBar * xScale + 4.5f * xScale
-                        } else if (runStart == 0) {
-                            sx + 5.5f
-                        } else {
-                            sx - 5.5f
-                        }
-                        canvas.drawLine(sx, ly, ex, ly, COLOR_TEXT, beamThickness * 0.85f)
-                        runStart = null
-                    }
-                }
-                if (runStart != null) {
-                    val sx = barOriginX + beats[runStart].xInBar * xScale + 4.5f * xScale
-                    val ex = if (beats.lastIndex > runStart) {
-                        barOriginX + beats.last().xInBar * xScale + 4.5f * xScale
-                    } else if (runStart == 0) {
+                for ((start, end) in beamRuns(beats, level)) {
+                    val sx = barOriginX + beats[start].xInBar * xScale + 4.5f * xScale
+                    val ex = if (end > start) {
+                        barOriginX + beats[end].xInBar * xScale + 4.5f * xScale
+                    } else if (start == 0) {
                         sx + 5.5f
                     } else {
                         sx - 5.5f
@@ -1941,21 +1981,24 @@ internal object ScoreVectorRenderer {
             val last = voice.beats.getOrNull(span.endBeatIndex) ?: continue
             val x1 = barOriginX + first.xInBar * xScale + 1.5f
             val x2 = barOriginX + last.xInBar * xScale + 7.5f * xScale
-            if (x2 <= x1) continue
-            val midX = (x1 + x2) / 2f
-            val label = span.enters.toString()
-            val gapHalf = estimateTextWidth(label, 6.5f) / 2f + 2f
-
-            canvas.drawLine(x1, y - 3f, x1, y, COLOR_MUTED, 0.75f)
-            canvas.drawLine(x2, y - 3f, x2, y, COLOR_MUTED, 0.75f)
-            if (midX - gapHalf > x1) {
-                canvas.drawLine(x1, y, midX - gapHalf, y, COLOR_MUTED, 0.75f)
-            }
-            if (x2 > midX + gapHalf) {
-                canvas.drawLine(midX + gapHalf, y, x2, y, COLOR_MUTED, 0.75f)
-            }
-            canvas.drawText(midX, y + 2.2f, label, 6.5f, bold = true, color = COLOR_MUTED, anchor = TextAnchor.CENTER)
+            if (x2 > x1) drawTupletBracket(canvas, x1, x2, y, -3f, span.enters, 6.5f)
         }
+    }
+
+    /** A line at [y] broken around the number, its ends turned by [hook]. */
+    private fun drawTupletBracket(canvas: ScoreCanvas, x1: Float, x2: Float, y: Float, hook: Float, enters: Int, fontSize: Float) {
+        val midX = (x1 + x2) / 2f
+        val label = enters.toString()
+        val gapHalf = estimateTextWidth(label, fontSize) / 2f + 2f
+        canvas.drawLine(x1, y + hook, x1, y, COLOR_MUTED, 0.75f)
+        canvas.drawLine(x2, y + hook, x2, y, COLOR_MUTED, 0.75f)
+        if (midX - gapHalf > x1) {
+            canvas.drawLine(x1, y, midX - gapHalf, y, COLOR_MUTED, 0.75f)
+        }
+        if (x2 > midX + gapHalf) {
+            canvas.drawLine(midX + gapHalf, y, x2, y, COLOR_MUTED, 0.75f)
+        }
+        canvas.drawText(midX, y + fontSize * 0.35f, label, fontSize, bold = true, color = COLOR_MUTED, anchor = TextAnchor.CENTER)
     }
 
     private fun drawBend(canvas: ScoreCanvas, note: Note, startX: Float, startY: Float) {

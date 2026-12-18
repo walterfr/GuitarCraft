@@ -100,6 +100,12 @@ impl Canvas {
                 let s = format!("{} m {} l S\n", self.xy(x1, y1), self.xy(x2, y2));
                 self.push(&s);
             }
+            Op::Beam { x1, y1, x2, y2, color, width } => {
+                self.paint(Some(color), None);
+                let h = width / 2.0;
+                let s = format!("{} m {} l {} l {} l h f\n", self.xy(x1, y1 - h), self.xy(x2, y2 - h), self.xy(x2, y2 + h), self.xy(x1, y1 + h));
+                self.push(&s);
+            }
             Op::Circle { cx, cy, radius, fill, stroke } => self.oval(cx, cy, radius, radius, 0.0, fill, stroke),
             Op::Oval { cx, cy, rx, ry, angle_deg, fill, stroke } => self.oval(cx, cy, rx, ry, angle_deg, fill, stroke),
             Op::Quad { x0, y0, cx, cy, x1, y1, color, width } => {

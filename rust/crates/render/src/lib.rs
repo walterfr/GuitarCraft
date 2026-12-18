@@ -64,6 +64,15 @@ pub enum Op {
         color: u32,
         width: f32,
     },
+    /// A thick line with upright ends; `width` is measured upright.
+    Beam {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        color: u32,
+        width: f32,
+    },
     Circle {
         cx: f32,
         cy: f32,
@@ -123,6 +132,7 @@ impl Op {
                 Self::Rect { x: x * s, y: y * s, width: width * s, height: height * s, fill, stroke: outline(stroke) }
             }
             Self::Line { x1, y1, x2, y2, color, width } => Self::Line { x1: x1 * s, y1: y1 * s, x2: x2 * s, y2: y2 * s, color, width: width * s },
+            Self::Beam { x1, y1, x2, y2, color, width } => Self::Beam { x1: x1 * s, y1: y1 * s, x2: x2 * s, y2: y2 * s, color, width: width * s },
             Self::Circle { cx, cy, radius, fill, stroke } => {
                 Self::Circle { cx: cx * s, cy: cy * s, radius: radius * s, fill, stroke: outline(stroke) }
             }
