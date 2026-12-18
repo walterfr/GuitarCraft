@@ -32,6 +32,8 @@ const OCTAVE_SIGN_TREBLE_STEPS: f32 = 9.0;
 const OCTAVE_SIGN_BASS_STEPS: f32 = 6.2;
 /// How far notes may reach above the top staff line before the marks there rise.
 const MARKS_FREE: f32 = 3.0;
+/// How far notes may reach below the bottom staff line before the tablature there drops.
+const TAB_FREE: f32 = NOTATION_TO_TAB_GAP - 4.0;
 const GRAND_STAFF_GAP: f32 = 16.0;
 const TAB_LINE_SPACING: f32 = 8.5;
 const BELOW_SPACE: f32 = 34.0;
@@ -312,6 +314,8 @@ struct Placed<'a> {
     above_space: f32,
     /// How far the marks above the staff rise to clear the notes.
     rise: f32,
+    /// How far the tablature moves down to clear the notes.
+    drop: f32,
     system: &'a SystemLayout<'a>,
     width: f32,
     x_scale: f32,
@@ -398,7 +402,7 @@ impl<'a> Strip<'a> {
         self.diagrams && bar.beats.iter().any(|bl| bl.beat.chord_name.as_deref().and_then(find_chord_diagram).is_some())
     }
 
-    fn above_space(&self, system: &SystemLayout<'_>) -> f32 {
+    fn above_space(&self, system: &SystemLayout<'_>, rise: f32) -> f32 {
         let directions = self.is_first && system.bars.iter().any(|b| !b.master_bar.directions.is_empty());
         let tempo = system.bars.iter().flat_map(|b| &b.beats).any(|bl| bl.beat.automation.is_some_and(|a| a.tempo_bpm.is_some()));
         let decorated = || {
@@ -415,27 +419,32 @@ impl<'a> Strip<'a> {
             20.0
         };
         let space = if system.bars.iter().any(|b| self.has_diagram(b)) { space + DIAGRAM_SHIFT } else { space };
-        let space = space + self.rise(system);
+        let space = space + rise;
         if self.heading.is_some() { space + HEADING_HEIGHT } else { space }
     }
 
-    /// How far the notes of `system` reach above its top staff line past what the marks there leave free: the notes are
-    /// drawn on a staff whose top line is at 0, at a scale of 1, and their highest ink is taken.
-    fn rise(&self, system: &SystemLayout<'_>) -> f32 {
+    /// How far the notes of `system` reach above its top staff line past what the marks there leave free, and below its
+    /// bottom one past what the tablature leaves free: they are drawn with the top line at 0, at a scale of 1, and their
+    /// outermost ink is taken.
+    fn notes_reach(&self, system: &SystemLayout<'_>) -> (f32, f32) {
         if !self.standard {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let mut p = Painter::default();
         let cue = GraceCtx { track: self.track, bass_clef: self.layout.use_bass_clef, octave_clef: self.layout.octave_clef, enabled: self.cues };
         let mid = 4.0 * NOTATION_STEP;
+        let bass_top = NOTATION_HEIGHT + GRAND_STAFF_GAP;
         for bar in system.bars.iter().filter(|b| self.rest_bars(b).is_none()) {
             if self.grand_staff {
                 notation_bar(&mut p, &bar.on_staff(false), (0.0, 1.0), mid, true, &cue);
+                notation_bar(&mut p, &bar.on_staff(true), (0.0, 1.0), bass_top + mid, true, &cue);
             } else {
                 notation_bar(&mut p, bar, (0.0, 1.0), mid, false, &cue);
             }
         }
-        (-p.ops.iter().map(ink_top).fold(0.0, f32::min) - MARKS_FREE).max(0.0)
+        let (top, bottom) = p.ops.iter().map(ink_extent).fold((0.0, 0.0), |(top, bottom): (f32, f32), (from, to)| (top.min(from), bottom.max(to)));
+        let notation_bottom = if self.grand_staff { bass_top } else { 0.0 } + NOTATION_HEIGHT;
+        ((-top - MARKS_FREE).max(0.0), (bottom - notation_bottom - TAB_FREE).max(0.0))
     }
 
     fn tab_height(&self) -> f32 {
@@ -456,20 +465,23 @@ impl<'a> Strip<'a> {
         } else {
             NOTATION_HEIGHT + NOTATION_TO_TAB_GAP
         };
-        self.above_space(system) + notation_block + self.tab_height() + BELOW_SPACE + self.dynamics_row(system) + fu(self.lyrics.len()) * LYRIC_ROW
+        let (rise, drop) = self.notes_reach(system);
+        let rows = self.dynamics_row(system) + fu(self.lyrics.len()) * LYRIC_ROW;
+        self.above_space(system, rise) + notation_block + self.tab_height() + BELOW_SPACE + rows + drop
     }
 
     /// `system` with its top at `y_top`, shrunk to `max_width` when it is wider.
     fn place(&self, system: &'a SystemLayout<'a>, y_top: f32, max_width: f32) -> Placed<'a> {
         let x_scale = if system.width > max_width && system.width > 0.0 { max_width / system.width } else { 1.0 };
-        Placed { y_top, above_space: self.above_space(system), rise: self.rise(system), system, width: system.width * x_scale, x_scale }
+        let (rise, drop) = self.notes_reach(system);
+        Placed { y_top, above_space: self.above_space(system, rise), rise, drop, system, width: system.width * x_scale, x_scale }
     }
 
     fn staves(&self, sys: &Placed<'_>) -> Staves {
         let top = sys.y_top + sys.above_space;
         let bass_top = self.grand_staff.then_some(top + NOTATION_HEIGHT + GRAND_STAFF_GAP);
         let notation_bottom = bass_top.unwrap_or(top) + NOTATION_HEIGHT;
-        let tab_top = if self.standard { notation_bottom + NOTATION_TO_TAB_GAP } else { top };
+        let tab_top = if self.standard { notation_bottom + NOTATION_TO_TAB_GAP + sys.drop } else { top };
         Staves { top, marks: top - sys.rise, notation_mid: top + 4.0 * NOTATION_STEP, bass_top, tab_top, tab_bottom: tab_top + self.tab_height() }
     }
 
@@ -740,17 +752,17 @@ impl<'a> Strip<'a> {
     }
 }
 
-/// The highest y `op` reaches: its top for a shape, the top of its control points for a curve, three quarters of its
-/// size above the baseline for text.
-fn ink_top(op: &Op) -> f32 {
+/// The highest and lowest y `op` reaches: the edges of a shape, the outermost control points of a curve, from three
+/// quarters of its size above the baseline to a quarter below it for text.
+fn ink_extent(op: &Op) -> (f32, f32) {
     match *op {
-        Op::Rect { y, .. } => y,
-        Op::Line { y1, y2, width, .. } => y1.min(y2) - width / 2.0,
-        Op::Circle { cy, radius, .. } => cy - radius,
-        Op::Oval { cy, rx, ry, .. } => cy - rx.max(ry),
-        Op::Quad { y0, cy, y1, .. } => y0.min(cy).min(y1),
-        Op::Cubic { y0, c1y, c2y, y1, .. } => y0.min(c1y).min(c2y.min(y1)),
-        Op::Text { baseline_y, font_size, .. } => baseline_y - font_size * 0.75,
+        Op::Rect { y, height, .. } => (y, y + height),
+        Op::Line { y1, y2, width, .. } => (y1.min(y2) - width / 2.0, y1.max(y2) + width / 2.0),
+        Op::Circle { cy, radius, .. } => (cy - radius, cy + radius),
+        Op::Oval { cy, rx, ry, .. } => (cy - rx.max(ry), cy + rx.max(ry)),
+        Op::Quad { y0, cy, y1, .. } => (y0.min(cy).min(y1), y0.max(cy).max(y1)),
+        Op::Cubic { y0, c1y, c2y, y1, .. } => (y0.min(c1y).min(c2y.min(y1)), y0.max(c1y).max(c2y.max(y1))),
+        Op::Text { baseline_y, font_size, .. } => (baseline_y - font_size * 0.75, baseline_y + font_size * 0.25),
     }
 }
 
@@ -914,6 +926,45 @@ fn is_hollow(beat: &Beat) -> bool {
     matches!(beat.duration, Duration::Whole | Duration::Half)
 }
 
+/// The tick each beat starts at in the bar, then the tick the last one ends at.
+fn starts(beats: &[BeatLayout<'_>]) -> Vec<i32> {
+    std::iter::once(0)
+        .chain(beats.iter().scan(0, |tick, bl| {
+            *tick += bl.ticks;
+            Some(*tick)
+        }))
+        .collect()
+}
+
+/// The staff step a rest of a shared bar is centred on: its ink 2 steps clear of the heads other voices sound while it
+/// lasts, above them for voices 1 and 3 and below for 2 and 4, at least 4 steps from the middle line, on a line (even step).
+fn rest_step(voice: Voice<'_, '_>, rest: &BeatLayout<'_>, voices: &[Voice<'_, '_>]) -> i32 {
+    let from = starts(voice.beats).get(rest.beat_index).copied().unwrap_or(0);
+    let to = from + rest.ticks;
+    let steps: Vec<i32> = voices
+        .iter()
+        .filter(|other| other.index != voice.index)
+        .flat_map(|other| other.beats.iter().zip(starts(other.beats)))
+        .filter(|&(bl, start)| plays(bl) && start < to && start + bl.ticks > from)
+        .flat_map(|(bl, _)| bl.notes.iter().map(step_of))
+        .collect();
+    let upper = voice.index.is_multiple_of(2);
+    let clear = 2 + rest_half_height(rest.beat.duration);
+    let step = if upper { steps.iter().max().map_or(4, |s| s + clear).max(4) } else { steps.iter().min().map_or(-4, |s| s - clear).min(-4) };
+    if step % 2 == 0 { step } else { step + if upper { 1 } else { -1 } }
+}
+
+/// How far a rest reaches from its centre, in staff steps.
+const fn rest_half_height(duration: Duration) -> i32 {
+    match duration {
+        Duration::Whole | Duration::Half => 1,
+        Duration::Eighth => 2,
+        Duration::Quarter | Duration::Sixteenth => 3,
+        Duration::ThirtySecond => 4,
+        Duration::SixtyFourth => 5,
+    }
+}
+
 /// Whether heads of the two beats touch: a step apart, or on the same step and not alike.
 fn heads_clash(a: &BeatLayout<'_>, b: &BeatLayout<'_>) -> bool {
     let shape = |n: &NoteLayout<'_>| (n.note.is_dead, n.is_percussion.then(|| percussion_piece(n.midi_pitch).note_head));
@@ -932,8 +983,8 @@ struct StaffVoice<'b, 'a> {
     voice: Voice<'b, 'a>,
     /// The fixed stem direction; none follows the notes.
     stem_up: Option<bool>,
-    /// The y its rests are centred on.
-    rest_mid: f32,
+    /// The y each rest beat is centred on.
+    rest_mids: Vec<f32>,
     /// The centre x of each beat, and how far its heads and stem stand right of it to clear another voice.
     places: Vec<(f32, f32)>,
 }
@@ -975,7 +1026,7 @@ fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, (origin_x, x_scale): (f32,
         let drawn = StaffVoice {
             voice,
             stem_up: fixed_stems.then_some(upper),
-            rest_mid: if shared { mid - if upper { 4.0 } else { -4.0 } * NOTATION_STEP } else { mid },
+            rest_mids: voice.beats.iter().map(|bl| if shared { mid - fl(rest_step(voice, bl, &voices)) * NOTATION_STEP } else { mid }).collect(),
             places: voice.beats.iter().map(place).collect(),
         };
         staff_voice(p, bar, &drawn, mid, cue);
@@ -995,9 +1046,10 @@ fn staff_voice(p: &mut Painter, bar: &BarLayout<'_>, voice: &StaffVoice<'_, '_>,
         let (center, shift) = voice.places[bl.beat_index];
         let cx = center + shift;
         if beat.is_rest {
-            standard_rest(p, beat.duration, cx, voice.rest_mid);
+            let rest_mid = voice.rest_mids.get(bl.beat_index).copied().unwrap_or(mid);
+            standard_rest(p, beat.duration, cx, rest_mid);
             for d in 0..beat.dot_count() {
-                p.dot(cx + 5.5 + f32::from(d) * 3.0, voice.rest_mid - NOTATION_STEP, 1.1, COLOR_TEXT);
+                p.dot(cx + 5.5 + f32::from(d) * 3.0, rest_mid - NOTATION_STEP, 1.1, COLOR_TEXT);
             }
             continue;
         }
