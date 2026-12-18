@@ -10,6 +10,7 @@ import com.guitarcraft.app.notationRise
 import com.guitarcraft.app.placeFret
 import com.guitarcraft.app.rhythmVoice
 import com.guitarcraft.app.staffVoices
+import com.guitarcraft.app.tabDrop
 import com.guitarcraft.app.tabBeats
 import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.BeamGroup
@@ -154,6 +155,8 @@ internal data class PngPlacedSystem(
     val xScale: Float,
     /** How far the marks above the staff move up over notes that rise above it (also in [aboveSpace]). */
     val rise: Float = 0f,
+    /** How far the tablature moves down to stay clear of low notation. */
+    val drop: Float = 0f,
 )
 
 internal data class PngScoreDocument(
@@ -275,12 +278,13 @@ internal object ScorePngRenderer {
                     bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
             }
             val rise = if (includeStandardNotation) max(0f, sys.bars.notationRise(NOTATION_STEP, STEM_LEN) - 3f) else 0f
+            val drop = if (includeStandardNotation) sys.bars.tabDrop(NOTATION_STEP, STEM_LEN, NOTATION_TO_TAB_GAP, grandStaff) else 0f
             val aboveSpace = rise + when {
                 hasDirectionsOrTempo -> 36f
                 hasTopDecorations -> 30f
                 else -> 22f
             }
-            val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE +
+            val sysHeight = aboveSpace + notationBlock + drop + tabHeight + BELOW_SPACE +
                 (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
             val xScale = if (sys.width > CONTENT_WIDTH && sys.width > 0f) {
                 CONTENT_WIDTH / sys.width
@@ -298,6 +302,7 @@ internal object ScorePngRenderer {
                     width = sys.width * xScale,
                     xScale = xScale,
                     rise = rise,
+                    drop = drop,
                 ),
             )
             cursorY += sysHeight
@@ -367,7 +372,7 @@ internal object ScorePngRenderer {
             val notationMid = notationTop + 4f * NOTATION_STEP
             val bassTop = if (doc.grandStaff) notationTop + NOTATION_HEIGHT + GRAND_STAFF_GAP else null
             val notationBottom = (bassTop ?: notationTop) + NOTATION_HEIGHT
-            val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP else staffTop
+            val tabTop = if (doc.showStandardNotation) notationBottom + NOTATION_TO_TAB_GAP + sys.drop else staffTop
             val tabBottom = tabTop + tabHeight
 
             renderSystem(
@@ -1053,7 +1058,6 @@ internal object ScorePngRenderer {
             }
         }
         val headRy = 2.2f
-        val restMid = notationMid - voice.restSteps * NOTATION_STEP
 
         for (bl in voice.beats) {
             val beat = bl.beat
@@ -1061,6 +1065,7 @@ internal object ScorePngRenderer {
             val accidentalX = (if (bl.beatIndex in voice.movedBeats) cx - headShift else cx) - 8.5f
 
             if (beat.isRest) {
+                val restMid = notationMid - voice.restStep(bl.beatIndex) * NOTATION_STEP
                 drawStandardRest(canvas, beat.duration, cx, restMid)
                 for (dotIdx in 0 until beat.dotCount) {
                     canvas.drawCircle(cx + 5.5f + dotIdx * 3f, restMid - NOTATION_STEP, 1.1f, fillColor = COLOR_TEXT)

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.guitarcraft.edit.ScoreCursor
 import com.guitarcraft.export.ScorePngExporter
+import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
 import com.guitarcraft.layout.onStaff
 import com.guitarcraft.model.Bar
@@ -101,6 +102,27 @@ class ScoreVoicesTest {
         assertEquals(true to false, first.stemUp to second.stemUp)
         // On the bass staff of a grand staff nobody plays, so nothing is forced there.
         assertEquals(listOf(null), bar.onStaff(bass = true).staffVoices(grandStaff = true, headShift = 5f).map { it.stemUp })
+    }
+
+    @Test
+    fun lowerVoiceRestFitsBetweenALowHeadOfTheUpperVoiceAndTheTablature() {
+        fun bar(upperString: Int): BarLayout {
+            val upper = Voice(listOf(Beat(Duration.WHOLE, notes = listOf(Note(string = upperString, fret = 0)))))
+            val lower = Voice(listOf(Beat(Duration.QUARTER, isRest = true), Beat(Duration.HALF, notes = listOf(Note(string = 4, fret = 2)))))
+            val s = score(upper, lower)
+            return ScoreLayoutEngine().layout(s, s.tracks[0]).systems.first().bars.first()
+        }
+        val step = 3f
+        val gap = 30f
+        fun drop(bar: BarLayout) = listOf(bar).tabDrop(step, stemLen = 18f, gap = gap, grandStaff = false)
+        val low = bar(upperString = 6)
+        val (first, second) = low.staffVoices(grandStaff = false, headShift = 5f)
+        val rest = second.restStep(second.beats[0].beatIndex)
+        val quarterRestHalf = 3
+        assertTrue(rest + quarterRestHalf < noteStaffStep(first.beats[0].notes[0]) - 1)
+        val topTabLine = -4 - (gap + drop(low)) / step
+        assertTrue(rest - quarterRestHalf > topTabLine)
+        assertEquals(0f, drop(bar(upperString = 1)))
     }
 
     @Test

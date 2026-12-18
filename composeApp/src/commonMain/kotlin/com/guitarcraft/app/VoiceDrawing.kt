@@ -6,10 +6,12 @@ import com.guitarcraft.layout.BeatLayout
 import com.guitarcraft.layout.NoteLayout
 import com.guitarcraft.layout.PercussionMap
 import com.guitarcraft.layout.VoiceLayout
+import com.guitarcraft.layout.onStaff
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.Note
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 // What the screen, the PNG and the printed page share to draw voices 2 to 4 and dynamics.
 
@@ -76,11 +78,39 @@ internal class StaffVoice(
     val beamGroups: List<BeamGroup>,
     /** Stem direction, or null to choose it by pitch. */
     val stemUp: Boolean?,
-    /** Staff steps the rests move up. */
-    val restSteps: Int,
+    /** Staff steps each rest moves up, by beat index. */
+    private val restSteps: Map<Int, Int>,
     /** Beats already moved right by the head shift, because they touch a head of another voice; their accidentals stay. */
     val movedBeats: Set<Int>,
-)
+) {
+    fun restStep(beatIndex: Int): Int = restSteps[beatIndex] ?: 0
+}
+
+/** Start and end tick in the bar of each beat of a voice. */
+private fun List<BeatLayout>.spans(): List<Pair<BeatLayout, IntRange>> {
+    var tick = 0
+    return map { b -> b to (tick until tick + b.ticks).also { tick += b.ticks } }
+}
+
+/** How far a rest sign reaches above and below its middle, in staff steps. */
+private fun restHalfHeight(duration: Duration): Int = when (duration) {
+    Duration.WHOLE, Duration.HALF -> 1
+    Duration.EIGHTH -> 2
+    Duration.QUARTER, Duration.SIXTEENTH -> 3
+    Duration.THIRTY_SECOND -> 4
+    Duration.SIXTY_FOURTH -> 5
+}
+
+/**
+ * Where a rest of an upper (voice 1 or 3) or lower (2 or 4) voice goes when several voices share the staff: 4 steps
+ * from the middle line, or so far that the sign ends 2 steps from the farthest head of another voice sounding at the
+ * same time, rounded outward to a line.
+ */
+private fun restStepClear(up: Boolean, duration: Duration, otherHeads: List<Int>): Int {
+    val clear = 2 + restHalfHeight(duration)
+    val step = if (up) max(4, (otherHeads.maxOrNull() ?: -clear) + clear) else min(-4, (otherHeads.minOrNull() ?: clear) - clear)
+    return if (step % 2 == 0) step else step + if (up) 1 else -1
+}
 
 /**
  * The voices to draw on the staff this bar is a view of. Beats whose heads touch those of a lower-numbered voice move
@@ -99,7 +129,12 @@ internal fun BarLayout.staffVoices(grandStaff: Boolean, headShift: Float): List<
                 (g.startBeatIndex..g.endBeatIndex).count { voice.beats.getOrNull(it)?.playsNote() == true } > 1
             },
             stemUp = if (fixedStems) up else null,
-            restSteps = if (drawn.size == 1) 0 else if (up) 4 else -4,
+            restSteps = if (drawn.size == 1) emptyMap() else voice.beats.spans().filter { it.first.beat.isRest }.associate { (rest, span) ->
+                val heads = drawn.filter { it !== voice }.flatMap { it.beats.spans() }
+                    .filter { (b, s) -> b.playsNote() && s.first <= span.last && s.last >= span.first }
+                    .flatMap { (b, _) -> b.notes.map(::noteStaffStep) }
+                rest.beatIndex to restStepClear(up, rest.beat.duration, heads)
+            },
             movedBeats = moved,
         )
     }
@@ -165,6 +200,32 @@ internal fun List<BarLayout>.notationRise(step: Float, stemLen: Float): Float =
             } ?: 0f
         }
     }?.coerceAtLeast(0f) ?: 0f
+
+/**
+ * How far the tablature of these bars moves down so that low heads, down-stems and rests of the notation stay out of it:
+ * what they reach below the bottom line of the lowest staff, less the [gap] between the two staves (keeping 4 free).
+ */
+internal fun List<BarLayout>.tabDrop(step: Float, stemLen: Float, gap: Float, grandStaff: Boolean): Float {
+    val reach = maxOfOrNull { bar ->
+        (if (grandStaff) bar.onStaff(bass = true) else bar).staffVoices(grandStaff, headShift = 0f).maxOf { voice ->
+            voice.beats.withIndex().maxOfOrNull { (i, b) ->
+                if (b.beat.isRest) {
+                    (restHalfHeight(b.beat.duration) - voice.restStep(b.beatIndex) - 4) * step
+                } else if (!b.playsNote()) {
+                    0f
+                } else {
+                    // Beamed notes share the stem direction of their group.
+                    val group = voice.beamGroups.firstOrNull { i in it.startBeatIndex..it.endBeatIndex }
+                    val stemmed = group?.let { g -> voice.beats.slice(g.startBeatIndex..g.endBeatIndex).filter { it.playsNote() } } ?: listOf(b)
+                    val stemUp = voice.stemUp ?: (stemmed.flatMap { it.notes }.map(::noteStaffStep).average() < 0.0)
+                    val stemDown = b.beat.duration != Duration.WHOLE && !stemUp
+                    (-4 - b.notes.minOf(::noteStaffStep)) * step + if (stemDown) stemLen else step
+                }
+            } ?: 0f
+        }
+    } ?: 0f
+    return (reach - (gap - 4f)).coerceAtLeast(0f)
+}
 
 internal fun List<BarLayout>.haveDynamics(marks: Map<Pair<Int, Int>, String>): Boolean =
     any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in marks } }
