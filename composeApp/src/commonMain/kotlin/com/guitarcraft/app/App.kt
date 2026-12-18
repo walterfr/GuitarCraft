@@ -1260,7 +1260,8 @@ fun GuitarCraftApp(
                             // Palette + Inspector together only when there is room; otherwise opening one closes the other.
                             val roomForBoth = maxWidth >= 960.dp
                             val workspaceHeight = maxHeight
-                            val trackBarMaxHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.45f
+                            val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+                            val trackBarMaxHeight = minOf(windowHeight * 0.45f, workspaceHeight * 0.5f)
                             // While editing, the palette's cursor is the place in the score; else it is where playback stands.
                             val currentBarIndex = activeBarIndex?.takeIf { isPlaying || !showPalette } ?: editorCursor.barIndex
                             LaunchedEffect(showPalette, roomForBoth) { if (showPalette && !roomForBoth) showInspector = false }
