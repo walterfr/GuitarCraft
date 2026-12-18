@@ -83,8 +83,8 @@ class SampleScoreTest {
             tempo = 90,
             masterBars = masterBars,
             tracks = listOf(
-                Track(0, "Lead Guitar", false, listOf(64, 59, 55, 50, 45, 40), channel = 0, effectChannel = 1, bars = lead),
-                Track(1, "Bass", false, listOf(43, 38, 33, 28), fretCount = 24, channel = 2, effectChannel = 3, bars = bass),
+                Track(0, "Lead Guitar", false, listOf(64, 59, 55, 50, 45, 40), channel = 1, effectChannel = 2, bars = lead),
+                Track(1, "Bass", false, listOf(43, 38, 33, 28), fretCount = 24, channel = 3, effectChannel = 4, bars = bass),
             ),
             midiChannels = listOf(
                 MidiChannel(25, 100, 64, 0, 0, 0, 0), // steel-string guitar

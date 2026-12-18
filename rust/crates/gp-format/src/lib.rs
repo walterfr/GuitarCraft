@@ -3,6 +3,7 @@
 
 mod binary;
 mod gp;
+mod gpif_drums;
 mod gpif_read;
 mod gpif_write;
 mod gpx;

@@ -3,7 +3,8 @@ package com.guitarcraft.io.gpif
 import com.guitarcraft.model.*
 
 /**
- * Clean-room GP7/GP8 GPIF XML writer producing UTF-8 `<GPIF>` documents compatible with [GpifReader].
+ * Clean-room GPIF XML writer producing UTF-8 `<GPIF>` documents compatible with [GpifReader]. Tracks have the older
+ * (version 6) form, which Guitar Pro 8 opens; it crashed on drum tracks in the newer one.
  */
 class GpifWriter {
     private data class RhythmKey(
@@ -11,6 +12,15 @@ class GpifWriter {
         val dots: Int,
         val tuplet: Tuplet?,
     )
+
+    /** Where a note is in its track. */
+    private data class NoteAt(val masterBar: Int, val voice: Int, val beat: Int, val note: Int)
+
+    /** Notes that a later note on the same string is tied to, and notes a hammer-on or pull-off arrives at. */
+    private class NoteLinks {
+        val tieOrigins = HashSet<NoteAt>()
+        val hopoDestinations = HashSet<NoteAt>()
+    }
 
     fun write(score: Score): ByteArray {
         val sb = StringBuilder(8192)
@@ -28,6 +38,7 @@ class GpifWriter {
         val notesSb = StringBuilder()
         val rhythms = LinkedHashMap<RhythmKey, Int>()
 
+        val trackLinks = score.tracks.map { linkNotes(score, it) }
         var nextBarId = 0
         var nextVoiceId = 0
         var nextBeatId = 0
@@ -37,20 +48,33 @@ class GpifWriter {
         for ((mbIdx, mb) in score.masterBars.withIndex()) {
             val barIdsForMb = ArrayList<Int>(score.tracks.size)
             for ((tIdx, track) in score.tracks.withIndex()) {
-                val bar = track.bars.getOrNull(mbIdx)?.takeIf { it.masterBarIndex == mbIdx }
-                    ?: track.bars.firstOrNull { it.masterBarIndex == mbIdx }
+                val bar = barAt(track, mbIdx)
                 val barId = nextBarId++
                 barIdsForMb.add(barId)
 
                 val voiceIds = ArrayList<Int>(4)
                 if (bar != null) {
                     val chordIds = trackChordIds[tIdx]
-                    val stringCount = track.strings.size
-                    for (voice in bar.voices.take(4)) {
+                    for ((voiceIdx, voice) in bar.voices.take(4).withIndex()) {
                         val voiceId = nextVoiceId++
                         voiceIds.add(voiceId)
                         val beatIds = ArrayList<Int>(voice.beats.size)
-                        for (beat in voice.beats) {
+                        for ((beatIdx, beat) in voice.beats.withIndex()) {
+                            val graced = if (beat.isRest) emptyList() else beat.notes.filter { it.effects.graceNote != null }
+                            val grace = graced.firstOrNull()?.effects?.graceNote
+                            if (grace != null) {
+                                val graceBeatId = nextBeatId++
+                                beatIds.add(graceBeatId)
+                                val rhythmId = rhythms.getOrPut(RhythmKey(grace.duration, 0, null)) { rhythms.size }
+                                val noteIds = graced.map { note ->
+                                    nextNoteId++.also { appendGraceNote(notesSb, it, note, track) }
+                                }
+                                beatsSb.append("    <Beat id=\"").append(graceBeatId).append("\">\n      <GraceNotes>")
+                                    .append(if (grace.onBeat) "OnBeat" else "BeforeBeat").append("</GraceNotes>\n      <Dynamic>")
+                                    .append(dynamicName(beat.dynamic).uppercase()).append("</Dynamic>\n      <Rhythm ref=\"")
+                                    .append(rhythmId).append("\" />\n      <Notes>").append(noteIds.joinToString(" "))
+                                    .append("</Notes>\n    </Beat>\n")
+                            }
                             val beatId = nextBeatId++
                             beatIds.add(beatId)
                             val rhythmId = rhythms.getOrPut(
@@ -59,10 +83,10 @@ class GpifWriter {
 
                             val noteIds = if (!beat.isRest && beat.notes.isNotEmpty()) {
                                 val ids = ArrayList<Int>(beat.notes.size)
-                                for (note in beat.notes) {
+                                for ((noteIdx, note) in beat.notes.withIndex()) {
                                     val noteId = nextNoteId++
                                     ids.add(noteId)
-                                    appendNote(notesSb, noteId, note, stringCount)
+                                    appendNote(notesSb, noteId, note, track, NoteAt(mbIdx, voiceIdx, beatIdx, noteIdx), trackLinks[tIdx])
                                 }
                                 ids
                             } else {
@@ -78,7 +102,7 @@ class GpifWriter {
                 while (voiceIds.size < 4) {
                     voiceIds.add(-1)
                 }
-                barsSb.append("    <Bar id=\"").append(barId).append("\"><Voices>")
+                barsSb.append("    <Bar id=\"").append(barId).append("\"><Clef>").append(clefOf(track)).append("</Clef><Voices>")
                     .append(voiceIds.joinToString(" ")).append("</Voices></Bar>\n")
             }
 
@@ -94,6 +118,36 @@ class GpifWriter {
         sb.append("</GPIF>\n")
 
         return sb.toString().encodeToByteArray()
+    }
+
+    private fun barAt(track: Track, masterBar: Int): Bar? =
+        track.bars.getOrNull(masterBar)?.takeIf { it.masterBarIndex == masterBar }
+            ?: track.bars.firstOrNull { it.masterBarIndex == masterBar }
+
+    private fun clefOf(track: Track): String = when {
+        track.isPercussion -> "Neutral"
+        track.useBassClef -> "F4"
+        else -> "G2"
+    }
+
+    private fun linkNotes(score: Score, track: Track): NoteLinks {
+        val links = NoteLinks()
+        for (voiceIdx in 0 until 4) {
+            val lastOnString = HashMap<Int, Pair<NoteAt, Note>>()
+            for (mbIdx in score.masterBars.indices) {
+                val beats = barAt(track, mbIdx)?.voices?.getOrNull(voiceIdx)?.beats.orEmpty()
+                for ((beatIdx, beat) in beats.withIndex()) {
+                    if (beat.isRest) continue
+                    for ((noteIdx, note) in beat.notes.withIndex()) {
+                        val at = NoteAt(mbIdx, voiceIdx, beatIdx, noteIdx)
+                        val (previousAt, previous) = lastOnString.put(note.string, at to note) ?: continue
+                        if (note.isTied) links.tieOrigins.add(previousAt)
+                        if (previous.effects.hammerOnPullOff) links.hopoDestinations.add(at)
+                    }
+                }
+            }
+        }
+        return links
     }
 
     private fun writeScoreInfo(sb: StringBuilder, score: Score) {
@@ -128,9 +182,7 @@ class GpifWriter {
         val autoMap = LinkedHashMap<Pair<Int, Int>, BeatAutomation>()
         for (mbIdx in score.masterBars.indices) {
             for (track in score.tracks) {
-                val bar = track.bars.getOrNull(mbIdx)?.takeIf { it.masterBarIndex == mbIdx }
-                    ?: track.bars.firstOrNull { it.masterBarIndex == mbIdx }
-                    ?: continue
+                val bar = barAt(track, mbIdx) ?: continue
                 for (voice in bar.voices.take(4)) {
                     for ((beatIdx, beat) in voice.beats.withIndex()) {
                         val auto = beat.automation ?: continue
@@ -203,25 +255,44 @@ class GpifWriter {
             val r = (track.colorRgb shr 16) and 0xFF
             val g = (track.colorRgb shr 8) and 0xFF
             val b = track.colorRgb and 0xFF
-            val instType = if (track.isPercussion) "drumKit" else "electricGuitar"
             val program = score.midiChannels.getOrNull(idx)?.instrument ?: 25
+            val instrument = when {
+                track.isPercussion -> "drmkt"
+                track.strings.size == 4 && track.useBassClef -> "e-bass4"
+                program in 24..25 -> "s-gtr6"
+                else -> "e-gtr6"
+            }
+            // Guitars and basses are written an octave above what they sound.
+            val transposition = if (track.isPercussion || track.grandStaff) 0 else -12
 
             sb.append("    <Track id=\"").append(idx).append("\">\n")
             appendTag(sb, "      ", "Name", track.name)
             sb.append("      <Color>").append(r).append(' ').append(g).append(' ').append(b).append("</Color>\n")
-            sb.append("      <InstrumentSet><Type>").append(instType).append("</Type></InstrumentSet>\n")
-            sb.append("      <GeneralMidi><PrimaryChannel>").append(track.channel)
-                .append("</PrimaryChannel><Program>").append(program).append("</Program></GeneralMidi>\n")
-            sb.append("      <MidiConnection><PrimaryChannel>").append(track.channel)
-                .append("</PrimaryChannel></MidiConnection>\n")
-            sb.append("      <Staves><Staff><Properties>\n")
-            sb.append("        <Property name=\"Tuning\"><Pitches>")
-                .append(track.strings.reversed().joinToString(" "))
-                .append("</Pitches></Property>\n")
-            sb.append("        <Property name=\"CapoFret\"><Fret>").append(track.capo)
-                .append("</Fret></Property>\n")
-            sb.append("        <Property name=\"FretCount\"><Number>").append(track.fretCount)
-                .append("</Number></Property>\n")
+            sb.append("      <Instrument ref=\"").append(instrument).append("\"/>\n")
+            sb.append("      <PartSounding><NominalKey>").append(if (track.isPercussion) "Neutral" else "C")
+                .append("</NominalKey><TranspositionPitch>").append(transposition)
+                .append("</TranspositionPitch></PartSounding>\n")
+            // Channels count from 0 here, from 1 in the model.
+            sb.append("      <GeneralMidi table=\"").append(if (track.isPercussion) "Percussion" else "Instrument").append("\"><Program>").append(program)
+                .append("</Program><Port>0</Port><PrimaryChannel>").append((track.channel - 1).coerceIn(0, 15))
+                .append("</PrimaryChannel><SecondaryChannel>").append((track.effectChannel - 1).coerceIn(0, 15))
+                .append("</SecondaryChannel></GeneralMidi>\n")
+            // Guitar Pro 8 crashes on a drum track with a tuning: the strings go to GcTuning, and the rest only if it says something.
+            val drums = track.isPercussion
+            val tuning = track.strings.reversed().joinToString(" ")
+            val hasProperties = !drums || track.capo != 0 || track.fretCount != 24 || chordIds.isNotEmpty()
+            if (hasProperties) sb.append("      <Properties>\n")
+            if (!drums) {
+                sb.append("        <Property name=\"Tuning\"><Pitches>").append(tuning).append("</Pitches></Property>\n")
+            }
+            if (!drums || track.capo != 0) {
+                sb.append("        <Property name=\"CapoFret\"><Fret>").append(track.capo)
+                    .append("</Fret></Property>\n")
+            }
+            if (!drums || track.fretCount != 24) {
+                sb.append("        <Property name=\"FretCount\"><Number>").append(track.fretCount)
+                    .append("</Number></Property>\n")
+            }
             if (chordIds.isNotEmpty()) {
                 sb.append("        <Property name=\"ChordCollection\"><Items>\n")
                 for ((chordName, chordId) in chordIds) {
@@ -230,13 +301,13 @@ class GpifWriter {
                 }
                 sb.append("        </Items></Property>\n")
             }
-            sb.append("      </Properties></Staff></Staves>\n")
+            if (hasProperties) sb.append("      </Properties>\n")
             if (track.lyrics.isNotEmpty()) {
                 sb.append("      <Lyrics dispatched=\"true\">\n")
                 for (line in track.lyrics) {
                     sb.append("        <Line>\n")
                     appendTag(sb, "          ", "Text", line.text)
-                    appendTag(sb, "          ", "Offset", line.startBar.toString())
+                    sb.append("          <Offset>").append(line.startBar).append("</Offset>\n")
                     sb.append("        </Line>\n")
                 }
                 sb.append("      </Lyrics>\n")
@@ -248,6 +319,7 @@ class GpifWriter {
                     .append("\" high=\"").append(fx.highDb).append("\" drive=\"").append(fx.drive)
                     .append("\" reverb=\"").append(fx.reverb).append("\"/>\n")
             }
+            if (drums && tuning.isNotEmpty()) sb.append("      <GcTuning>").append(tuning).append("</GcTuning>\n")
             if (track.grandStaff) sb.append("      <GcGrandStaff/>\n") // GuitarCraft-specific, ignored by other consumers
             sb.append("    </Track>\n")
         }
@@ -260,7 +332,7 @@ class GpifWriter {
         sb.append("      <Time>").append(mb.timeSignature.numerator).append('/')
             .append(mb.timeSignature.denominator).append("</Time>\n")
         sb.append("      <Key><AccidentalCount>").append(mb.keySignature)
-            .append("</AccidentalCount></Key>\n")
+            .append("</AccidentalCount><Mode>Major</Mode></Key>\n")
         if (mb.isRepeatStart || mb.repeatCount > 0) {
             sb.append("      <Repeat start=\"").append(mb.isRepeatStart)
                 .append("\" end=\"").append(mb.repeatCount > 0)
@@ -285,7 +357,7 @@ class GpifWriter {
             sb.append("      <GcBarWidth>").append(mb.widthScale).append("</GcBarWidth>\n")
         }
         if (mb.marker != null && mb.marker.title.isNotEmpty()) {
-            sb.append("      <Section><Text>").append(escapeXml(mb.marker.title))
+            sb.append("      <Section><Text>").append(cdata(mb.marker.title))
                 .append("</Text></Section>\n")
         }
         when (mb.tripletFeel) {
@@ -416,14 +488,33 @@ class GpifWriter {
         sb.append("    </Beat>\n")
     }
 
-    private fun appendNote(sb: StringBuilder, noteId: Int, note: Note, stringCount: Int) {
-        val gpifString = if (stringCount > 0) stringCount - note.string else note.string - 1
+    /** Where a note is played: a drum sound, or a string and a fret. */
+    private fun appendPosition(sb: StringBuilder, string: Int, fret: Int, track: Track) {
+        if (track.isPercussion) {
+            val sound = GpifDrums.soundOf(fret)
+            sb.append("        <Property name=\"Element\"><Element>").append(sound.element).append("</Element></Property>\n")
+            sb.append("        <Property name=\"Variation\"><Variation>").append(sound.variation).append("</Variation></Property>\n")
+        } else {
+            val gpifString = if (track.strings.isNotEmpty()) track.strings.size - string else string - 1
+            sb.append("        <Property name=\"String\"><String>").append(gpifString).append("</String></Property>\n")
+            sb.append("        <Property name=\"Fret\"><Fret>").append(fret).append("</Fret></Property>\n")
+        }
+    }
+
+    /** The note Guitar Pro draws before [note]. Our reader takes the GraceNote property of [note] itself, which holds every field. */
+    private fun appendGraceNote(sb: StringBuilder, noteId: Int, note: Note, track: Track) {
+        val grace = note.effects.graceNote ?: return
+        sb.append("    <Note id=\"").append(noteId).append("\">\n      <Properties>\n")
+        appendPosition(sb, note.string, grace.fret, track)
+        sb.append("      </Properties>\n    </Note>\n")
+    }
+
+    private fun appendNote(sb: StringBuilder, noteId: Int, note: Note, track: Track, at: NoteAt, links: NoteLinks) {
         val fx = note.effects
 
         sb.append("    <Note id=\"").append(noteId).append("\">\n")
         sb.append("      <Properties>\n")
-        sb.append("        <Property name=\"String\"><String>").append(gpifString).append("</String></Property>\n")
-        sb.append("        <Property name=\"Fret\"><Fret>").append(note.fret).append("</Fret></Property>\n")
+        appendPosition(sb, note.string, note.fret, track)
         if (note.isDead) {
             sb.append("        <Property name=\"Muted\"><Enable /></Property>\n")
         }
@@ -432,6 +523,9 @@ class GpifWriter {
         }
         if (fx.hammerOnPullOff) {
             sb.append("        <Property name=\"HopoOrigin\"><Enable /></Property>\n")
+        }
+        if (at in links.hopoDestinations) {
+            sb.append("        <Property name=\"HopoDestination\"><Enable /></Property>\n")
         }
         if (fx.slideTypes.isNotEmpty()) {
             var slideMask = 0
@@ -490,6 +584,10 @@ class GpifWriter {
                 .append("</Property>\n")
         }
         sb.append("      </Properties>\n")
+        if (track.isPercussion && (note.string != track.strings.size.coerceAtLeast(1) || !GpifDrums.hasSound(note.fret))) {
+            // GuitarCraft-specific: what the reader does not get back from the element and variation.
+            sb.append("      <GcDrum string=\"").append(note.string).append("\" key=\"").append(note.fret).append("\"/>\n")
+        }
 
         // UNVERIFIED: <Note><Accidental> is GuitarCraft's own element; checked-in .gpx GPIF has no accidental spelling.
         when (note.forcedAccidental) {
@@ -498,8 +596,9 @@ class GpifWriter {
             ForcedAccidental.NATURAL -> sb.append("      <Accidental>Natural</Accidental>\n")
             ForcedAccidental.NONE -> {}
         }
-        if (note.isTied) {
-            sb.append("      <Tie destination=\"true\" />\n")
+        val isTieOrigin = at in links.tieOrigins
+        if (isTieOrigin || note.isTied) {
+            sb.append("      <Tie origin=\"").append(isTieOrigin).append("\" destination=\"").append(note.isTied).append("\"/>\n")
         }
         if (note.isGhost) {
             sb.append("      <AntiAccent>Normal</AntiAccent>\n")
@@ -518,7 +617,14 @@ class GpifWriter {
             sb.append("      <Vibrato>Slight</Vibrato>\n")
         }
         if (fx.leftFinger != null) {
-            sb.append("      <LeftFingering>").append(fx.leftFinger.symbol).append("</LeftFingering>\n")
+            val letter = when (fx.leftFinger) {
+                LeftHandFinger.THUMB -> 'P'
+                LeftHandFinger.INDEX -> 'I'
+                LeftHandFinger.MIDDLE -> 'M'
+                LeftHandFinger.RING -> 'A'
+                LeftHandFinger.PINKY -> 'C'
+            }
+            sb.append("      <LeftFingering>").append(letter).append("</LeftFingering>\n")
         }
         if (fx.rightFinger != null) {
             sb.append("      <RightFingering>").append(fx.rightFinger.name).append("</RightFingering>\n")
@@ -545,9 +651,15 @@ class GpifWriter {
 
     private fun appendTag(sb: StringBuilder, indent: String, tag: String, value: String) {
         sb.append(indent).append('<').append(tag).append('>')
-            .append(escapeXml(value))
+            .append(cdata(value))
             .append("</").append(tag).append(">\n")
     }
+
+    /** Guitar Pro 8 shows free text only from a CDATA section. Characters XML cannot carry are dropped. */
+    private fun cdata(s: String): String =
+        s.filter { (it >= ' ' || it in "\t\n\r") && it != '\uFFFE' && it != '\uFFFF' }
+            .replace("]]>", "]]]]><![CDATA[>")
+            .let { "<![CDATA[$it]]>" }
 
     private fun mapDuration(duration: Duration): String = when (duration) {
         Duration.WHOLE -> "Whole"
@@ -566,7 +678,6 @@ class GpifWriter {
                 '<' -> append("&lt;")
                 '>' -> append("&gt;")
                 '"' -> append("&quot;")
-                '\'' -> append("&apos;")
                 else -> append(c)
             }
         }

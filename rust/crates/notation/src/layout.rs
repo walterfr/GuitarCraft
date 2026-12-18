@@ -11,7 +11,6 @@ pub const WHOLE_TICKS: i32 = PPQ * 4;
 /// System width the app lays out to when none is given.
 pub const DEFAULT_SYSTEM_WIDTH: f32 = 920.0;
 
-const BASS_CLEF_MAX_AVG_MIDI: f64 = 52.0;
 const MIN_BEAT_WIDTH: f32 = 18.0;
 const MAX_BEAT_WIDTH: f32 = 140.0;
 const BASE_BEAT_PAD: f32 = 12.0;
@@ -182,13 +181,7 @@ struct BarContext<'a> {
 impl<'a> BarContext<'a> {
     fn of(track: &'a Track) -> Self {
         let grand_staff = track.grand_staff && !track.is_percussion;
-        let sum = track.strings.iter().fold(0i32, |a, &s| a.wrapping_add(s));
-        #[allow(clippy::cast_precision_loss)]
-        let use_bass_clef = !grand_staff
-            && !track.is_percussion
-            && !track.strings.is_empty()
-            && f64::from(sum) / track.strings.len() as f64 <= BASS_CLEF_MAX_AVG_MIDI;
-        Self { track, use_bass_clef, grand_staff }
+        Self { track, use_bass_clef: track.uses_bass_clef(), grand_staff }
     }
 
     fn octave_clef(&self) -> bool {

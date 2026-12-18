@@ -7,6 +7,7 @@ Reference output for the Rust port, generated from the fixtures in `core/src/jvm
 - `<sample>.json`: the same for each hand-written file in `fixtures/formats/`.
 - `MUSICXML_SHA256SUMS.txt`: for each fixture, the hash of the MusicXML the Kotlin app saves from it (`<fixture>.musicxml`)
   and the hash of the dump of that MusicXML read back (`<fixture>.musicxml.json`).
+- `GPIF_SHA256SUMS.txt`: hash of the `score.gpif` the app writes into a `.gp` file from every fixture and sample (`<name>.gpif`).
 - `<fixture or sample>.layout.txt`: the notation layout of every track at system widths 920 and 400: systems, bars,
   beats, beams, tuplet brackets, staff positions and multi-bar rests. Floats are written as their IEEE bits in hex,
   so the Rust port must compute them exactly as the Kotlin engine does.

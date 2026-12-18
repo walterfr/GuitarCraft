@@ -1,0 +1,214 @@
+package com.guitarcraft.io.gpif
+
+import com.guitarcraft.fixtures.GeneratedFixtures
+import com.guitarcraft.io.ScoreLoader
+import com.guitarcraft.io.xml.SimpleXmlParser
+import com.guitarcraft.io.xml.XmlElement
+import com.guitarcraft.model.*
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The track form Guitar Pro 8 opens, and what a score keeps when it goes through it. */
+class GpifTrackFormTest {
+    private val samples = generateSequence(File("").absoluteFile) { it.parentFile }
+        .first { File(it, "settings.gradle.kts").isFile }.resolve("fixtures/formats").listFiles()!!.sortedBy { it.name }
+
+    private fun saved(score: Score) = GpifReader().read(GpifWriter().write(score))
+    private fun xml(score: Score) = SimpleXmlParser.parse(GpifWriter().write(score).decodeToString())
+    private fun XmlElement.properties() = child("Properties")?.children("Property").orEmpty().associateBy { it.attr("name") }
+    private fun Score.noteList() = tracks.flatMap { it.bars }.flatMap { it.voices }.flatMap { it.beats }.flatMap { it.notes }
+
+    /** GPIF stores one of eight dynamics per beat, and of the MIDI channels we write only the instrument. */
+    private fun Score.storable(): Score {
+        fun level(v: Int) = listOf(15, 31, 47, 63, 79, 95, 111, 127).first { dynamicName(it) == dynamicName(v) }
+        fun beat(b: Beat) = level(b.dynamic).let { v -> b.copy(dynamic = v, notes = b.notes.map { it.copy(dynamic = v) }) }
+        return copy(
+            midiChannels = midiChannels.map { MidiChannel(it.instrument, 100, 64, 0, 0, 0, 0) },
+            tracks = tracks.map { t -> t.copy(bars = t.bars.map { b -> b.copy(voices = b.voices.map { v -> Voice(v.beats.map(::beat)) }) }) },
+        )
+    }
+
+    @Test
+    fun everySampleAndGpxFixtureComesBackTheSame() {
+        val files = GeneratedFixtures.withExtension("gpx").map { it.name to it.bytes } + samples.map { it.name to it.readBytes() }
+        for ((name, bytes) in files) {
+            val score = ScoreLoader().read(bytes)
+            assertTrue(saved(score) == score.storable(), "$name changes when saved")
+        }
+    }
+
+    @Test
+    fun binaryFixturesKeepTracksAndNotes() {
+        for (f in GeneratedFixtures.withExtension("gp3", "gp4", "gp5")) {
+            val back = saved(f.generated)
+            fun tracks(s: Score) = s.tracks.map { it.copy(bars = emptyList(), port = 1) }
+            assertEquals(tracks(f.generated), tracks(back), f.name)
+            // Velocities are per beat in GPIF, and a bend has fewer points.
+            fun notes(s: Score) = s.noteList().map { it.copy(dynamic = 0, effects = it.effects.copy(bendPoints = emptyList())) }
+            assertEquals(notes(f.generated), notes(back), f.name)
+            assertTrue(saved(back) == back, "${f.name} changes when saved again")
+        }
+    }
+
+    @Test
+    fun everyDrumKeyAndStringComesBack() {
+        val notes = (0..127).map { Note(string = it % 6 + 1, fret = it) }
+        for (strings in listOf(emptyList(), listOf(64, 59, 55, 50, 45, 40))) {
+            val bar = Bar(0, listOf(Voice(notes.map { Beat(duration = Duration.QUARTER, notes = listOf(it)) })))
+            val drums = Track(0, "Kit ]]> & co", isPercussion = true, strings = strings, capo = 1, fretCount = 12, channel = 10, effectChannel = 10, bars = listOf(bar))
+            val score = Score(masterBars = listOf(MasterBar(0)), tracks = listOf(drums), midiChannels = listOf(MidiChannel(0, 100, 64, 0, 0, 0, 0)))
+            assertEquals(score, saved(score))
+        }
+    }
+
+    @Test
+    fun tracksHaveTheFormGuitarProOpens() {
+        val root = xml(ScoreLoader().read(GeneratedFixtures.bytes(GeneratedFixtures.BAND_GP5_V510)))
+        val tracks = root.child("Tracks")!!.children
+        val byName = tracks.associateBy { it.childText("Name") }
+        val drums = byName.getValue("Drums")
+        for (track in tracks) {
+            assertTrue(listOf("InstrumentSet", "MidiConnection", "Staves").all { track.child(it) == null })
+            assertEquals(if (track === drums) "0" else "-12", track.child("PartSounding")?.childText("TranspositionPitch"))
+            assertEquals(track !== drums, "Tuning" in track.properties())
+        }
+        assertEquals("drmkt", drums.child("Instrument")?.attr("ref"))
+        assertEquals("Percussion", drums.child("GeneralMidi")?.attr("table"))
+        assertEquals("9", drums.child("GeneralMidi")?.childText("PrimaryChannel"))
+        assertEquals("e-bass4", byName.getValue("Bass").child("Instrument")?.attr("ref"))
+        val guitar = byName.getValue("Lead Guitar")
+        assertEquals("Instrument", guitar.child("GeneralMidi")?.attr("table"))
+        assertEquals("0", guitar.child("GeneralMidi")?.childText("PrimaryChannel"))
+
+        val bars = root.child("Bars")!!.children.associateBy { it.attr("id") }
+        val masterBars = root.child("MasterBars")!!.children
+        for (master in masterBars) {
+            assertEquals("Major", master.child("Key")?.childText("Mode"))
+            val clefs = master.childText("Bars")!!.split(' ').map { bars.getValue(it).childText("Clef") }
+            assertEquals(listOf("G2", "F4", "Neutral", "F4", "G2"), clefs)
+        }
+        // Drum notes are the ones without a string.
+        val (pitched, hits) = root.child("Notes")!!.children.map { it.properties() }.partition { "String" in it }
+        assertTrue(pitched.isNotEmpty() && pitched.all { "Fret" in it && "Element" !in it })
+        assertTrue(hits.isNotEmpty() && hits.all { "Element" in it && "Variation" in it && "Fret" !in it })
+    }
+
+    @Test
+    fun tiesAndHammerOnsNameBothNotes() {
+        fun beat(note: Note) = Beat(duration = Duration.QUARTER, notes = listOf(note))
+        val hammer = NoteEffects(hammerOnPullOff = true)
+        val bars = listOf(
+            Bar(0, listOf(Voice(listOf(beat(Note(1, 5, effects = hammer)), beat(Note(2, 3)))))),
+            Bar(1, listOf(Voice(listOf(beat(Note(1, 7)), beat(Note(1, 7, isTied = true)))))),
+        )
+        val score = Score(
+            masterBars = listOf(MasterBar(0), MasterBar(1)),
+            tracks = listOf(Track(0, "G", isPercussion = false, strings = listOf(64, 59), bars = bars)),
+            midiChannels = listOf(MidiChannel(25, 100, 64, 0, 0, 0, 0)),
+        )
+        val notes = xml(score).child("Notes")!!.children
+        assertEquals(listOf(true, false, false, false), notes.map { "HopoOrigin" in it.properties() })
+        assertEquals(listOf(false, false, true, false), notes.map { "HopoDestination" in it.properties() })
+        assertEquals(listOf(null, null, "true" to "false", "false" to "true"), notes.map { n -> n.child("Tie")?.let { it.attr("origin") to it.attr("destination") } })
+        assertEquals(score, saved(score))
+    }
+
+    @Test
+    fun graceNotesAreAlsoABeatBeforeTheirOwn() {
+        val grace = GraceNote(fret = 3, duration = Duration.THIRTY_SECOND, onBeat = true, isSlide = true)
+        val graced = Note(2, 5, effects = NoteEffects(graceNote = grace, leftFinger = LeftHandFinger.PINKY))
+        val beats = listOf(Beat(duration = Duration.HALF, notes = listOf(graced)), Beat(duration = Duration.HALF, isRest = true, automation = BeatAutomation(tempoBpm = 90)))
+        val score = Score(
+            masterBars = listOf(MasterBar(0)),
+            tracks = listOf(Track(0, "G", isPercussion = false, strings = listOf(64, 59), bars = listOf(Bar(0, listOf(Voice(beats)))))),
+            midiChannels = listOf(MidiChannel(25, 100, 64, 0, 0, 0, 0)),
+        )
+        val root = xml(score)
+        assertEquals(listOf("OnBeat", null, null), root.child("Beats")!!.children.map { it.childText("GraceNotes") })
+        val (first, second) = root.child("Notes")!!.children
+        assertEquals("0" to "3", first.properties().let { it["String"]?.childText("String") to it["Fret"]?.childText("Fret") })
+        assertEquals("C", second.childText("LeftFingering"))
+        assertEquals(score, saved(score))
+    }
+
+    private fun gpif(tracks: String, notes: String) = """<?xml version="1.0" encoding="utf-8"?>
+        <GPIF><Tracks>$tracks</Tracks>
+        <MasterBars><MasterBar><Time>4/4</Time><Bars>0 1</Bars></MasterBar></MasterBars>
+        <Bars><Bar id="0"><Voices>0 -1 -1 -1</Voices></Bar><Bar id="1"><Voices>1 -1 -1 -1</Voices></Bar></Bars>
+        <Voices><Voice id="0"><Beats>0</Beats></Voice><Voice id="1"><Beats>1</Beats></Voice></Voices>
+        <Beats><Beat id="0"><Rhythm ref="0" /><Notes>0</Notes></Beat><Beat id="1"><Rhythm ref="0" /><Notes>1 2 3</Notes></Beat></Beats>
+        <Notes>$notes</Notes>
+        <Rhythms><Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms></GPIF>
+    """.trimIndent().encodeToByteArray()
+
+    /** Other programs' files have only the grace beats. */
+    @Test
+    fun graceBeatsOfOtherFilesAreReadAsGraceNotes() {
+        fun beat(id: Int, notes: String, grace: String = "") = """<Beat id="$id">$grace<Rhythm ref="0"/><Notes>$notes</Notes></Beat>"""
+        fun note(id: Int, string: Int, fret: Int, more: String = "") = """<Note id="$id"><Properties><Property name="String"><String>$string</String></Property>
+            <Property name="Fret"><Fret>$fret</Fret></Property>$more</Properties></Note>"""
+        val before = "<GraceNotes>BeforeBeat</GraceNotes>"
+        val xml = """<GPIF><MasterTrack><Automations><Automation><Type>Tempo</Type><Bar>0</Bar><Position>1</Position><Value>99 2</Value></Automation></Automations></MasterTrack>
+            <Tracks><Track id="0"><Properties><Property name="Tuning"><Pitches>59 64</Pitches></Property></Properties></Track></Tracks>
+            <MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars>
+            <Bars><Bar id="0"><Voices>0</Voices></Bar></Bars><Voices><Voice id="0"><Beats>0 1 2 3 4 5</Beats></Voice></Voices>
+            <Beats>${beat(0, "0", before)}${beat(1, "1", before)}${beat(2, "2 3")}${beat(3, "0", "<GraceNotes>OnBeat</GraceNotes>")}${beat(4, "2")}${beat(5, "1", before)}</Beats>
+            <Notes>${note(0, 0, 1)}${note(1, 0, 2)}${note(2, 1, 7, "<Property name=\"HopoDestination\"><Enable/></Property>")}${note(3, 0, 8)}</Notes>
+            <Rhythms><Rhythm id="0"><NoteValue>16th</NoteValue></Rhythm></Rhythms></GPIF>"""
+        val beats = GpifReader().read(xml.encodeToByteArray()).tracks[0].bars[0].voices[0].beats
+        val graces = beats.map { b -> b.notes.map { it.effects.graceNote } }
+        // The last one before the beat, on the note of its string; else on the first note. One at the end is dropped.
+        assertEquals(listOf(listOf(null, GraceNote(2)), listOf(GraceNote(1, onBeat = true))), graces)
+        assertEquals(listOf(null, 99), beats.map { it.automation?.tempoBpm })
+        assertTrue(beats.flatMap { it.notes }.none { it.effects.hammerOnPullOff }, "a destination is not a hammer-on")
+    }
+
+    /** As GuitarCraft wrote `.gp` files up to 2.4.0-alpha.2. */
+    @Test
+    fun filesFromOlderVersionsStillOpen() {
+        fun track(id: Int, type: String, channel: Int, program: Int) = """
+            <Track id="$id"><Name>T$id</Name><Color>1 2 3</Color>
+              <InstrumentSet><Type>$type</Type></InstrumentSet>
+              <GeneralMidi><PrimaryChannel>$channel</PrimaryChannel><Program>$program</Program></GeneralMidi>
+              <MidiConnection><PrimaryChannel>$channel</PrimaryChannel></MidiConnection>
+              <Staves><Staff><Properties>
+                <Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property>
+                <Property name="CapoFret"><Fret>0</Fret></Property>
+                <Property name="FretCount"><Number>24</Number></Property>
+              </Properties></Staff></Staves>
+            </Track>"""
+        fun note(id: Int, string: Int, fret: Int, more: String = "") = """
+            <Note id="$id"><Properties>
+              <Property name="String"><String>$string</String></Property>
+              <Property name="Fret"><Fret>$fret</Fret></Property>
+            </Properties>$more</Note>"""
+        val notes = note(0, 5, 7, "<Tie destination=\"true\" />") + note(1, 0, 36) + note(2, 3, 38) + note(3, 5, 49)
+        val score = GpifReader().read(gpif(track(0, "electricGuitar", 1, 29) + track(1, "drumKit", 10, 0), notes))
+        val strings = listOf(64, 59, 55, 50, 45, 40)
+        assertEquals(listOf(1, 10), score.tracks.map { it.channel })
+        assertEquals(listOf(2, 2), score.tracks.map { it.effectChannel })
+        assertEquals(listOf(false, true), score.tracks.map { it.isPercussion })
+        assertEquals(listOf(strings, strings), score.tracks.map { it.strings })
+        assertEquals(listOf(29, 0), score.midiChannels.map { it.instrument })
+        assertEquals(listOf(1 to 7, 6 to 36, 3 to 38, 1 to 49), score.noteList().map { it.string to it.fret })
+        assertTrue(score.noteList().first().isTied)
+        assertTrue(saved(score) == score)
+    }
+
+    @Test
+    fun drumElementsAndChannelsOfOtherFilesAreRead() {
+        val tracks = """
+            <Track id="0"><Name>G</Name><Instrument ref="e-gtr6"/><GeneralMidi><Program>29</Program><PrimaryChannel>0</PrimaryChannel><SecondaryChannel>1</SecondaryChannel></GeneralMidi>
+              <Properties><Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property></Properties></Track>
+            <Track id="1"><Name>D</Name><InstrumentSet><Type>drumKit</Type><LineCount>5</LineCount></InstrumentSet>
+              <MidiConnection><PrimaryChannel>9</PrimaryChannel></MidiConnection></Track>"""
+        fun hit(id: Int, element: Int, variation: Int) = """
+            <Note id="$id"><Properties><Property name="Element"><Element>$element</Element></Property>
+              <Property name="Variation"><Variation>$variation</Variation></Property></Properties></Note>"""
+        val score = GpifReader().read(gpif(tracks, "<Note id=\"0\" />" + hit(1, 0, 0) + hit(2, 10, 2) + hit(3, 5, 7)))
+        assertEquals(listOf(1 to 2, 10 to 2), score.tracks.map { it.channel to it.effectChannel })
+        assertEquals(listOf(36, 46, 43), score.tracks[1].bars[0].voices[0].beats[0].notes.map { it.fret })
+    }
+}

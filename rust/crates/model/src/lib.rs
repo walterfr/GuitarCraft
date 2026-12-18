@@ -244,6 +244,17 @@ impl Default for Track {
     }
 }
 
+impl Track {
+    /// One staff in bass clef: the tuning averages at most E3.
+    pub fn uses_bass_clef(&self) -> bool {
+        const MAX_AVERAGE: f64 = 52.0;
+        let sum = self.strings.iter().fold(0i32, |a, &s| a.wrapping_add(s));
+        #[allow(clippy::cast_precision_loss)]
+        let average = f64::from(sum) / self.strings.len() as f64;
+        !self.grand_staff && !self.is_percussion && !self.strings.is_empty() && average <= MAX_AVERAGE
+    }
+}
+
 /// 3-band EQ gains in dB (about -12..+12), overdrive `drive` 0..1 and reverb `reverb` mix 0..1. All zero = bypass.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

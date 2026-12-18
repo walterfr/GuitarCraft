@@ -137,7 +137,16 @@ data class Track(
     val fx: TrackFx = TrackFx(),
     /** Standard notation on two staves (treble + bass, split at middle C); ignored for percussion. */
     val grandStaff: Boolean = false,
-)
+) {
+    /** One staff in bass clef: the tuning averages at most E3. */
+    val useBassClef: Boolean
+        get() = !grandStaff && !isPercussion && strings.isNotEmpty() &&
+            strings.sum().toDouble() / strings.size <= BASS_CLEF_MAX_AVG_MIDI
+
+    private companion object {
+        const val BASS_CLEF_MAX_AVG_MIDI = 52.0
+    }
+}
 
 /** 3-band EQ gains in dB (about -12..+12), overdrive [drive] 0..1 and reverb [reverb] mix 0..1. All zero = bypass. */
 data class TrackFx(

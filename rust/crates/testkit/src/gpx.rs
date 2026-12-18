@@ -9,8 +9,8 @@ const SECTOR: usize = 0x1000;
 
 /// A `.gpx` file with `score.gpif` and, as real ones do, some files no reader of scores needs.
 pub fn write_gpx(score: &Score, compressed: bool) -> Vec<u8> {
-    // Version 6: the track properties are under the track, not under its staves.
-    let gpif = write_gpif(score).replace("<Staves><Staff>", "").replace("</Staff></Staves>", "").replace(">10700<", ">6000<");
+    // Version 6: the writer already uses its track form.
+    let gpif = write_gpif(score).replace(">10700<", ">6000<");
     let stylesheet: Vec<u8> = (0..300).map(|i| (i * 7 % 256) as u8).collect();
     let parts: Vec<u8> = (0..120).map(|i| i % 5).collect();
     let container = bcfs(&[

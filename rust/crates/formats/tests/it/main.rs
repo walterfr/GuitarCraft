@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use craft_zip::{Compression, Writer};
 use guitarcraft_formats::{Error, load, read_json_tab, read_musicxml, write_musicxml};
-use guitarcraft_gp_format::{read_gp, write_gp};
-use guitarcraft_model::{Bar, BarDirection, Beat, Duration, Note, Score, Track, Voice, dump_score};
+use guitarcraft_gp_format::{read_gp, read_gpif, write_gp, write_gpif};
+use guitarcraft_model::{Bar, BarDirection, Beat, Duration, MidiChannel, Note, Score, Track, Voice, dump_score, dynamic_name};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 use sha2::{Digest, Sha256};
 
@@ -46,6 +46,37 @@ fn fixtures_saved_as_musicxml_match_the_kotlin_app() {
         assert_eq!(Some(sha256(xml.as_bytes())), expected(format!("{}.musicxml", f.name)), "{} saves differently", f.name);
         let back = dump_score(&load(xml.as_bytes()).unwrap()).unwrap();
         assert_eq!(Some(sha256(back.as_bytes())), expected(format!("{}.musicxml.json", f.name)), "{} reads back differently", f.name);
+    }
+}
+
+/// GPIF stores one of eight dynamics per beat, and of the MIDI channels we write only the instrument.
+fn storable(mut score: Score) -> Score {
+    for beat in score.tracks.iter_mut().flat_map(|t| &mut t.bars).flat_map(|b| &mut b.voices).flat_map(|v| &mut v.beats) {
+        let levels = [15, 31, 47, 63, 79, 95, 111, 127];
+        beat.dynamic = levels.into_iter().find(|level| dynamic_name(*level) == dynamic_name(beat.dynamic)).unwrap();
+        beat.notes.iter_mut().for_each(|note| note.dynamic = beat.dynamic);
+    }
+    for channel in &mut score.midi_channels {
+        *channel = MidiChannel { instrument: channel.instrument, volume: 100, balance: 64, chorus: 0, reverb: 0, phaser: 0, tremolo: 0 };
+    }
+    score
+}
+
+#[test]
+fn scores_saved_as_gp_match_the_kotlin_app_and_come_back() {
+    let sums = std::fs::read_to_string(repo("fixtures/dumps/GPIF_SHA256SUMS.txt")).unwrap();
+    let generated = fixtures().into_iter().chain(gpx_fixtures()).map(|f| (f.name.to_owned(), f.bytes));
+    for (name, bytes) in generated.chain(samples()) {
+        let score = load(&bytes).unwrap();
+        let gpif = write_gpif(&score);
+        let sum = format!("{}  {name}.gpif", sha256(gpif.as_bytes()));
+        assert!(sums.lines().any(|line| line == sum), "{name} saves differently");
+        let back = read_gpif(gpif.as_bytes()).unwrap();
+        // The binary formats have more than GPIF stores: velocities of single notes, points of a bend, marker colours.
+        if ![".gp3", ".gp4", ".gp5"].iter().any(|binary| name.ends_with(binary)) {
+            assert!(back == storable(score), "{name} changes when saved");
+        }
+        assert!(read_gpif(write_gpif(&back).as_bytes()).unwrap() == back, "{name} changes when saved again");
     }
 }
 

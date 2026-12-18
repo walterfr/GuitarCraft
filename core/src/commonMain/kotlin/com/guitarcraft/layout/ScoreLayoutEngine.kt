@@ -120,9 +120,7 @@ class ScoreLayoutEngine(
     fun layout(score: Score, track: Track): ScoreLayout {
         val stringCount = max(1, track.strings.size)
         val grandStaff = track.grandStaff && !track.isPercussion
-        val useBassClef = !grandStaff && !track.isPercussion &&
-            track.strings.isNotEmpty() &&
-            (track.strings.sum().toDouble() / track.strings.size) <= BASS_CLEF_MAX_AVG_MIDI
+        val useBassClef = track.useBassClef
         val octaveClef = !grandStaff && !track.isPercussion
 
         if (track.bars.isEmpty()) {
@@ -417,7 +415,6 @@ class ScoreLayoutEngine(
     companion object {
         const val PPQ = 960
         const val WHOLE_TICKS = PPQ * 4
-        private const val BASS_CLEF_MAX_AVG_MIDI = 52.0
         private const val MIN_BEAT_WIDTH = 18f
         private const val MAX_BEAT_WIDTH = 140f
         private const val BASE_BEAT_PAD = 12f

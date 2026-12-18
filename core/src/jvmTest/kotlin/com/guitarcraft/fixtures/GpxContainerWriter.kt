@@ -12,16 +12,10 @@ import java.io.ByteArrayOutputStream
 internal object GpxContainerWriter {
     private const val SECTOR = 0x1000
 
-    /** The score XML in the older (GP6) layout: track properties live directly under `<Track>`, no `<Staves>`. */
-    fun gp6Gpif(score: Score): ByteArray {
-        val xml = GpifWriter().write(score).decodeToString()
-        val staves = Regex("<Staves>\\s*<Staff>\\s*(<Properties>.*?</Properties>)\\s*</Staff>\\s*</Staves>", RegexOption.DOT_MATCHES_ALL)
-        require(staves.containsMatchIn(xml)) { "GpifWriter layout changed: no <Staves> block to convert" }
-        return xml
-            .replace(staves) { it.groupValues[1] }
-            .replace(Regex("<GPRevision>\\d+</GPRevision>"), "<GPRevision>6000</GPRevision>")
-            .encodeToByteArray()
-    }
+    /** The score XML as a version 6 file: [GpifWriter] already writes its track form. */
+    fun gp6Gpif(score: Score): ByteArray = GpifWriter().write(score).decodeToString()
+        .replace(Regex("<GPRevision>\\d+</GPRevision>"), "<GPRevision>6000</GPRevision>")
+        .encodeToByteArray()
 
     /** Files a real `.gpx` carries next to `score.gpif`; their content is irrelevant to the reader. */
     fun companionFiles(): Map<String, ByteArray> = linkedMapOf(

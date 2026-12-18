@@ -10,7 +10,7 @@ use guitarcraft_model::{
     TimeSignature, Track, TrackFx, TripletFeel, Tuplet, Voice,
 };
 
-use crate::{Error, MAX_GPIF_BYTES, Result};
+use crate::{Error, MAX_GPIF_BYTES, Result, gpif_drums};
 
 /// The format stores no marker colour.
 const MARKER_COLOR: i32 = 0x60A5FA;
@@ -299,21 +299,27 @@ struct TrackMeta {
 
 fn track_meta((i, el): (usize, &El)) -> TrackMeta {
     let midi = el.child("GeneralMidi");
-    let channel = [midi, el.child("MidiConnection")].into_iter().flatten().find_map(|el| number(el, "PrimaryChannel")).unwrap_or(int(i));
+    // Files count channels from 0, the model from 1. Old GuitarCraft files count from 1; they are told by
+    // their instrument set, which has no line count.
+    let instrument_set = el.child("InstrumentSet");
+    let first_channel = i32::from(instrument_set.is_none_or(|set| set.child("LineCount").is_some()));
+    let channel = |name| [midi, el.child("MidiConnection")].into_iter().flatten().find_map(|el| number::<i32>(el, name));
+    let file_channel = channel("PrimaryChannel").unwrap_or(int(i));
     let instrument = el.child_attr("Instrument", "ref").unwrap_or_default().to_ascii_lowercase();
-    let set = el.child("InstrumentSet").and_then(|set| text(set, "Type")).unwrap_or_default().to_ascii_lowercase();
+    let set = instrument_set.and_then(|set| text(set, "Type")).unwrap_or_default().to_ascii_lowercase();
     let is_percussion = instrument == "drmkt"
         || instrument.contains("drum")
         || instrument.contains("perc")
         || matches!(set.as_str(), "drumkit" | "percussion")
-        // The channel counts only when nothing names the instrument: in GP3-GP5 scores channels start at 1, and 9 is not the drums.
-        || channel == 9 && instrument.is_empty() && set.is_empty();
+        // The channel counts only when nothing names the instrument: melodic tracks may use any of them.
+        || file_channel == 9 && instrument.is_empty() && set.is_empty();
 
     // Properties are under the track (version 6) or under its staves (version 7 on).
     let staves: Vec<&El> = el.child("Staves").into_iter().flat_map(|el| el.children("Staff")).collect();
     let staff_count = staves.len().max(1);
     let properties = Properties::new([el].into_iter().chain(staves.first().copied()));
-    let mut strings = int_list(properties.text("Tuning", "Pitches").as_deref());
+    // Our drum tracks have their strings in GcTuning: Guitar Pro 8 crashes on a drum track with a tuning.
+    let mut strings = int_list(properties.text("Tuning", "Pitches").or_else(|| text(el, "GcTuning")).as_deref());
     strings.reverse();
 
     let mut chords = HashMap::new();
@@ -334,7 +340,8 @@ fn track_meta((i, el): (usize, &El)) -> TrackMeta {
         strings,
         capo: properties.int("CapoFret", "Fret").unwrap_or(0),
         fret_count: properties.int("FretCount", "Number").unwrap_or(24),
-        channel,
+        channel: file_channel.saturating_add(first_channel),
+        effect_channel: channel("SecondaryChannel").map_or(2, |n| n.saturating_add(first_channel)),
         color_rgb: match int_list(text(el, "Color").as_deref())[..] {
             [r, g, b, ..] => (r & 0xFF) << 16 | (g & 0xFF) << 8 | b & 0xFF,
             _ => 0,
@@ -409,9 +416,15 @@ impl<'a> Reader<'a> {
         for id in int_list(text(el, "Voices").as_deref()).into_iter().filter(|id| *id >= 0).take(MAX_VOICES) {
             let mut beats = Vec::new();
             if let Some(el) = self.look_up(|r| &r.voices, id)? {
-                for (i, id) in int_list(text(el, "Beats").as_deref()).into_iter().enumerate() {
-                    if let Some(el) = self.look_up(|r| &r.beats, id)? {
-                        beats.push(self.beat((bar, i), el, meta)?);
+                let mut graces = Vec::new();
+                for id in int_list(text(el, "Beats").as_deref()) {
+                    let Some(el) = self.look_up(|r| &r.beats, id)? else { continue };
+                    let mut beat = self.beat((bar, beats.len()), el, meta)?;
+                    if let Some(kind) = text(el, "GraceNotes") {
+                        graces = grace_beat(&beat, kind.eq_ignore_ascii_case("OnBeat"));
+                    } else {
+                        add_grace_notes(&mut beat, std::mem::take(&mut graces));
+                        beats.push(beat);
                     }
                 }
             }
@@ -459,6 +472,31 @@ impl<'a> Reader<'a> {
             effects: beat_effects(el, &properties),
             automation: automation.filter(|a| *a != BeatAutomation::default()),
         })
+    }
+}
+
+/// Grace notes are a beat of their own here. The model has one a note: the last before it.
+fn grace_beat(beat: &Beat, on_beat: bool) -> Vec<(i32, GraceNote)> {
+    let grace = |note: &Note| GraceNote {
+        fret: note.fret,
+        duration: beat.duration,
+        on_beat,
+        is_hopo: note.effects.hammer_on_pull_off,
+        ..GraceNote::default()
+    };
+    beat.notes.iter().map(|note| (note.string, grace(note))).collect()
+}
+
+/// Puts each grace note (by string) on the note of its string, else on the first note. Our own `GraceNote` properties win.
+fn add_grace_notes(beat: &mut Beat, graces: Vec<(i32, GraceNote)>) {
+    if beat.notes.iter().any(|note| note.effects.grace_note.is_some()) {
+        return;
+    }
+    for (string, grace) in graces {
+        let at = beat.notes.iter().position(|note| note.string == string).unwrap_or(0);
+        if let Some(note) = beat.notes.get_mut(at) {
+            note.effects.grace_note = Some(grace);
+        }
     }
 }
 
@@ -531,9 +569,11 @@ fn note(el: &El, string_count: usize, dynamic: i32, beat_tremolo: Option<Duratio
     let from_lowest = properties.int("String", "String").unwrap_or(0);
     let strings = int(string_count);
     let string = if strings > 0 { strings.saturating_sub(from_lowest).clamp(1, strings) } else { from_lowest.saturating_add(1) };
+    let drum = el.child("GcDrum");
+    let drum_key = || Some(gpif_drums::key_of(properties.int("Element", "Element")?, properties.int("Variation", "Variation").unwrap_or(0)));
     Note {
-        string,
-        fret: properties.int("Fret", "Fret").or_else(|| properties.int("Element", "Element")).unwrap_or(0),
+        string: drum.and_then(|el| attr(el, "string")).map_or(string, |n: i32| n.clamp(1, if strings > 0 { strings } else { i32::MAX })),
+        fret: drum.and_then(|el| attr(el, "key")).or_else(|| properties.int("Fret", "Fret")).or_else(drum_key).unwrap_or(0),
         is_tied: is_true(el.child_attr("Tie", "destination")),
         is_dead: properties.has("Muted"),
         is_ghost: el.child("AntiAccent").is_some(),
@@ -575,11 +615,11 @@ fn note_effects(el: &El, properties: &Properties<'_>, beat_tremolo: Option<Durat
         tremolo_picking: tremolo.or(beat_tremolo),
         grace_note: properties.get("GraceNote").map(grace_note),
         left_finger: match text(el, "LeftFingering").unwrap_or_default().to_ascii_lowercase().as_str() {
-            "t" | "thumb" => Some(LeftHandFinger::Thumb),
-            "1" | "index" => Some(LeftHandFinger::Index),
-            "2" | "middle" => Some(LeftHandFinger::Middle),
-            "3" | "ring" => Some(LeftHandFinger::Ring),
-            "4" | "pinky" => Some(LeftHandFinger::Pinky),
+            "p" | "t" | "thumb" => Some(LeftHandFinger::Thumb),
+            "i" | "1" | "index" => Some(LeftHandFinger::Index),
+            "m" | "2" | "middle" => Some(LeftHandFinger::Middle),
+            "a" | "3" | "ring" => Some(LeftHandFinger::Ring),
+            "c" | "4" | "pinky" => Some(LeftHandFinger::Pinky),
             _ => None,
         },
         right_finger: match text(el, "RightFingering").unwrap_or_default().to_ascii_lowercase().as_str() {

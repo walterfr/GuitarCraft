@@ -297,20 +297,23 @@ class GpifReader {
 
             val gmEl = tEl.child("GeneralMidi")
             val midiConnEl = tEl.child("MidiConnection")
-            val channel = gmEl?.childText("PrimaryChannel")?.toIntOrNull()
-                ?: midiConnEl?.childText("PrimaryChannel")?.toIntOrNull()
-                ?: idx
+            // Files count channels from 0, the model from 1. Old GuitarCraft files count from 1; they are told by
+            // their instrument set, which has no line count.
+            val instrumentSetEl = tEl.child("InstrumentSet")
+            val firstChannel = if (instrumentSetEl != null && instrumentSetEl.child("LineCount") == null) 0 else 1
+            fun channel(name: String) = gmEl?.childText(name)?.toIntOrNull() ?: midiConnEl?.childText(name)?.toIntOrNull()
+            val fileChannel = channel("PrimaryChannel") ?: idx
             val program = gmEl?.childText("Program")?.toIntOrNull() ?: 25
 
             val instRef = tEl.child("Instrument")?.attr("ref").orEmpty()
-            val instSetType = tEl.child("InstrumentSet")?.childText("Type").orEmpty()
+            val instSetType = instrumentSetEl?.childText("Type").orEmpty()
             val isPercussion = instRef.equals("drmkt", ignoreCase = true) ||
                 instRef.contains("drum", ignoreCase = true) ||
                 instRef.contains("perc", ignoreCase = true) ||
                 instSetType.equals("drumKit", ignoreCase = true) ||
                 instSetType.equals("percussion", ignoreCase = true) ||
-                // The channel counts only when nothing names the instrument: GP3-GP5 channels start at 1, and 9 is not the drums.
-                (channel == 9 && instRef.isEmpty() && instSetType.isEmpty())
+                // The channel counts only when nothing names the instrument: melodic tracks may use any of them.
+                (fileChannel == 9 && instRef.isEmpty() && instSetType.isEmpty())
 
             val staves = tEl.child("Staves")?.children("Staff").orEmpty()
             val staffCount = staves.size.coerceAtLeast(1)
@@ -319,7 +322,8 @@ class GpifReader {
             val staffProps = collectProperties(staves.firstOrNull()?.child("Properties"))
             val props = trackProps + staffProps
 
-            val tuningPitches = parseIntList(props["Tuning"]?.childText("Pitches"))
+            // Our drum tracks have their strings in GcTuning: Guitar Pro 8 crashes on a drum track with a tuning.
+            val tuningPitches = parseIntList(props["Tuning"]?.childText("Pitches") ?: tEl.childText("GcTuning"))
             val stringsHighToLow = tuningPitches.reversed()
             val capo = props["CapoFret"]?.childText("Fret")?.toIntOrNull() ?: 0
             val fretCount = props["FretCount"]?.childText("Number")?.toIntOrNull() ?: 24
@@ -342,7 +346,8 @@ class GpifReader {
                     strings = stringsHighToLow,
                     capo = capo,
                     fretCount = fretCount,
-                    channel = channel,
+                    channel = fileChannel + firstChannel,
+                    effectChannel = channel("SecondaryChannel")?.plus(firstChannel) ?: 2,
                     colorRgb = colorRgb,
                     lyrics = tEl.child("Lyrics")?.children("Line").orEmpty()
                         .map { LyricLine(it.childText("Offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0, it.childText("Text").orEmpty()) }
@@ -375,22 +380,43 @@ class GpifReader {
         val voices = voiceIds.map { vId ->
             val vEl = voiceMap[vId]
             val beatIds = parseIntList(vEl?.childText("Beats"))
-            val beats = beatIds.mapIndexedNotNull { beatIdx, bId ->
-                beatMap[bId]?.let { bEl ->
-                    parseBeat(
-                        bEl = bEl,
-                        meta = meta,
-                        noteMap = noteMap,
-                        rhythmMap = rhythmMap,
-                        mbIdx = mbIdx,
-                        beatIdx = beatIdx,
-                        propertyAutomationPositions = propertyAutomationPositions,
-                    )
+            val beats = ArrayList<Beat>(beatIds.size)
+            var graces = emptyList<Pair<Int, GraceNote>>()
+            for (bId in beatIds) {
+                val bEl = beatMap[bId] ?: continue
+                val beat = parseBeat(
+                    bEl = bEl,
+                    meta = meta,
+                    noteMap = noteMap,
+                    rhythmMap = rhythmMap,
+                    mbIdx = mbIdx,
+                    beatIdx = beats.size,
+                    propertyAutomationPositions = propertyAutomationPositions,
+                )
+                val graceEl = bEl.child("GraceNotes")
+                if (graceEl != null) {
+                    // Grace notes are a beat of their own here. The model has one a note: the last before it.
+                    val onBeat = graceEl.text.equals("OnBeat", ignoreCase = true)
+                    graces = beat.notes.map { it.string to GraceNote(it.fret, beat.duration, onBeat, isHopo = it.effects.hammerOnPullOff) }
+                } else {
+                    beats.add(withGraceNotes(beat, graces))
+                    graces = emptyList()
                 }
             }
             Voice(beats = beats)
         }
         return Bar(masterBarIndex = mbIdx, voices = voices)
+    }
+
+    /** Puts each grace note (by string) on the note of its string, else on the first note. Our own GraceNote properties win. */
+    private fun withGraceNotes(beat: Beat, graces: List<Pair<Int, GraceNote>>): Beat {
+        if (graces.isEmpty() || beat.notes.isEmpty() || beat.notes.any { it.effects.graceNote != null }) return beat
+        val notes = beat.notes.toMutableList()
+        for ((string, grace) in graces) {
+            val at = notes.indexOfFirst { it.string == string }.coerceAtLeast(0)
+            notes[at] = notes[at].copy(effects = notes[at].effects.copy(graceNote = grace))
+        }
+        return beat.copy(notes = notes)
     }
 
     private fun parseBeat(
@@ -553,14 +579,19 @@ class GpifReader {
         beatTremoloPicking: Duration?,
     ): Note {
         val props = collectProperties(nEl.child("Properties"))
+        val gcDrum = nEl.child("GcDrum")
         val gpifString = props["String"]?.childText("String")?.toIntOrNull() ?: 0
-        val stringNumber = if (stringCount > 0) {
-            (stringCount - gpifString).coerceIn(1, stringCount)
-        } else {
-            gpifString + 1
-        }
-        val fret = props["Fret"]?.childText("Fret")?.toIntOrNull()
-            ?: props["Element"]?.childText("Element")?.toIntOrNull()
+        val stringNumber = gcDrum?.attr("string")?.toIntOrNull()?.coerceIn(1, if (stringCount > 0) stringCount else Int.MAX_VALUE)
+            ?: if (stringCount > 0) {
+                (stringCount - gpifString).coerceIn(1, stringCount)
+            } else {
+                gpifString + 1
+            }
+        val fret = gcDrum?.attr("key")?.toIntOrNull()
+            ?: props["Fret"]?.childText("Fret")?.toIntOrNull()
+            ?: props["Element"]?.childText("Element")?.toIntOrNull()?.let { element ->
+                GpifDrums.keyOf(element, props["Variation"]?.childText("Variation")?.toIntOrNull() ?: 0)
+            }
             ?: 0
 
         val tieEl = nEl.child("Tie")
@@ -634,11 +665,11 @@ class GpifReader {
 
         val leftFinger = when (nEl.childText("LeftFingering")?.trim()?.lowercase()) {
             "open" -> null
-            "t", "thumb" -> LeftHandFinger.THUMB
-            "1", "index" -> LeftHandFinger.INDEX
-            "2", "middle" -> LeftHandFinger.MIDDLE
-            "3", "ring" -> LeftHandFinger.RING
-            "4", "pinky" -> LeftHandFinger.PINKY
+            "p", "t", "thumb" -> LeftHandFinger.THUMB
+            "i", "1", "index" -> LeftHandFinger.INDEX
+            "m", "2", "middle" -> LeftHandFinger.MIDDLE
+            "a", "3", "ring" -> LeftHandFinger.RING
+            "c", "4", "pinky" -> LeftHandFinger.PINKY
             else -> null
         }
         val rightFinger = when (nEl.childText("RightFingering")?.trim()?.lowercase()) {

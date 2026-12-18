@@ -1,13 +1,16 @@
-//! GPIF XML writer. `<Gc…>` elements are GuitarCraft's own: other readers are expected to skip elements they don't know.
+//! GPIF XML writer. Tracks have the older (version 6) form, which Guitar Pro 8 opens; it crashed on drum tracks in the newer one.
+//! `<Gc…>` elements are GuitarCraft's own: other readers are expected to skip elements they don't know.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
-use craft_xml::{esc, esc_attr};
+use craft_xml::esc_attr;
 use guitarcraft_model::{
     Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BeatEffects, BendPoint, BrushDirection, Duration, ForcedAccidental, HarmonicType,
     LeftHandFinger, MasterBar, Note, NoteEffects, PickStroke, RightHandFinger, Score, SlideType, Track, TripletFeel, Tuplet, dynamic_name,
 };
+
+use crate::gpif_drums;
 
 /// Appends a line. Writing to a `String` cannot fail.
 macro_rules! line {
@@ -17,6 +20,9 @@ macro_rules! line {
 type Rhythm = (Duration, u8, Option<Tuplet>);
 /// Chord name → id, per track.
 type ChordIds<'a> = HashMap<&'a str, usize>;
+/// Where a note is in its track: master bar, voice, beat, note.
+type NoteAt = (usize, usize, usize, usize);
+const MAX_VOICES: usize = 4;
 
 pub fn write_gpif(score: &Score) -> String {
     let chords: Vec<_> = score.tracks.iter().map(chord_names).collect();
@@ -31,9 +37,11 @@ pub fn write_gpif(score: &Score) -> String {
     out.push_str("  </Tracks>\n  <MasterBars>\n");
 
     let chord_ids: Vec<ChordIds<'_>> = chords.iter().map(|names| names.iter().enumerate().map(|(id, name)| (*name, id)).collect()).collect();
+    let links: Vec<_> = score.tracks.iter().map(|track| NoteLinks::of(track, score.master_bars.len())).collect();
     let mut body = Body::default();
     for (i, master) in score.master_bars.iter().enumerate() {
-        let bars: Vec<_> = score.tracks.iter().zip(&chord_ids).map(|(track, ids)| body.bar(track, bar_at(track, i), ids)).collect();
+        let tracks = score.tracks.iter().zip(chord_ids.iter().zip(&links));
+        let bars: Vec<_> = tracks.map(|(track, (chords, links))| body.bar(i, &TrackContext { track, chords, links })).collect();
         master_bar(&mut out, master, &bars);
     }
     out.push_str("  </MasterBars>\n");
@@ -65,6 +73,44 @@ fn ids(list: impl IntoIterator<Item = impl ToString>) -> String {
     list.into_iter().map(|id| id.to_string()).collect::<Vec<_>>().join(" ")
 }
 
+/// Guitar Pro 8 shows free text only from a CDATA section.
+fn cdata(text: &str) -> String {
+    let mut out = craft_xml::Writer::new();
+    out.cdata(text);
+    out.as_str().to_owned()
+}
+
+/// Notes that a later note on the same string is tied to, and notes a hammer-on or pull-off arrives at.
+#[derive(Default)]
+struct NoteLinks {
+    tie_origins: HashSet<NoteAt>,
+    hopo_destinations: HashSet<NoteAt>,
+}
+
+impl NoteLinks {
+    fn of(track: &Track, master_bars: usize) -> Self {
+        let mut links = Self::default();
+        for voice in 0..MAX_VOICES {
+            let mut last_on_string: HashMap<i32, (NoteAt, &Note)> = HashMap::new();
+            for bar in 0..master_bars {
+                let beats = bar_at(track, bar).and_then(|bar| bar.voices.get(voice)).map_or(&[][..], |voice| &voice.beats);
+                let sounding = beats.iter().enumerate().filter(|(_, beat)| !beat.is_rest);
+                for (beat, i, note) in sounding.flat_map(|(at, beat)| beat.notes.iter().enumerate().map(move |(i, note)| (at, i, note))) {
+                    let at = (bar, voice, beat, i);
+                    let Some((previous_at, previous)) = last_on_string.insert(note.string, (at, note)) else { continue };
+                    if note.is_tied {
+                        links.tie_origins.insert(previous_at);
+                    }
+                    if previous.effects.hammer_on_pull_off {
+                        links.hopo_destinations.insert(at);
+                    }
+                }
+            }
+        }
+        links
+    }
+}
+
 fn score_info(out: &mut String, score: &Score) {
     let notices = score.notices.join("\n");
     out.push_str("  <Score>\n");
@@ -80,7 +126,7 @@ fn score_info(out: &mut String, score: &Score) {
         ("Instructions", &score.instructions),
         ("Notices", &notices),
     ] {
-        line!(out, "    <{tag}>{}</{tag}>", esc(text));
+        line!(out, "    <{tag}>{}</{tag}>", cdata(text));
     }
     out.push_str("  </Score>\n");
 }
@@ -132,29 +178,35 @@ fn write_automation(out: &mut String, kind: &str, bar: usize, beat: usize, value
 
 fn write_track(out: &mut String, i: usize, track: &Track, program: i32, chords: &[&str]) {
     let [_, r, g, b] = track.color_rgb.to_be_bytes();
-    let instrument = if track.is_percussion { "drumKit" } else { "electricGuitar" };
-    let channel = track.channel;
-    line!(out, "    <Track id=\"{i}\">\n      <Name>{}</Name>\n      <Color>{r} {g} {b}</Color>", esc(&track.name));
-    line!(out, "      <InstrumentSet><Type>{instrument}</Type></InstrumentSet>");
-    line!(out, "      <GeneralMidi><PrimaryChannel>{channel}</PrimaryChannel><Program>{program}</Program></GeneralMidi>");
-    line!(out, "      <MidiConnection><PrimaryChannel>{channel}</PrimaryChannel></MidiConnection>");
-    line!(out, "      <Staves><Staff><Properties>");
+    let drums = track.is_percussion;
+    let instrument = match program {
+        _ if drums => "drmkt",
+        _ if track.strings.len() == 4 && track.uses_bass_clef() => "e-bass4",
+        24 | 25 => "s-gtr6",
+        _ => "e-gtr6",
+    };
+    let (key, table) = if drums { ("Neutral", "Percussion") } else { ("C", "Instrument") };
+    // Guitars and basses are written an octave above what they sound.
+    let transposition = if drums || track.grand_staff { 0 } else { -12 };
+    // Counted from 0 here, from 1 in the model.
+    let [channel, effect_channel] = [track.channel, track.effect_channel].map(|n| n.saturating_sub(1).clamp(0, 15));
+    line!(out, "    <Track id=\"{i}\">\n      <Name>{}</Name>\n      <Color>{r} {g} {b}</Color>", cdata(&track.name));
+    line!(out, "      <Instrument ref=\"{instrument}\"/>");
+    line!(out, "      <PartSounding><NominalKey>{key}</NominalKey><TranspositionPitch>{transposition}</TranspositionPitch></PartSounding>");
+    line!(
+        out,
+        "      <GeneralMidi table=\"{table}\"><Program>{program}</Program><Port>0</Port><PrimaryChannel>{channel}</PrimaryChannel><SecondaryChannel>{effect_channel}</SecondaryChannel></GeneralMidi>"
+    );
     // Low to high here, high to low in the model.
-    line!(out, "        <Property name=\"Tuning\"><Pitches>{}</Pitches></Property>", ids(track.strings.iter().rev()));
-    line!(out, "        <Property name=\"CapoFret\"><Fret>{}</Fret></Property>", track.capo);
-    line!(out, "        <Property name=\"FretCount\"><Number>{}</Number></Property>", track.fret_count);
-    if !chords.is_empty() {
-        line!(out, "        <Property name=\"ChordCollection\"><Items>");
-        for (id, name) in chords.iter().enumerate() {
-            line!(out, "          <Item id=\"{id}\" name=\"{}\" />", esc_attr(name));
-        }
-        line!(out, "        </Items></Property>");
+    let tuning = ids(track.strings.iter().rev());
+    let properties = track_properties(track, &tuning, chords);
+    if !properties.is_empty() {
+        line!(out, "      <Properties>\n{properties}      </Properties>");
     }
-    line!(out, "      </Properties></Staff></Staves>");
     if !track.lyrics.is_empty() {
         line!(out, "      <Lyrics dispatched=\"true\">");
         for lyric in &track.lyrics {
-            line!(out, "        <Line>\n          <Text>{}</Text>", esc(&lyric.text));
+            line!(out, "        <Line>\n          <Text>{}</Text>", cdata(&lyric.text));
             line!(out, "          <Offset>{}</Offset>\n        </Line>", lyric.start_bar);
         }
         line!(out, "      </Lyrics>");
@@ -171,16 +223,42 @@ fn write_track(out: &mut String, i: usize, track: &Track, program: i32, chords: 
             fx.reverb
         );
     }
+    if drums && !tuning.is_empty() {
+        line!(out, "      <GcTuning>{tuning}</GcTuning>");
+    }
     if track.grand_staff {
         line!(out, "      <GcGrandStaff/>");
     }
     line!(out, "    </Track>");
 }
 
+/// Guitar Pro 8 crashes on a drum track with a tuning: the strings go to `GcTuning`, and the rest only if it says something.
+fn track_properties(track: &Track, tuning: &str, chords: &[&str]) -> String {
+    let mut out = String::new();
+    let drums = track.is_percussion;
+    if !drums {
+        line!(out, "        <Property name=\"Tuning\"><Pitches>{tuning}</Pitches></Property>");
+    }
+    if !drums || track.capo != 0 {
+        line!(out, "        <Property name=\"CapoFret\"><Fret>{}</Fret></Property>", track.capo);
+    }
+    if !drums || track.fret_count != 24 {
+        line!(out, "        <Property name=\"FretCount\"><Number>{}</Number></Property>", track.fret_count);
+    }
+    if !chords.is_empty() {
+        line!(out, "        <Property name=\"ChordCollection\"><Items>");
+        for (id, name) in chords.iter().enumerate() {
+            line!(out, "          <Item id=\"{id}\" name=\"{}\" />", esc_attr(name));
+        }
+        line!(out, "        </Items></Property>");
+    }
+    out
+}
+
 fn master_bar(out: &mut String, bar: &MasterBar, bars: &[usize]) {
     let time = bar.time_signature;
     line!(out, "    <MasterBar>\n      <Time>{}/{}</Time>", time.numerator, time.denominator);
-    line!(out, "      <Key><AccidentalCount>{}</AccidentalCount></Key>", bar.key_signature);
+    line!(out, "      <Key><AccidentalCount>{}</AccidentalCount><Mode>Major</Mode></Key>", bar.key_signature);
     let repeats = bar.repeat_count > 0;
     if bar.is_repeat_start || repeats {
         line!(out, "      <Repeat start=\"{}\" end=\"{repeats}\" count=\"{}\" />", bar.is_repeat_start, bar.repeat_count);
@@ -211,7 +289,7 @@ fn master_bar(out: &mut String, bar: &MasterBar, bars: &[usize]) {
         line!(out, "      <GcBarWidth>{:?}</GcBarWidth>", bar.width_scale);
     }
     if let Some(marker) = bar.marker.as_ref().filter(|m| !m.title.is_empty()) {
-        line!(out, "      <Section><Text>{}</Text></Section>", esc(&marker.title));
+        line!(out, "      <Section><Text>{}</Text></Section>", cdata(&marker.title));
     }
     match bar.triplet_feel {
         TripletFeel::None => {}
@@ -260,40 +338,83 @@ struct Body {
     note_count: usize,
 }
 
+/// What the beats and notes of a track need from it.
+struct TrackContext<'a> {
+    track: &'a Track,
+    chords: &'a ChordIds<'a>,
+    links: &'a NoteLinks,
+}
+
 fn next(counter: &mut usize) -> usize {
     *counter += 1;
     *counter - 1
 }
 
 impl Body {
-    fn bar(&mut self, track: &Track, bar: Option<&Bar>, chords: &ChordIds<'_>) -> usize {
+    fn bar(&mut self, master_bar: usize, context: &TrackContext<'_>) -> usize {
         let id = next(&mut self.bar_count);
-        let mut voices = [const { String::new() }; 4];
-        for (slot, voice) in voices.iter_mut().zip(bar.map_or(&[][..], |bar| &bar.voices)) {
+        let bar = bar_at(context.track, master_bar);
+        let mut voices = [const { String::new() }; MAX_VOICES];
+        for (v, (slot, voice)) in voices.iter_mut().zip(bar.map_or(&[][..], |bar| &bar.voices)).enumerate() {
             let voice_id = next(&mut self.voice_count);
-            let beats: Vec<_> = voice.beats.iter().map(|beat| self.beat(beat, track.strings.len(), chords)).collect();
+            let mut beats = Vec::new();
+            for (b, beat) in voice.beats.iter().enumerate() {
+                beats.extend(self.grace_beat(beat, context.track));
+                beats.push(self.beat(beat, (master_bar, v, b), context));
+            }
             line!(self.voices, "    <Voice id=\"{voice_id}\"><Beats>{}</Beats></Voice>", ids(beats));
             *slot = voice_id.to_string();
         }
         for slot in voices.iter_mut().filter(|slot| slot.is_empty()) {
             *slot = "-1".into();
         }
-        line!(self.bars, "    <Bar id=\"{id}\"><Voices>{}</Voices></Bar>", voices.join(" "));
+        let clef = match context.track {
+            track if track.is_percussion => "Neutral",
+            track if track.uses_bass_clef() => "F4",
+            _ => "G2",
+        };
+        line!(self.bars, "    <Bar id=\"{id}\"><Clef>{clef}</Clef><Voices>{}</Voices></Bar>", voices.join(" "));
         id
     }
 
-    fn beat(&mut self, beat: &Beat, strings: usize, chords: &ChordIds<'_>) -> usize {
-        let id = next(&mut self.beat_count);
-        let rhythm = (beat.duration, dots(beat), beat.tuplet);
-        let rhythm_id = self.rhythms.iter().position(|r| *r == rhythm).unwrap_or_else(|| {
+    fn rhythm(&mut self, rhythm: Rhythm) -> usize {
+        self.rhythms.iter().position(|r| *r == rhythm).unwrap_or_else(|| {
             self.rhythms.push(rhythm);
             self.rhythms.len() - 1
-        });
+        })
+    }
+
+    /// The beat Guitar Pro draws before `beat`, if it has grace notes. Our reader takes the `GraceNote` property of the notes
+    /// themselves, which holds every field.
+    fn grace_beat(&mut self, beat: &Beat, track: &Track) -> Option<usize> {
+        let notes = if beat.is_rest { &[][..] } else { &beat.notes };
+        let graced: Vec<_> = notes.iter().filter_map(|note| Some((note.string, note.effects.grace_note.as_ref()?))).collect();
+        let (_, grace) = graced.first()?;
+        let id = next(&mut self.beat_count);
+        let rhythm_id = self.rhythm((grace.duration, 0, None));
+        let kind = if grace.on_beat { "OnBeat" } else { "BeforeBeat" };
+        let mut notes = Vec::new();
+        for (string, grace) in &graced {
+            let note_id = next(&mut self.note_count);
+            line!(self.notes, "    <Note id=\"{note_id}\">\n      <Properties>");
+            write_position(&mut self.notes, *string, grace.fret, track);
+            line!(self.notes, "      </Properties>\n    </Note>");
+            notes.push(note_id);
+        }
+        line!(self.beats, "    <Beat id=\"{id}\">\n      <GraceNotes>{kind}</GraceNotes>");
+        line!(self.beats, "      <Dynamic>{}</Dynamic>", dynamic_name(beat.dynamic).to_uppercase());
+        line!(self.beats, "      <Rhythm ref=\"{rhythm_id}\" />\n      <Notes>{}</Notes>\n    </Beat>", ids(notes));
+        Some(id)
+    }
+
+    fn beat(&mut self, beat: &Beat, (master_bar, voice, i): (usize, usize, usize), context: &TrackContext<'_>) -> usize {
+        let id = next(&mut self.beat_count);
+        let rhythm_id = self.rhythm((beat.duration, dots(beat), beat.tuplet));
         let mut notes = Vec::new();
         if !beat.is_rest {
-            for note in &beat.notes {
+            for (n, note) in beat.notes.iter().enumerate() {
                 let note_id = next(&mut self.note_count);
-                write_note(&mut self.notes, note_id, note, strings);
+                write_note(&mut self.notes, note_id, note, (master_bar, voice, i, n), context);
                 notes.push(note_id);
             }
         }
@@ -301,9 +422,9 @@ impl Body {
         let out = &mut self.beats;
         line!(out, "    <Beat id=\"{id}\">\n      <Dynamic>{}</Dynamic>", &dynamic_name(beat.dynamic).to_uppercase());
         if let Some(text) = beat.text.as_deref().filter(|t| !t.trim().is_empty()) {
-            line!(out, "      <FreeText>{}</FreeText>", esc(text));
+            line!(out, "      <FreeText>{}</FreeText>", cdata(text));
         }
-        if let Some(chord) = chord(beat).and_then(|name| chords.get(name)) {
+        if let Some(chord) = chord(beat).and_then(|name| context.chords.get(name)) {
             line!(out, "      <Chord>{chord}</Chord>");
         }
         if beat.effects.fade_in {
@@ -396,15 +517,33 @@ fn beat_properties(fx: &BeatEffects, automation: Option<BeatAutomation>) -> Stri
     out
 }
 
-fn write_note(out: &mut String, id: usize, note: &Note, strings: usize) {
-    let strings = i32::try_from(strings).unwrap_or(i32::MAX);
-    // Counted from the lowest string here, from the highest in the model.
-    let string = if strings > 0 { strings.saturating_sub(note.string) } else { note.string.saturating_sub(1) };
+/// Where a note is played: a drum sound, or a string and a fret.
+fn write_position(out: &mut String, string: i32, fret: i32, track: &Track) {
+    if track.is_percussion {
+        let (element, variation) = gpif_drums::sound_of(fret);
+        line!(out, "        <Property name=\"Element\"><Element>{element}</Element></Property>");
+        line!(out, "        <Property name=\"Variation\"><Variation>{variation}</Variation></Property>");
+    } else {
+        // Counted from the lowest string here, from the highest in the model.
+        let strings = string_count(track);
+        let string = if strings > 0 { strings.saturating_sub(string) } else { string.saturating_sub(1) };
+        line!(out, "        <Property name=\"String\"><String>{string}</String></Property>");
+        line!(out, "        <Property name=\"Fret\"><Fret>{fret}</Fret></Property>");
+    }
+}
+
+fn string_count(track: &Track) -> i32 {
+    i32::try_from(track.strings.len()).unwrap_or(i32::MAX)
+}
+
+fn write_note(out: &mut String, id: usize, note: &Note, at: NoteAt, context: &TrackContext<'_>) {
     let fx = &note.effects;
     line!(out, "    <Note id=\"{id}\">\n      <Properties>");
-    line!(out, "        <Property name=\"String\"><String>{string}</String></Property>");
-    line!(out, "        <Property name=\"Fret\"><Fret>{}</Fret></Property>", note.fret);
-    for (name, on) in [("Muted", note.is_dead), ("PalmMuted", fx.palm_mute), ("HopoOrigin", fx.hammer_on_pull_off)] {
+    write_position(out, note.string, note.fret, context.track);
+    let hopo_destination = context.links.hopo_destinations.contains(&at);
+    for (name, on) in
+        [("Muted", note.is_dead), ("PalmMuted", fx.palm_mute), ("HopoOrigin", fx.hammer_on_pull_off), ("HopoDestination", hopo_destination)]
+    {
         if on {
             line!(out, "        <Property name=\"{name}\"><Enable /></Property>");
         }
@@ -416,6 +555,11 @@ fn write_note(out: &mut String, id: usize, note: &Note, strings: usize) {
     write_bend(out, &fx.bend_points);
     write_note_effects(out, fx);
     line!(out, "      </Properties>");
+    // What the reader does not get back from the element and variation.
+    let track = context.track;
+    if track.is_percussion && (note.string != string_count(track).max(1) || !gpif_drums::has_sound(note.fret)) {
+        line!(out, "      <GcDrum string=\"{}\" key=\"{}\"/>", note.string, note.fret);
+    }
 
     let accidental = match note.forced_accidental {
         ForcedAccidental::None => "",
@@ -426,8 +570,9 @@ fn write_note(out: &mut String, id: usize, note: &Note, strings: usize) {
     if !accidental.is_empty() {
         line!(out, "      <Accidental>{accidental}</Accidental>");
     }
-    if note.is_tied {
-        line!(out, "      <Tie destination=\"true\" />");
+    let is_tie_origin = context.links.tie_origins.contains(&at);
+    if is_tie_origin || note.is_tied {
+        line!(out, "      <Tie origin=\"{is_tie_origin}\" destination=\"{}\"/>", note.is_tied);
     }
     if note.is_ghost {
         line!(out, "      <AntiAccent>Normal</AntiAccent>");
@@ -444,11 +589,11 @@ fn write_note(out: &mut String, id: usize, note: &Note, strings: usize) {
     }
     if let Some(finger) = fx.left_finger {
         let symbol = match finger {
-            LeftHandFinger::Thumb => 'T',
-            LeftHandFinger::Index => '1',
-            LeftHandFinger::Middle => '2',
-            LeftHandFinger::Ring => '3',
-            LeftHandFinger::Pinky => '4',
+            LeftHandFinger::Thumb => 'P',
+            LeftHandFinger::Index => 'I',
+            LeftHandFinger::Middle => 'M',
+            LeftHandFinger::Ring => 'A',
+            LeftHandFinger::Pinky => 'C',
         };
         line!(out, "      <LeftFingering>{symbol}</LeftFingering>");
     }

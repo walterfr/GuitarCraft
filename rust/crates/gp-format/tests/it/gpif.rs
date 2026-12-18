@@ -1,9 +1,9 @@
 use std::path::Path;
 
-use guitarcraft_gp_format::{Error, read_gp, read_gpif, read_gpx, write_gp};
+use guitarcraft_gp_format::{Error, read_gp, read_gpif, read_gpx, write_gp, write_gpif};
 use guitarcraft_model::{
-    BarDirection, BarlineStyle, Beat, BeatAutomation, BendPoint, Duration, ForcedAccidental, MasterBar, RightHandFinger, Score, SlideType, TrackFx,
-    TripletFeel, dump_score,
+    Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BendPoint, Duration, ForcedAccidental, GraceNote, LeftHandFinger, MasterBar, MidiChannel,
+    Note, NoteEffects, RightHandFinger, Score, SlideType, Track, TrackFx, TripletFeel, Voice, dump_score,
 };
 use guitarcraft_testkit::{bcfs, bcfz, fixtures, gpx_fixtures};
 
@@ -38,7 +38,9 @@ fn binary_scores_keep_their_notes_when_saved_as_gp() {
             let notes = |beat: &Beat| -> Vec<_> { beat.notes.iter().map(|n| (n.string, n.fret, n.is_tied, n.effects.harmonic)).collect() };
             assert_eq!(notes(before), notes(after), "{}", f.name);
         }
-        let tunings = |score: &Score| -> Vec<_> { score.tracks.iter().map(|t| (t.strings.clone(), t.capo, t.is_percussion)).collect() };
+        let tunings = |score: &Score| -> Vec<_> {
+            score.tracks.iter().map(|t| (t.strings.clone(), t.capo, t.is_percussion, t.channel, t.effect_channel)).collect()
+        };
         assert_eq!(tunings(&f.score), tunings(&saved), "{}", f.name);
     }
 }
@@ -94,6 +96,177 @@ fn directions_come_back_targets_first_in_file_order() {
     assert_eq!(saved.master_bars[0].directions, [BarDirection::Fine, BarDirection::Segno, BarDirection::Dc]);
 }
 
+fn one_track(track: Track, master_bars: i32) -> Score {
+    Score {
+        tempo: 120,
+        master_bars: (0..master_bars).map(|index| MasterBar { index, ..MasterBar::default() }).collect(),
+        tracks: vec![track],
+        midi_channels: vec![MidiChannel { instrument: 0, volume: 100, balance: 64, chorus: 0, reverb: 0, phaser: 0, tremolo: 0 }],
+        ..Score::default()
+    }
+}
+
+fn beat(note: Note) -> Beat {
+    Beat { notes: vec![note], ..Beat::default() }
+}
+
+#[test]
+fn every_drum_key_and_string_comes_back() {
+    for strings in [vec![], vec![64, 59, 55, 50, 45, 40]] {
+        let beats = (0..128).map(|key| beat(Note { string: key % 6 + 1, fret: key, ..Note::default() })).collect();
+        let score = one_track(
+            Track {
+                name: "Kit ]]> & co".into(),
+                is_percussion: true,
+                strings,
+                capo: 1,
+                fret_count: 12,
+                channel: 10,
+                effect_channel: 10,
+                bars: vec![Bar { master_bar_index: 0, voices: vec![Voice { beats }] }],
+                ..Track::default()
+            },
+            1,
+        );
+        assert!(read_gp(&write_gp(&score).unwrap()).unwrap() == score);
+    }
+}
+
+/// The track form Guitar Pro 8 opens. The Kotlin test looks at more of it; both apps write the same XML.
+#[test]
+fn drum_tracks_have_no_tuning_and_their_notes_an_element() {
+    let gpif = write_gpif(&gpx_fixtures()[1].score);
+    let tracks: Vec<_> = gpif.split("<Track id=").skip(1).collect();
+    for track in &tracks {
+        let drums = track.contains("ref=\"drmkt\"");
+        assert_eq!(drums, track.contains("<TranspositionPitch>0<"));
+        assert_ne!(drums, track.contains("<TranspositionPitch>-12<") && track.contains("\"Tuning\""));
+    }
+    assert_eq!(tracks.iter().filter(|track| track.contains("drmkt")).count(), 1);
+    assert_eq!(gpif.matches("<Bar id=").count(), gpif.matches("<Clef>").count());
+    for note in gpif.split("<Note id=").skip(1) {
+        assert_ne!(note.contains("\"Fret\""), note.contains("\"Element\"") && note.contains("\"Variation\""));
+    }
+}
+
+#[test]
+fn ties_and_hammer_ons_name_both_notes() {
+    let note = |string, fret| Note { string, fret, ..Note::default() };
+    let hammer = Note { effects: NoteEffects { hammer_on_pull_off: true, ..NoteEffects::default() }, ..note(1, 5) };
+    let tied = Note { is_tied: true, ..note(1, 7) };
+    let bar = |index, notes: [Note; 2]| Bar { master_bar_index: index, voices: vec![Voice { beats: notes.map(beat).into() }] };
+    let bars = vec![bar(0, [hammer, note(2, 3)]), bar(1, [note(1, 7), tied])];
+    let score = one_track(Track { strings: vec![64, 59], bars, ..Track::default() }, 2);
+    let gpif = write_gpif(&score);
+    let marks: Vec<_> = gpif
+        .split("<Note id=")
+        .skip(1)
+        .map(|note| ["HopoOrigin", "HopoDestination", "origin=\"true\"", "destination=\"true\""].map(|mark| note.contains(mark)))
+        .collect();
+    assert_eq!(marks, [[true, false, false, false], [false; 4], [false, true, true, false], [false, false, false, true]]);
+    assert!(read_gpif(gpif.as_bytes()).unwrap() == score);
+}
+
+#[test]
+fn grace_notes_are_also_a_beat_before_their_own() {
+    let grace_note = Some(GraceNote { fret: 3, duration: Duration::ThirtySecond, on_beat: true, is_slide: true, is_hopo: false });
+    let effects = NoteEffects { grace_note, left_finger: Some(LeftHandFinger::Pinky), ..NoteEffects::default() };
+    let tempo = BeatAutomation { tempo_bpm: Some(90), ..BeatAutomation::default() };
+    let beats =
+        vec![beat(Note { string: 2, fret: 5, effects, ..Note::default() }), Beat { is_rest: true, automation: Some(tempo), ..Beat::default() }];
+    let bars = vec![Bar { master_bar_index: 0, voices: vec![Voice { beats }] }];
+    let score = one_track(Track { strings: vec![64, 59], bars, ..Track::default() }, 1);
+    let gpif = write_gpif(&score);
+    assert_eq!((gpif.matches("<Beat id=").count(), gpif.matches("<GraceNotes>OnBeat</GraceNotes>").count()), (3, 1));
+    assert!(gpif.contains("<LeftFingering>C</LeftFingering>"));
+    assert!(read_gpif(gpif.as_bytes()).unwrap() == score);
+}
+
+/// Other programs' files have only the grace beats.
+#[test]
+fn grace_beats_of_other_files_are_read_as_grace_notes() {
+    let beat = |id: i32, notes: &str, grace: &str| format!("<Beat id='{id}'>{grace}<Rhythm ref='0'/><Notes>{notes}</Notes></Beat>");
+    let note = |id: i32, string: i32, fret: i32| {
+        format!(
+            "<Note id='{id}'><Properties><Property name='String'><String>{string}</String></Property>
+             <Property name='Fret'><Fret>{fret}</Fret></Property><Property name='HopoDestination'><Enable/></Property></Properties></Note>"
+        )
+    };
+    let before = "<GraceNotes>BeforeBeat</GraceNotes>";
+    let beats = [
+        beat(0, "0", before),
+        beat(1, "1", before),
+        beat(2, "2 3", ""),
+        beat(3, "0", "<GraceNotes>OnBeat</GraceNotes>"),
+        beat(4, "2", ""),
+        beat(5, "1", before),
+    ];
+    let body = format!(
+        "<MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars>
+         <Bars><Bar id='0'><Voices>0</Voices></Bar></Bars><Voices><Voice id='0'><Beats>0 1 2 3 4 5</Beats></Voice></Voices>
+         <Beats>{}</Beats><Notes>{}{}{}{}</Notes>",
+        beats.concat(),
+        note(0, 0, 1),
+        note(1, 0, 2),
+        note(2, 1, 7),
+        note(3, 0, 8)
+    );
+    let track = "<Track id='0'><Properties><Property name='Tuning'><Pitches>59 64</Pitches></Property></Properties></Track>";
+    let score = read_gpif(&gpif(track, &body)).unwrap();
+    let beats = &score.tracks[0].bars[0].voices[0].beats;
+    let graces: Vec<Vec<_>> = beats
+        .iter()
+        .map(|beat| beat.notes.iter().map(|note| note.effects.grace_note.as_ref().map(|g| (g.fret, g.duration, g.on_beat))).collect())
+        .collect();
+    // The last one before the beat, on the note of its string; else on the first note. One at the end is dropped.
+    assert_eq!(graces, [vec![None, Some((2, Duration::Half, false))], vec![Some((1, Duration::Half, true))]]);
+    assert_eq!(beats[1].automation.and_then(|a| a.tempo_bpm), Some(100), "positions count only real beats");
+    assert!(beats.iter().flat_map(|beat| &beat.notes).all(|note| !note.effects.hammer_on_pull_off), "a destination is not a hammer-on");
+}
+
+/// As GuitarCraft wrote `.gp` files up to 2.4.0-alpha.2.
+#[test]
+fn files_from_older_versions_still_open() {
+    let track = |id: i32, kind: &str, channel: i32| {
+        format!(
+            "<Track id=\"{id}\"><Name>T{id}</Name><Color>1 2 3</Color>
+              <InstrumentSet><Type>{kind}</Type></InstrumentSet>
+              <GeneralMidi><PrimaryChannel>{channel}</PrimaryChannel><Program>29</Program></GeneralMidi>
+              <MidiConnection><PrimaryChannel>{channel}</PrimaryChannel></MidiConnection>
+              <Staves><Staff><Properties>
+                <Property name=\"Tuning\"><Pitches>40 45 50 55 59 64</Pitches></Property>
+                <Property name=\"CapoFret\"><Fret>0</Fret></Property>
+                <Property name=\"FretCount\"><Number>24</Number></Property>
+              </Properties></Staff></Staves></Track>"
+        )
+    };
+    let note = |id: i32, string: i32, fret: i32| {
+        format!(
+            "<Note id=\"{id}\"><Properties>
+              <Property name=\"String\"><String>{string}</String></Property>
+              <Property name=\"Fret\"><Fret>{fret}</Fret></Property>
+            </Properties><Tie destination=\"true\" /></Note>"
+        )
+    };
+    let body = format!(
+        "<MasterBars><MasterBar><Time>4/4</Time><Bars>0 1</Bars></MasterBar></MasterBars>
+         <Bars><Bar id='0'><Voices>0 -1 -1 -1</Voices></Bar><Bar id='1'><Voices>1 -1 -1 -1</Voices></Bar></Bars>
+         <Voices><Voice id='0'><Beats>0</Beats></Voice><Voice id='1'><Beats>1</Beats></Voice></Voices>
+         <Beats><Beat id='0'><Notes>0</Notes></Beat><Beat id='1'><Notes>1 2</Notes></Beat></Beats>
+         <Notes>{}{}{}</Notes>",
+        note(0, 5, 7),
+        note(1, 0, 36),
+        note(2, 3, 38)
+    );
+    let score = read_gpif(&gpif(&(track(0, "electricGuitar", 1) + &track(1, "drumKit", 10)), &body)).unwrap();
+    let tracks: Vec<_> = score.tracks.iter().map(|t| (t.channel, t.effect_channel, t.is_percussion, &t.strings[..])).collect();
+    let strings = &[64, 59, 55, 50, 45, 40][..];
+    assert_eq!(tracks, [(1, 2, false, strings), (10, 2, true, strings)]);
+    let notes = score.tracks.iter().flat_map(|t| &t.bars[0].voices[0].beats[0].notes);
+    assert_eq!(notes.map(|n| (n.string, n.fret, n.is_tied)).collect::<Vec<_>>(), [(1, 7, true), (6, 36, true), (3, 38, true)]);
+    assert!(read_gp(&write_gp(&score).unwrap()).unwrap() == score);
+}
+
 fn gpif(tracks: &str, body: &str) -> Vec<u8> {
     format!(
         "<?xml version=\"1.0\"?><GPIF><MasterTrack><Automations>
@@ -127,7 +300,7 @@ fn version_6_and_7_layouts_and_two_staff_tracks() {
             <Property name='String'><String>2</String></Property><Property name='Fret'><Fret>7</Fret></Property>
             <Property name='Bended'><Enable/></Property><Property name='BendDestinationValue'><Float>3.6</Float></Property></Properties></Note>
           <Note id='1'><Properties><Property name='String'><String>3</String></Property>
-            <Property name='Element'><Element>38</Element></Property></Properties></Note>
+            <Property name='Element'><Element>10</Element></Property><Property name='Variation'><Variation>2</Variation></Property></Properties></Note>
         </Notes>";
     let score = read_gpif(&gpif(&tracks, body)).unwrap();
     assert_eq!(score.tempo, 135, "90 dotted quarters per minute");
@@ -152,7 +325,8 @@ fn version_6_and_7_layouts_and_two_staff_tracks() {
     assert!(piano[0].beats[0].is_rest && !piano[1].beats[0].is_rest);
     assert_eq!(piano[0].beats[0].dynamic, 31);
     let kit = &kit.bars[0].voices;
-    assert_eq!((kit[0].beats[0].notes[0].string, kit[0].beats[0].notes[0].fret, kit[1].beats.len()), (4, 38, 0));
+    assert_eq!((kit[0].beats[0].notes[0].string, kit[0].beats[0].notes[0].fret, kit[1].beats.len()), (4, 46, 0));
+    assert_eq!(score.tracks.iter().map(|t| t.channel).collect::<Vec<_>>(), [1, 2, 2], "counted from 0, but not in an old file of ours");
 }
 
 #[test]
