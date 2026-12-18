@@ -1,11 +1,8 @@
-//! The mixer: mute, solo and volume (0-150 %) per track, as the player takes them. The model has no pan, so there is none here.
+//! The mix: mute, solo and volume (0-150 %) per track, as the player takes them. The track bar shows and changes it.
 
-use egui::Ui;
-use guitarcraft_model::Score;
 use guitarcraft_playback::TrackMixState;
 
 const DEFAULT_VOLUME: i32 = 100;
-const MAX_VOLUME: i32 = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrackMix {
@@ -49,30 +46,10 @@ impl Mix {
         state
     }
 
-    /// One row per track; true when the mix changed.
-    pub fn show(&mut self, ui: &mut Ui, score: &Score) -> bool {
-        self.sync(score.tracks.len());
-        let mut changed = false;
-        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-            for (i, (track, mix)) in score.tracks.iter().zip(&mut self.tracks).enumerate() {
-                ui.horizontal(|ui| {
-                    ui.label(format!("{}. {}", i + 1, track.name));
-                    if let Some(on) = super::toggle(ui, "Mute", ("mute", i), mix.muted) {
-                        mix.muted = on;
-                        changed = true;
-                    }
-                    if let Some(on) = super::toggle(ui, "Solo", ("solo", i), mix.solo) {
-                        mix.solo = on;
-                        changed = true;
-                    }
-                    if let Some(v) = super::number(ui, "Volume %", mix.volume, 0..=MAX_VOLUME) {
-                        mix.volume = v;
-                        changed = true;
-                    }
-                });
-            }
-        });
-        changed
+    /// The entry of every track, to show and change.
+    pub fn rows(&mut self, tracks: usize) -> &mut [TrackMix] {
+        self.sync(tracks);
+        &mut self.tracks
     }
 }
 

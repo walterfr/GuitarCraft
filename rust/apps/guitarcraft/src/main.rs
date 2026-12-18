@@ -37,7 +37,7 @@ use std::time::Duration;
 
 const TITLE: &str = "GuitarCraft";
 const WINDOW: [f32; 2] = [1200.0, 800.0];
-/// Height of the bottom dock.
+/// Least height of the bottom dock; its tracks page takes what its rows need.
 const DOCK_HEIGHT: f32 = 200.0;
 /// Width of the editing palette and the inspector: two or three buttons a row, as in the Kotlin app.
 const SIDE_PANEL_WIDTH: f32 = 290.0;
@@ -52,7 +52,7 @@ struct State {
     problem: Option<String>,
     commands: commands::Commands,
     dialogs: dialogs::Dialogs,
-    /// The inspector, the bottom dock and the mixer.
+    /// The inspector, the bottom dock and the mix.
     docks: panels::Docks,
     files: files::Files,
     /// Score print dialog and background spooler state.
@@ -126,7 +126,10 @@ impl State {
     fn set_track(&mut self, track: usize) {
         self.stop();
         if let Some(open) = &mut self.open {
-            open.doc.editor_mut().select_track(track);
+            // Selecting a track drops the selection, so not when a panel already went there.
+            if open.doc.editor().cursor().track_index != track {
+                open.doc.editor_mut().select_track(track);
+            }
             open.track = track;
             open.view.set_track(track);
         }
@@ -556,8 +559,10 @@ fn dock_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let State { open, docks, .. } = state;
     let Some(open) = open else { return };
     limit_height(ui);
-    ui.set_min_height(DOCK_HEIGHT.min(ui.available_height()));
-    let out = docks.show_dock_with_playback(ui, &mut open.doc, playback_bar, loop_bars);
+    if docks.dock != Some(panels::DockTab::Tracks) {
+        ui.set_min_height(DOCK_HEIGHT.min(ui.available_height()));
+    }
+    let out = docks.show_dock(ui, &mut open.doc, &mut open.view, playback_bar, loop_bars);
     state.apply(out);
 }
 
