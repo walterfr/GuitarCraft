@@ -588,6 +588,15 @@ internal object ScoreVectorRenderer {
     private const val GRAND_STAFF_GAP = 16f
     private const val TAB_LINE_SPACING = 8.5f
     private const val BELOW_SPACE = 34f
+    /** Line widths: staff and string lines, the line at the left of a system, barlines and the thick part of a repeat or final one. */
+    private const val STAFF_LINE = 0.35f
+    private const val SYSTEM_LINE = 1.15f
+    private const val BARLINE = 1f
+    private const val THICK_BARLINE = 3.2f
+
+    /** How far inside its bar the thick and the thin line of a repeat or final barline stand; the thick one ends where a plain one does. */
+    private const val THICK_BARLINE_INSET = 1.1f
+    private const val THIN_BARLINE_INSET = 5.9f
     private const val HEAD_RX = 3.2f
     private const val HEAD_RY = 2.2f
 
@@ -833,7 +842,7 @@ internal object ScoreVectorRenderer {
             for (top in listOfNotNull(notationTop, bassTop)) {
                 for (line in 0 until 5) {
                     val y = top + line * (NOTATION_STEP * 2f)
-                    canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, 0.7f)
+                    canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, STAFF_LINE)
                 }
             }
             if (bassTop != null) drawBrace(canvas, MARGIN_X - 3f, notationTop, bassTop + NOTATION_HEIGHT)
@@ -841,11 +850,11 @@ internal object ScoreVectorRenderer {
 
         for (s in 0 until doc.tabStringCount) {
             val y = tabTop + s * TAB_LINE_SPACING
-            canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, 0.75f)
+            canvas.drawLine(MARGIN_X, y, sysEndX, y, COLOR_LINE, STAFF_LINE)
         }
 
         // Left closing barline connecting staves
-        canvas.drawLine(MARGIN_X, staffTop, MARGIN_X, tabBottom, COLOR_BARLINE, 1.3f)
+        canvas.drawRect(MARGIN_X - SYSTEM_LINE / 2f, staffTop, SYSTEM_LINE, tabBottom - staffTop, fillColor = COLOR_BARLINE)
 
         drawSystemClefAndTabLabel(
             canvas = canvas,
@@ -888,10 +897,12 @@ internal object ScoreVectorRenderer {
                 canvas = canvas,
                 masterBar = bar.masterBar,
                 isFirstInSystem = idxInSys == 0,
+                showsTimeSignature = bar.masterBar.showsTimeSignatureAfter(prevMasterBar),
                 showStandardNotation = showStd,
+                stringCount = doc.tabStringCount,
+                xScale = sys.xScale,
                 barX = barX,
                 barEndX = barEndX,
-                staffTop = staffTop,
                 marksTop = marksTop,
                 notationMid = notationMid,
                 bassMid = bassTop?.let { it + 4f * NOTATION_STEP },
@@ -1256,47 +1267,52 @@ internal object ScoreVectorRenderer {
         canvas: ScoreCanvas,
         masterBar: MasterBar,
         isFirstInSystem: Boolean,
+        showsTimeSignature: Boolean,
         showStandardNotation: Boolean,
+        stringCount: Int,
+        xScale: Float,
         barX: Float,
         barEndX: Float,
-        staffTop: Float,
         marksTop: Float,
         notationMid: Float,
         bassMid: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
-        val notationMids = listOfNotNull(notationMid, bassMid)
-        if (masterBar.isRepeatStart) {
-            val rx = if (isFirstInSystem) barX + 2f else barX
-            canvas.drawLine(rx, staffTop, rx, tabBottom, COLOR_TEXT, 2.2f)
-            canvas.drawLine(rx + 3.5f, staffTop, rx + 3.5f, tabBottom, COLOR_BARLINE, 0.8f)
-            val dotX = rx + 6.5f
-            if (showStandardNotation) {
-                for (mid in notationMids) {
-                    canvas.drawCircle(dotX, mid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
-                    canvas.drawCircle(dotX, mid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
-                }
+        val notationMids = if (showStandardNotation) listOfNotNull(notationMid, bassMid) else emptyList()
+        // Each staff has its own piece of the line.
+        val staves = notationMids.map { it - 4f * NOTATION_STEP to it + 4f * NOTATION_STEP } + (tabTop to tabBottom)
+
+        fun barline(x: Float, width: Float) {
+            for ((top, bottom) in staves) {
+                canvas.drawRect(x - width / 2f, top, width, bottom - top, fillColor = if (width > BARLINE) COLOR_TEXT else COLOR_BARLINE)
             }
+        }
+
+        // [toBar] is 1 when the repeated bar is right of the line, -1 when it is left of it.
+        fun repeat(x: Float, toBar: Float) {
+            barline(x + toBar * THICK_BARLINE_INSET, THICK_BARLINE)
+            barline(x + toBar * THIN_BARLINE_INSET, BARLINE)
+            val dotX = x + toBar * 9.2f
+            for (mid in notationMids) {
+                canvas.drawCircle(dotX, mid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+                canvas.drawCircle(dotX, mid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+            }
+            // In gaps between lines: beside the middle one, or beside the middle line.
             val tabMid = (tabTop + tabBottom) / 2f
-            canvas.drawCircle(dotX, tabMid - 4.5f, 1.3f, fillColor = COLOR_TEXT)
-            canvas.drawCircle(dotX, tabMid + 4.5f, 1.3f, fillColor = COLOR_TEXT)
+            val aside = if (stringCount % 2 == 0) TAB_LINE_SPACING else TAB_LINE_SPACING / 2f
+            canvas.drawCircle(dotX, tabMid - aside, 1.3f, fillColor = COLOR_TEXT)
+            canvas.drawCircle(dotX, tabMid + aside, 1.3f, fillColor = COLOR_TEXT)
+        }
+
+        if (masterBar.isRepeatStart) {
+            // At the start of a system it stands after the clef and the signatures.
+            val header = 30f + abs(masterBar.keySignature).coerceAtMost(7) * 8f + (if (showsTimeSignature) 26f else 0f)
+            repeat(if (isFirstInSystem) barX + header * xScale else barX, 1f)
         }
 
         if (masterBar.repeatCount > 0) {
-            canvas.drawLine(barEndX - 3.5f, staffTop, barEndX - 3.5f, tabBottom, COLOR_BARLINE, 0.8f)
-            canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_TEXT, 2.2f)
-            val dotX = barEndX - 6.5f
-            if (showStandardNotation) {
-                for (mid in notationMids) {
-                    canvas.drawCircle(dotX, mid - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
-                    canvas.drawCircle(dotX, mid + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
-                }
-            }
-            val tabMid = (tabTop + tabBottom) / 2f
-            canvas.drawCircle(dotX, tabMid - 4.5f, 1.3f, fillColor = COLOR_TEXT)
-            canvas.drawCircle(dotX, tabMid + 4.5f, 1.3f, fillColor = COLOR_TEXT)
-
+            repeat(barEndX, -1f)
             if (masterBar.repeatCount > 1) {
                 canvas.drawText(
                     x = barEndX - 2f,
@@ -1310,22 +1326,22 @@ internal object ScoreVectorRenderer {
             }
         } else when (masterBar.endBarline) {
             BarlineStyle.DOUBLE -> {
-                canvas.drawLine(barEndX - 2.8f, staffTop, barEndX - 2.8f, tabBottom, COLOR_BARLINE, 0.9f)
-                canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 1.2f)
+                barline(barEndX - 3.2f, BARLINE)
+                barline(barEndX, BARLINE)
             }
             BarlineStyle.FINAL -> {
-                canvas.drawLine(barEndX - 4.5f, staffTop, barEndX - 4.5f, tabBottom, COLOR_BARLINE, 0.9f)
-                canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 2.6f)
+                barline(barEndX - THIN_BARLINE_INSET, BARLINE)
+                barline(barEndX - THICK_BARLINE_INSET, THICK_BARLINE)
             }
-            BarlineStyle.DASHED -> {
-                var dashY = staffTop
-                while (dashY < tabBottom) {
-                    canvas.drawLine(barEndX, dashY, barEndX, minOf(dashY + 3f, tabBottom), COLOR_BARLINE, 0.85f)
+            BarlineStyle.DASHED -> for ((top, bottom) in staves) {
+                var dashY = top
+                while (dashY < bottom) {
+                    canvas.drawRect(barEndX - BARLINE / 2f, dashY, BARLINE, min(3f, bottom - dashY), fillColor = COLOR_BARLINE)
                     dashY += 6f
                 }
             }
             BarlineStyle.INVISIBLE -> Unit
-            BarlineStyle.NORMAL -> canvas.drawLine(barEndX, staffTop, barEndX, tabBottom, COLOR_BARLINE, 0.85f)
+            BarlineStyle.NORMAL -> barline(barEndX, BARLINE)
         }
     }
 

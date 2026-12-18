@@ -42,6 +42,14 @@ const BELOW_SPACE: f32 = 34.0;
 const FOOTER_BOTTOM_PAD: f32 = 50.0;
 const TITLE_BASELINE: f32 = 64.0;
 const ARTIST_BASELINE: f32 = 84.0;
+/// Line widths: staff and string lines, the line at the left of a system, barlines and the thick part of a repeat or final one.
+const STAFF_LINE: f32 = 0.35;
+const SYSTEM_LINE: f32 = 1.15;
+const BARLINE: f32 = 1.0;
+const THICK_BARLINE: f32 = 3.2;
+/// How far inside its bar the thick and the thin line of a repeat or final barline stand; the thick one ends where a plain one does.
+const THICK_BARLINE_INSET: f32 = 1.1;
+const THIN_BARLINE_INSET: f32 = 5.9;
 const HEAD_RX: f32 = 3.2;
 const HEAD_RY: f32 = 2.2;
 /// How much taller a system with dynamic marks is, and their baseline under the tablature.
@@ -231,7 +239,8 @@ fn continuous(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>, many: b
         // One line down the left edge joins the tracks of a system.
         let edges = boxes.first().and_then(|b| b.bars.first()).zip(boxes.last().and_then(|b| b.bars.first()));
         if let Some((first, last)) = edges.filter(|_| many) {
-            p.line(MARGIN_X, first.top + BAR_BOX_ABOVE, MARGIN_X, last.bottom - BAR_BOX_BELOW, COLOR_BARLINE, 1.3);
+            let top = first.top + BAR_BOX_ABOVE;
+            p.fill_rect(MARGIN_X - SYSTEM_LINE / 2.0, top, SYSTEM_LINE, last.bottom - BAR_BOX_BELOW - top, COLOR_BARLINE);
         }
         pages.push(ScreenPage { width: width + MARGIN_X * 2.0, height: y + 8.0, ops: p.ops, strips: boxes });
     }
@@ -517,7 +526,7 @@ impl<'a> Strip<'a> {
             for top in std::iter::once(st.top).chain(st.bass_top) {
                 for line in 0..5 {
                     let y = top + fl(line) * (NOTATION_STEP * 2.0);
-                    p.line(MARGIN_X, y, end_x, y, COLOR_LINE, 0.7);
+                    p.line(MARGIN_X, y, end_x, y, COLOR_LINE, STAFF_LINE);
                 }
             }
             if let Some(bass_top) = st.bass_top {
@@ -526,9 +535,9 @@ impl<'a> Strip<'a> {
         }
         for s in 0..self.tab_strings {
             let y = st.tab_top + fl(s) * TAB_LINE_SPACING;
-            p.line(MARGIN_X, y, end_x, y, COLOR_LINE, 0.75);
+            p.line(MARGIN_X, y, end_x, y, COLOR_LINE, STAFF_LINE);
         }
-        p.line(MARGIN_X, st.top, MARGIN_X, st.tab_bottom, COLOR_BARLINE, 1.3);
+        p.fill_rect(MARGIN_X - SYSTEM_LINE / 2.0, st.top, SYSTEM_LINE, st.tab_bottom - st.top, COLOR_BARLINE);
         self.clef_and_tab_label(p, layout, sys.system.bars.first(), sys.x_scale, st);
 
         let bars = &sys.system.bars;
@@ -540,7 +549,7 @@ impl<'a> Strip<'a> {
             let prev = bar.bar_index.checked_sub(1).and_then(|i| self.score.master_bars.get(i));
             let first = i == 0;
             self.bar_header(p, bar, prev, first, layout.use_bass_clef, sys.x_scale, (bar_x, bar_end_x), st);
-            self.barlines(p, &bar.master_bar, first, (bar_x, bar_end_x), st);
+            self.barlines(p, &bar.master_bar, prev, (first, sys.x_scale), (bar_x, bar_end_x), st);
             if let Some(count) = self.rest_bars(bar) {
                 self.multirest_bar(p, bar, prev, (count, first), (bar_x, bar_end_x), st);
             } else {
@@ -724,29 +733,46 @@ impl<'a> Strip<'a> {
         }
     }
 
-    fn barlines(&self, p: &mut Painter, mb: &MasterBar, first: bool, (bar_x, bar_end_x): (f32, f32), st: &Staves) {
-        let (top, bottom) = (st.top, st.tab_bottom);
-        let tab_mid = (st.tab_top + st.tab_bottom) / 2.0;
-        let repeat_dots = |p: &mut Painter, x: f32| {
-            if self.standard {
-                for mid in st.notation_mids() {
-                    p.dot(x, mid - NOTATION_STEP, 1.3, COLOR_TEXT);
-                    p.dot(x, mid + NOTATION_STEP, 1.3, COLOR_TEXT);
-                }
+    fn barlines(
+        &self,
+        p: &mut Painter,
+        mb: &MasterBar,
+        prev: Option<&MasterBar>,
+        (first, x_scale): (bool, f32),
+        (bar_x, bar_end_x): (f32, f32),
+        st: &Staves,
+    ) {
+        let mids = if self.standard { st.notation_mids() } else { Vec::new() };
+        // Each staff has its own piece of the line.
+        let staves: Vec<(f32, f32)> =
+            mids.iter().map(|mid| (mid - 4.0 * NOTATION_STEP, mid + 4.0 * NOTATION_STEP)).chain([(st.tab_top, st.tab_bottom)]).collect();
+        let barline = |p: &mut Painter, x: f32, width: f32| {
+            for (top, bottom) in &staves {
+                p.fill_rect(x - width / 2.0, *top, width, bottom - top, if width > BARLINE { COLOR_TEXT } else { COLOR_BARLINE });
             }
-            p.dot(x, tab_mid - 4.5, 1.3, COLOR_TEXT);
-            p.dot(x, tab_mid + 4.5, 1.3, COLOR_TEXT);
+        };
+        // `to_bar` is 1 when the repeated bar is right of the line, -1 when it is left of it.
+        let repeat = |p: &mut Painter, x: f32, to_bar: f32| {
+            barline(p, x + to_bar * THICK_BARLINE_INSET, THICK_BARLINE);
+            barline(p, x + to_bar * THIN_BARLINE_INSET, BARLINE);
+            let dot_x = x + to_bar * 9.2;
+            for mid in &mids {
+                p.dot(dot_x, mid - NOTATION_STEP, 1.3, COLOR_TEXT);
+                p.dot(dot_x, mid + NOTATION_STEP, 1.3, COLOR_TEXT);
+            }
+            // In gaps between lines: beside the middle one, or beside the middle line.
+            let tab_mid = (st.tab_top + st.tab_bottom) / 2.0;
+            let aside = if self.tab_strings % 2 == 0 { TAB_LINE_SPACING } else { TAB_LINE_SPACING / 2.0 };
+            p.dot(dot_x, tab_mid - aside, 1.3, COLOR_TEXT);
+            p.dot(dot_x, tab_mid + aside, 1.3, COLOR_TEXT);
         };
         if mb.is_repeat_start {
-            let rx = if first { bar_x + 2.0 } else { bar_x };
-            p.line(rx, top, rx, bottom, COLOR_TEXT, 2.2);
-            p.line(rx + 3.5, top, rx + 3.5, bottom, COLOR_BARLINE, 0.8);
-            repeat_dots(p, rx + 6.5);
+            // At the start of a system it stands after the clef and the signatures.
+            let header = 30.0 + fl(mb.key_signature.wrapping_abs().min(7)) * 8.0 + if mb.shows_time_signature_after(prev) { 26.0 } else { 0.0 };
+            repeat(p, if first { bar_x + header * x_scale } else { bar_x }, 1.0);
         }
         if mb.repeat_count > 0 {
-            p.line(bar_end_x - 3.5, top, bar_end_x - 3.5, bottom, COLOR_BARLINE, 0.8);
-            p.line(bar_end_x, top, bar_end_x, bottom, COLOR_TEXT, 2.2);
-            repeat_dots(p, bar_end_x - 6.5);
+            repeat(p, bar_end_x, -1.0);
             if mb.repeat_count > 1 && self.is_first {
                 p.text(bar_end_x - 2.0, st.marks - 5.0, format!("x{}", mb.repeat_count), 7.5, (true, COLOR_ACCENT, Anchor::Right));
             }
@@ -754,22 +780,24 @@ impl<'a> Strip<'a> {
         }
         match mb.end_barline() {
             BarlineStyle::Double => {
-                p.line(bar_end_x - 2.8, top, bar_end_x - 2.8, bottom, COLOR_BARLINE, 0.9);
-                p.line(bar_end_x, top, bar_end_x, bottom, COLOR_BARLINE, 1.2);
+                barline(p, bar_end_x - 3.2, BARLINE);
+                barline(p, bar_end_x, BARLINE);
             }
             BarlineStyle::Final => {
-                p.line(bar_end_x - 4.5, top, bar_end_x - 4.5, bottom, COLOR_BARLINE, 0.9);
-                p.line(bar_end_x, top, bar_end_x, bottom, COLOR_BARLINE, 2.6);
+                barline(p, bar_end_x - THIN_BARLINE_INSET, BARLINE);
+                barline(p, bar_end_x - THICK_BARLINE_INSET, THICK_BARLINE);
             }
             BarlineStyle::Dashed => {
-                let mut y = top;
-                while y < bottom {
-                    p.line(bar_end_x, y, bar_end_x, (y + 3.0).min(bottom), COLOR_BARLINE, 0.85);
-                    y += 6.0;
+                for &(top, bottom) in &staves {
+                    let mut y = top;
+                    while y < bottom {
+                        p.fill_rect(bar_end_x - BARLINE / 2.0, y, BARLINE, (bottom - y).min(3.0), COLOR_BARLINE);
+                        y += 6.0;
+                    }
                 }
             }
             BarlineStyle::Invisible => {}
-            BarlineStyle::Normal => p.line(bar_end_x, top, bar_end_x, bottom, COLOR_BARLINE, 0.85),
+            BarlineStyle::Normal => barline(p, bar_end_x, BARLINE),
         }
     }
 }
