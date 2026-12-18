@@ -271,7 +271,12 @@ fun GuitarCraftApp(
     LaunchedEffect(selectedTrackIndex) { hiddenTracks = hiddenTracks - selectedTrackIndex }
 
     fun syncFromEditor(markSequenceDirty: Boolean = true) {
-        if (tracksRenumbered(score?.tracks.orEmpty(), editor.score.tracks)) hiddenTracks = emptySet()
+        val sources = trackSources(score?.tracks.orEmpty(), editor.score.tracks)
+        if (sources.size != score?.tracks?.size || sources.withIndex().any { (i, source) -> source != i }) {
+            hiddenTracks = emptySet()
+            mixState = mixState.follow(sources)
+            player.setMixState(mixState)
+        }
         score = editor.score
         editorCursor = editor.cursor
         editorSelection = editor.selection
@@ -2093,10 +2098,12 @@ fun GuitarCraftApp(
     }
 }
 
-/** Whether tracks were added, deleted or moved between [old] and [new], so that an index now means another track. */
-private fun tracksRenumbered(old: List<Track>, new: List<Track>): Boolean =
-    old.size != new.size ||
-        new.indices.any { i -> new[i].bars !== old[i].bars && old.any { it.bars === new[i].bars } }
+/** Where each track of [new] was in [old], null for an added one. An edited track stays put. */
+private fun trackSources(old: List<Track>, new: List<Track>): List<Int?> = new.mapIndexed { i, track ->
+    i.takeIf { old.getOrNull(i)?.bars === track.bars }
+        ?: old.indexOfFirst { it.bars === track.bars }.takeIf { it >= 0 }
+        ?: i.takeIf { old.size == new.size }
+}
 
 @Composable
 private fun DockHost(

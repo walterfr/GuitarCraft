@@ -25,9 +25,14 @@ pub struct Mix {
 }
 
 impl Mix {
-    /// Keeps one entry per track: new tracks start unmuted at 100 %.
+    /// At least one entry per track: new tracks start unmuted at 100 %. Entries past the end wait for [`Self::follow`].
     pub fn sync(&mut self, tracks: usize) {
-        self.tracks.resize(tracks, TrackMix::default());
+        self.tracks.resize(tracks.max(self.tracks.len()), TrackMix::default());
+    }
+
+    /// Moves every entry with its track, after tracks were added, deleted or moved: `sources` says where each was.
+    pub fn follow(&mut self, sources: &[Option<usize>]) {
+        self.tracks = sources.iter().map(|s| s.and_then(|i| self.tracks.get(i)).copied().unwrap_or_default()).collect();
     }
 
     pub fn state(&self) -> TrackMixState {

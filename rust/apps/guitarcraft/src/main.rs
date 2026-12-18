@@ -592,7 +592,13 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
     let loop_bars = state.transport.settings.loop_bars;
     let Some(open) = &mut state.open else { return };
     open.view.set_dark(state.files.prefs().dark_paper);
+    // A command or an undo may have moved, added or deleted the current track: the editor's cursor knows where it is.
+    open.track = open.doc.editor().cursor().track_index;
+    open.view.set_track(open.track);
     let switched_track = open.view.show(ui, open.doc.editor_mut(), playback, loop_bars);
+    if let Some(sources) = open.view.take_renumbered() {
+        state.docks.mix.follow(&sources);
+    }
     // A click on a beat moves the playhead there, or where the next Play starts (Kotlin `onCellTap`: only with the palette closed).
     if let Some((bar, beat)) = open.view.tapped()
         && (!state.commands.panel_open || state.transport.active())

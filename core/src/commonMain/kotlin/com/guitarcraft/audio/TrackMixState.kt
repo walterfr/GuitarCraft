@@ -11,5 +11,15 @@ data class TrackMixState(
         return (trackVolumes[trackIndex] ?: 1.0f).coerceIn(0f, 1.5f)
     }
 
+    /** The same mix after tracks were added, deleted or moved; `sources[i]` is where track `i` was, null for a new one. */
+    fun follow(sources: List<Int?>): TrackMixState {
+        val now = sources.withIndex().filter { it.value != null }
+        return TrackMixState(
+            mutedTracks = now.filter { it.value in mutedTracks }.map { it.index }.toSet(),
+            soloTracks = now.filter { it.value in soloTracks }.map { it.index }.toSet(),
+            trackVolumes = now.mapNotNull { (i, source) -> trackVolumes[source]?.let { i to it } }.toMap(),
+        )
+    }
+
     fun isAudible(trackIndex: Int): Boolean = effectiveGain(trackIndex) > 0.001f
 }

@@ -119,6 +119,33 @@ fn mute_solo_and_volume_in_a_track_s_row_change_the_mix_state() {
     assert!(app.borrow().state.docks.mix_state().track_volumes.get(&1).is_some_and(|v| *v < 1.0), "Left turns track 2 down");
 }
 
+#[test]
+fn the_mix_and_the_score_follow_a_track_that_is_moved_or_deleted() {
+    let (app, mut fixture) = window(true);
+    press(&mut fixture, Key::F9, Modifiers::NONE);
+    click_label(&mut fixture, "Tracks");
+    click_label(&mut fixture, "Mute, Lead Guitar");
+    let run = |fixture: &mut Fixture, id: &str| {
+        let mut borrowed = app.borrow_mut();
+        let state = &mut borrowed.state;
+        state.commands.exec(&mut state.open.as_mut().expect("open score").doc, id, &serde_json::json!({}));
+        drop(borrowed);
+        fixture.settle();
+    };
+    let muted = || app.borrow().state.docks.mix_state().muted_tracks.into_iter().collect::<Vec<_>>();
+    let shown = || app.borrow().state.open.as_ref().map(|o| (o.track, o.view.track()));
+    run(&mut fixture, "track.move_down");
+    assert_eq!((muted(), shown()), (vec![1], Some((1, 1))), "the mute and the score go along");
+    app.borrow_mut().state.set_track(0);
+    run(&mut fixture, "track.delete");
+    assert_eq!((muted(), shown()), (vec![0], Some((0, 0))), "a track above it was deleted");
+    run(&mut fixture, "track.add");
+    assert_eq!(muted(), [0], "a new track starts with its own mix");
+    app.borrow_mut().state.set_track(0);
+    run(&mut fixture, "track.delete");
+    assert!(muted().is_empty(), "the mute goes with its track");
+}
+
 /// The current (track, bar) and the selected bars, first to last.
 fn place(app: &Rc<RefCell<App>>) -> ((usize, usize), Option<(usize, usize)>) {
     let borrowed = app.borrow();

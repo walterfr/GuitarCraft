@@ -18,6 +18,7 @@ Tags `v2.4.0-alpha.1` and `v2.4.0-alpha.2` mark the Rust app's pre-releases (wor
 - **Rust `guitarcraft-cli`:** `dump-score`, `info`, `convert` (`.gp .musicxml .mid .wav .txt .svg .pdf .png`), `commands`, `edit`, `play`, `mcp` and `--version`.
 
 ### Fixed
+- **Mix of a moved track:** mute, solo and volume now stay with their track when tracks are moved, added or deleted, also by undo. In the Rust app the score keeps showing the current track after such a change.
 - **`.gp` files in Guitar Pro 8 (Kotlin and Rust):** files with a drum track crashed it, and the others opened with a one-line staff, wrong written pitch and no title or section names. Both writers now use the older (version 6) track form that it opened in our tests, with clefs, sounding transposition, text in CDATA, drum sounds as element and variation, and channels counted from 0. Hammer-ons and ties name both notes, grace notes are also written as a beat of their own, and left hand fingers as letters. What that form does not store (drum strings, drum keys without a sound of their own) goes to `GcTuning` and `GcDrum`. Older GuitarCraft `.gp` files open as before.
 - Saving a GP3, GP4 or GP5 score as `.gp` keeps the instrument of each track (both apps); it was taken by track position instead of by port and channel.
 - Guitars tuned below standard (drop D, half a step down, baritone, 7 and 8 strings) are written in treble clef; they fell into bass clef (both apps, screen and exports).

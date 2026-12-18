@@ -165,10 +165,14 @@ fn looped(bar: &BarBox, span: Option<(usize, usize)>) -> bool {
     span.is_some_and(|(first, last)| bar.bar_index <= last && bar.bar_index + bar.rest_bars.max(1) > first)
 }
 
-/// Whether a track was added, removed or moved between `old` and `new`, so that an index may name another track.
-fn tracks_moved(old: &[Track], new: &[Track]) -> bool {
+/// Where each track of `new` was in `old`; `None` for an added one. Content tells them apart: an edited track stays put.
+fn track_sources(old: &[Track], new: &[Track]) -> Vec<Option<usize>> {
     let same = |a: &Track, b: &Track| a.name == b.name && a.strings == b.strings && a.bars == b.bars;
-    old.len() != new.len() || new.iter().enumerate().any(|(i, t)| !same(t, &old[i]) && old.iter().any(|o| same(t, o)))
+    let source = |(i, t): (usize, &Track)| {
+        let here = old.get(i).is_some_and(|o| same(t, o)).then_some(i);
+        here.or_else(|| old.iter().position(|o| same(t, o))).or_else(|| (old.len() == new.len()).then_some(i))
+    };
+    new.iter().enumerate().map(source).collect()
 }
 
 pub struct ScoreView {
@@ -196,6 +200,8 @@ pub struct ScoreView {
     /// The score the pages were drawn from: they are drawn again only when it, the track or the options change.
     // ponytail: compared whole each frame; a revision counter on the editor would make this O(1).
     snapshot: Score,
+    /// Where each track was before tracks were added, deleted or moved, until the app takes it.
+    renumbered: Option<Vec<Option<usize>>>,
     seen_cursor: Option<ScoreCursor>,
     seen_playback: Option<(i32, i32)>,
 }
@@ -221,6 +227,7 @@ impl ScoreView {
             tapped: None,
             page_rects: Vec::new(),
             snapshot: score.clone(),
+            renumbered: None,
             seen_cursor: None,
             seen_playback: None,
         };
@@ -256,6 +263,11 @@ impl ScoreView {
     /// The active track.
     pub fn track(&self) -> usize {
         self.track
+    }
+
+    /// Where each track was before the last [`Self::show`] found tracks added, deleted or moved.
+    pub fn take_renumbered(&mut self) -> Option<Vec<Option<usize>>> {
+        self.renumbered.take()
     }
 
     /// Makes `track` the active one, which shows it when it was hidden.
@@ -426,8 +438,11 @@ impl ScoreView {
     /// `Some(track)` when clicking another track.
     pub fn show(&mut self, ui: &mut Ui, editor: &mut ScoreEditor, playback: Option<(i32, i32)>, loop_bars: Option<(i32, i32)>) -> Option<usize> {
         if self.snapshot != *editor.score() {
-            if tracks_moved(&self.snapshot.tracks, &editor.score().tracks) {
+            let (old, new) = (&self.snapshot.tracks, &editor.score().tracks);
+            let sources = track_sources(old, new);
+            if old.len() != new.len() || sources.iter().enumerate().any(|(i, s)| *s != Some(i)) {
                 self.hidden.clear();
+                self.renumbered = Some(sources);
             }
             self.snapshot = editor.score().clone();
             self.rebuild();
