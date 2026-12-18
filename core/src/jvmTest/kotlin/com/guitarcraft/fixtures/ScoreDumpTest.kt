@@ -92,7 +92,7 @@ class ScoreDumpTest {
         fun f(v: Float) = "%08x".format(v.toRawBits())
         for (width in listOf(920f, 400f)) for (track in score.tracks) {
             val l = ScoreLayoutEngine(width).layout(score, track)
-            append("track ${track.index} width ${f(width)} strings ${l.stringCount} percussion ${l.isPercussion} bass ${l.useBassClef} grand ${l.grandStaff} total ${f(l.totalWidth)}\n")
+            append("track ${track.index} width ${f(width)} strings ${l.stringCount} percussion ${l.isPercussion} bass ${l.useBassClef} grand ${l.grandStaff} octave ${l.octaveClef} total ${f(l.totalWidth)}\n")
             for (g in MultirestGrouper.groupEmptyBars(score, track).values) append("multirest ${g.startBarIndex} ${g.count}\n")
             for (sys in l.systems) {
                 append("system ${sys.systemIndex} width ${f(sys.width)}\n")

@@ -29,13 +29,14 @@ fn dump(score: &Score) -> String {
             let l = layout(score, track, width);
             let _ = writeln!(
                 out,
-                "track {} width {} strings {} percussion {} bass {} grand {} total {}",
+                "track {} width {} strings {} percussion {} bass {} grand {} octave {} total {}",
                 track.index,
                 f(width),
                 l.string_count,
                 l.is_percussion,
                 l.use_bass_clef,
                 l.grand_staff,
+                l.octave_clef,
                 f(l.total_width)
             );
             for g in multirest_groups(score, track).values() {

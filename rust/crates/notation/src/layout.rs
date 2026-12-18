@@ -116,6 +116,8 @@ pub struct ScoreLayout<'a> {
     pub use_bass_clef: bool,
     /// Two notation staves, treble over bass; `use_bass_clef` is then false.
     pub grand_staff: bool,
+    /// Notes are written an octave above their sound, as for guitar; the clef carries an 8 below.
+    pub octave_clef: bool,
     pub systems: Vec<SystemLayout<'a>>,
     pub total_width: f32,
 }
@@ -189,12 +191,17 @@ impl<'a> BarContext<'a> {
         Self { track, use_bass_clef, grand_staff }
     }
 
+    fn octave_clef(&self) -> bool {
+        !self.grand_staff && !self.track.is_percussion
+    }
+
     fn score_layout(&self, systems: Vec<SystemLayout<'a>>) -> ScoreLayout<'a> {
         ScoreLayout {
             track_index: self.track.index,
             string_count: self.track.strings.len().max(1),
             is_percussion: self.track.is_percussion,
             use_bass_clef: self.use_bass_clef,
+            octave_clef: self.octave_clef(),
             grand_staff: self.grand_staff,
             total_width: systems.iter().map(|s| s.width).fold(None, |m: Option<f32>, w| Some(m.map_or(w, |m| m.max(w)))).unwrap_or(0.0),
             systems,
@@ -287,7 +294,12 @@ fn raw_bar<'a>(bar_index: usize, voices: &'a [Voice], mb: Cow<'a, MasterBar>, pr
                 let stave_pitch = if track.is_percussion {
                     percussion_stave_pitch(midi)
                 } else {
-                    midi_to_stave_pitch(midi, ctx.use_bass_clef || on_bass, prefer_flats, note.forced_accidental)
+                    midi_to_stave_pitch(
+                        if ctx.octave_clef() { midi + 12 } else { midi },
+                        ctx.use_bass_clef || on_bass,
+                        prefer_flats,
+                        note.forced_accidental,
+                    )
                 };
                 NoteLayout { note, midi_pitch: midi, stave_pitch, is_percussion: track.is_percussion, on_bass_staff: on_bass }
             })

@@ -100,6 +100,8 @@ data class ScoreLayout(
     val totalWidth: Float,
     /** Two notation staves (treble over bass); [useBassClef] is false then. */
     val grandStaff: Boolean = false,
+    /** Notes are written an octave above their sound, as for guitar; the clef carries an 8 below. */
+    val octaveClef: Boolean = false,
 )
 
 /**
@@ -121,6 +123,7 @@ class ScoreLayoutEngine(
         val useBassClef = !grandStaff && !track.isPercussion &&
             track.strings.isNotEmpty() &&
             (track.strings.sum().toDouble() / track.strings.size) <= BASS_CLEF_MAX_AVG_MIDI
+        val octaveClef = !grandStaff && !track.isPercussion
 
         if (track.bars.isEmpty()) {
             return ScoreLayout(
@@ -131,6 +134,7 @@ class ScoreLayoutEngine(
                 systems = emptyList(),
                 totalWidth = 0f,
                 grandStaff = grandStaff,
+                octaveClef = octaveClef,
             )
         }
 
@@ -153,6 +157,7 @@ class ScoreLayoutEngine(
                 track = track,
                 useBassClef = useBassClef,
                 grandStaff = grandStaff,
+                octaveClef = octaveClef,
             )
         }
 
@@ -167,6 +172,7 @@ class ScoreLayoutEngine(
             systems = packed,
             totalWidth = totalWidth,
             grandStaff = grandStaff,
+            octaveClef = octaveClef,
         )
     }
 
@@ -191,6 +197,7 @@ class ScoreLayoutEngine(
         track: Track,
         useBassClef: Boolean,
         grandStaff: Boolean,
+        octaveClef: Boolean,
     ): RawBar {
         val beats = bar.voices.firstOrNull()?.beats.orEmpty()
         val extras = bar.voices.withIndex().drop(1).filter { (_, v) -> v.beats.any { !it.isRest && !it.isEmpty && it.notes.isNotEmpty() } }
@@ -237,7 +244,7 @@ class ScoreLayoutEngine(
                 val stavePitch = if (track.isPercussion) {
                     percussionMidiToStavePitch(midi)
                 } else {
-                    midiToStavePitch(midi, useBassClef || onBass, preferFlats, note.forcedAccidental)
+                    midiToStavePitch(if (octaveClef) midi + 12 else midi, useBassClef || onBass, preferFlats, note.forcedAccidental)
                 }
                 NoteLayout(
                     note = note,
