@@ -150,5 +150,21 @@ internal fun BarLayout.placeFret(
 /** How far a number of another voice moves right on the same string. */
 internal const val FRET_SHIFT = 7f
 
+/**
+ * How far the notation of these bars rises above the top line of their (treble) staff: the highest head, [step] per staff
+ * step, plus an up-stem of [stemLen]. Notes are written an octave above their sound, so this can reach the marks above
+ * the staff, which then move up by it less a small gap.
+ */
+internal fun List<BarLayout>.notationRise(step: Float, stemLen: Float): Float =
+    maxOfOrNull { bar ->
+        bar.staffVoices(grandStaff = false, headShift = 0f).maxOf { voice ->
+            voice.beats.filter { it.playsNote() }.maxOfOrNull { b ->
+                val steps = b.notes.filter { !it.onBassStaff }.map(::noteStaffStep)
+                val stemUp = b.beat.duration != Duration.WHOLE && (voice.stemUp ?: (steps.average() < 0.0))
+                if (steps.isEmpty()) 0f else (steps.max() - 4) * step + if (stemUp) stemLen else step
+            } ?: 0f
+        }
+    }?.coerceAtLeast(0f) ?: 0f
+
 internal fun List<BarLayout>.haveDynamics(marks: Map<Pair<Int, Int>, String>): Boolean =
     any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in marks } }
