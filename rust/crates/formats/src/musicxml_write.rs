@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use guitarcraft_model::{
-    Bar, BarDirection, BarlineStyle, Beat, BendPoint, Duration, ForcedAccidental, GraceNote, HarmonicType, MasterBar, MidiChannel, Note, Score,
-    SlideType, TimeSignature, Track, dynamic_name, lyric_syllables_by_beat,
+    Bar, BarDirection, BarlineStyle, Beat, BendPoint, Duration, ForcedAccidental, GraceNote, HarmonicType, MasterBar, Note, Score, SlideType,
+    TimeSignature, Track, dynamic_name, lyric_syllables_by_beat,
 };
 
 use crate::round;
@@ -69,16 +69,6 @@ fn work_and_identification(out: &mut String, score: &Score) {
     out.push_str("  </identification>\n");
 }
 
-fn midi_channel<'a>(score: &'a Score, track: &Track, i: usize) -> Option<&'a MidiChannel> {
-    let at = |n: i32| usize::try_from(n).ok().and_then(|n| score.midi_channels.get(n));
-    let by_channel = || at(track.channel - 1);
-    if score.midi_channels.len() == 64 {
-        at((track.port - 1).max(0) * 16 + track.channel - 1).or_else(by_channel)
-    } else {
-        score.midi_channels.get(i).or_else(by_channel)
-    }
-}
-
 fn default_channel(i: usize) -> i32 {
     match i32::try_from(i % 15).unwrap_or(0) + 1 {
         c if c >= 10 => c + 1,
@@ -94,7 +84,7 @@ fn part_list(out: &mut String, score: &Score) {
     out.push_str("  <part-list>\n");
     for (i, track) in score.tracks.iter().enumerate() {
         let id = format!("P{}", i + 1);
-        let midi = midi_channel(score, track, i);
+        let midi = score.midi_channel_of(track, i);
         let channel = if track.is_percussion {
             10
         } else if (1..=16).contains(&track.channel) && track.channel != 10 {

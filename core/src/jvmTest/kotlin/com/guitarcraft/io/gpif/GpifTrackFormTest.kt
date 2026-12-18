@@ -45,6 +45,8 @@ class GpifTrackFormTest {
             val back = saved(f.generated)
             fun tracks(s: Score) = s.tracks.map { it.copy(bars = emptyList(), port = 1) }
             assertEquals(tracks(f.generated), tracks(back), f.name)
+            fun programs(s: Score) = s.tracks.mapIndexed { i, t -> s.midiChannelOf(t, i)?.instrument }
+            assertEquals(programs(f.generated), programs(back), f.name)
             // Velocities are per beat in GPIF, and a bend has fewer points.
             fun notes(s: Score) = s.noteList().map { it.copy(dynamic = 0, effects = it.effects.copy(bendPoints = emptyList())) }
             assertEquals(notes(f.generated), notes(back), f.name)

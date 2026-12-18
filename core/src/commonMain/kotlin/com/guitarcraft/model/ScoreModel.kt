@@ -37,7 +37,13 @@ data class Score(
     val masterBars: List<MasterBar> = emptyList(),
     val tracks: List<Track> = emptyList(),
     val midiChannels: List<MidiChannel> = emptyList(),
-)
+) {
+    /** The MIDI channel of the track at [index]: by port and channel in the 64-entry table of GP3 to GP5, else by position. */
+    fun midiChannelOf(track: Track, index: Int): MidiChannel? {
+        val byPosition = if (midiChannels.size == 64) (track.port - 1).coerceAtLeast(0) * 16 + track.channel - 1 else index
+        return midiChannels.getOrNull(byPosition) ?: midiChannels.getOrNull(track.channel - 1)
+    }
+}
 
 enum class BarDirection(val symbol: String, val label: String) {
     SEGNO("𝄋", "Segno"),

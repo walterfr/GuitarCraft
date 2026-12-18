@@ -255,7 +255,7 @@ class GpifWriter {
             val r = (track.colorRgb shr 16) and 0xFF
             val g = (track.colorRgb shr 8) and 0xFF
             val b = track.colorRgb and 0xFF
-            val program = score.midiChannels.getOrNull(idx)?.instrument ?: 25
+            val program = score.midiChannelOf(track, idx)?.instrument ?: 25
             val instrument = when {
                 track.isPercussion -> "drmkt"
                 track.strings.size == 4 && track.useBassClef -> "e-bass4"

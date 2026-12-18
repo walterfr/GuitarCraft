@@ -42,6 +42,9 @@ fn binary_scores_keep_their_notes_when_saved_as_gp() {
             score.tracks.iter().map(|t| (t.strings.clone(), t.capo, t.is_percussion, t.channel, t.effect_channel)).collect()
         };
         assert_eq!(tunings(&f.score), tunings(&saved), "{}", f.name);
+        let programs =
+            |score: &Score| -> Vec<_> { score.tracks.iter().enumerate().map(|(i, t)| score.midi_channel_of(t, i).map(|c| c.instrument)).collect() };
+        assert_eq!(programs(&f.score), programs(&saved), "{}", f.name);
     }
 }
 

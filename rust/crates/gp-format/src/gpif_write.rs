@@ -31,7 +31,7 @@ pub fn write_gpif(score: &Score) -> String {
     master_track(&mut out, score);
     out.push_str("  <Tracks>\n");
     for (i, track) in score.tracks.iter().enumerate() {
-        let program = score.midi_channels.get(i).map_or(25, |c| c.instrument);
+        let program = score.midi_channel_of(track, i).map_or(25, |c| c.instrument);
         write_track(&mut out, i, track, program, &chords[i]);
     }
     out.push_str("  </Tracks>\n  <MasterBars>\n");

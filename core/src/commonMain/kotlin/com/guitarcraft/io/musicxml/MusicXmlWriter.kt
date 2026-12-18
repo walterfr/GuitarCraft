@@ -68,7 +68,7 @@ class MusicXmlWriter {
         for ((idx, track) in score.tracks.withIndex()) {
             val partId = "P${idx + 1}"
             val instId = "$partId-I1"
-            val midiCh = resolveScoreMidiChannel(score, track, idx)
+            val midiCh = score.midiChannelOf(track, idx)
             val xmlChannel = when {
                 track.isPercussion -> 10
                 track.channel in 1..16 && track.channel != 10 -> track.channel
@@ -684,15 +684,6 @@ class MusicXmlWriter {
             }
         }
         return false
-    }
-
-    private fun resolveScoreMidiChannel(score: Score, track: Track, trackIdx: Int): MidiChannel? {
-        return if (score.midiChannels.size == 64) {
-            val portIdx = ((track.port - 1).coerceAtLeast(0)) * 16 + (track.channel - 1)
-            score.midiChannels.getOrNull(portIdx) ?: score.midiChannels.getOrNull(track.channel - 1)
-        } else {
-            score.midiChannels.getOrNull(trackIdx) ?: score.midiChannels.getOrNull(track.channel - 1)
-        }
     }
 
     private fun endingNumbers(mask: Int): List<Int> =

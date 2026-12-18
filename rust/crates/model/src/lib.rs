@@ -30,6 +30,19 @@ pub struct Score {
     pub midi_channels: Vec<MidiChannel>,
 }
 
+impl Score {
+    /// The MIDI channel of the track at `i`: by port and channel in the 64-entry table of GP3 to GP5, else by position.
+    pub fn midi_channel_of(&self, track: &Track, i: usize) -> Option<&MidiChannel> {
+        let at = |n: i32| usize::try_from(n).ok().and_then(|n| self.midi_channels.get(n));
+        let by_channel = || at(track.channel - 1);
+        if self.midi_channels.len() == 64 {
+            at((track.port - 1).max(0) * 16 + track.channel - 1).or_else(by_channel)
+        } else {
+            self.midi_channels.get(i).or_else(by_channel)
+        }
+    }
+}
+
 impl Default for Score {
     fn default() -> Self {
         Self {
