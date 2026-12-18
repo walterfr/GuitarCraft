@@ -330,7 +330,7 @@ fun TabView(
 
     val notationStepDp = 3.2f
     val notationHeightDp = notationStepDp * 8f
-    val notationToTabGapDp = 32f
+    val notationToTabGapDp = NOTATION_TO_TAB
     val tabLineSpacingDp = 12f
 
     val hasChordDiagramsOnTrack = remember(scoreLayout, chordDiagrams, showChordDiagrams) {
@@ -361,8 +361,9 @@ fun TabView(
         else -> 38f
     }
     val tabHeightDp = (scoreLayout.stringCount - 1) * tabLineSpacingDp
-    // Lyrics sit below the rhythm stems/tuplets, one 12dp row per shown line.
-    val belowTabSpaceDp = 44f + track.lyrics.take(2).size * LYRIC_ROW_DP
+    // Lyrics sit below the rhythm and the dynamics, one 12dp row per shown line.
+    val rhythmRowDp = if (showStandardNotation) 0f else RHYTHM_ROW
+    val belowTabSpaceDp = 14f + rhythmRowDp + track.lyrics.take(2).size * LYRIC_ROW_DP
     val systemStepDp = aboveSpaceDp +
         (if (showStandardNotation) notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) + notationToTabGapDp else 0f) +
         tabHeightDp +
@@ -370,7 +371,7 @@ fun TabView(
     // Staff top of each system below the top margin, then the end of the last one.
     // How far each system's marks above the staff move up over notes that rise above it; its space above grows as much.
     val systemRisesDp = remember(scoreLayout, showStandardNotation) {
-        scoreLayout.systems.map { if (showStandardNotation) max(0f, it.bars.notationRise(notationStepDp, scoreLayout.grandStaff) - 3f) else 0f }
+        scoreLayout.systems.map { if (showStandardNotation) max(0f, it.bars.notationRise(notationStepDp, scoreLayout.grandStaff) - 3f) else it.bars.tabRise() }
     }
     // How far each system's tablature, and all that hangs on it, moves down to stay clear of low notation.
     val systemDropsDp = remember(scoreLayout, showStandardNotation) {
@@ -859,12 +860,12 @@ fun TabView(
                                 drawRect(
                                     color = palette.accent.copy(alpha = 0.18f),
                                     topLeft = Offset(cursorX - cursorW * 0.35f, topTrackStaffTop - 6f * dp),
-                                    size = Size(cursorW, bottomTrackTabBottom - topTrackStaffTop + 34f * dp),
+                                    size = Size(cursorW, bottomTrackTabBottom - topTrackStaffTop + (4f + rhythmRowDp) * dp),
                                 )
                                 drawLine(
                                     color = palette.accent.copy(alpha = 0.85f),
                                     start = Offset(cursorX, topTrackStaffTop - 6f * dp),
-                                    end = Offset(cursorX, bottomTrackTabBottom + 28f * dp),
+                                    end = Offset(cursorX, bottomTrackTabBottom + rhythmRowDp * dp),
                                     strokeWidth = 1.6f * dp,
                                 )
                             }
@@ -885,7 +886,7 @@ fun TabView(
                         val tabBottom = tabTop + tabHeight
                         val isActiveTrack = strip.track.index == track.index
                         val dimStrip = focusActiveTrack && !isActiveTrack
-                        val lyricsTopDp = LYRIC_TOP_DP + (if (strip.bars.haveDynamics(strip.dynamics)) DYNAMICS_ROW else 0f)
+                        val lyricsTopDp = LYRIC_TOP_DP + rhythmRowDp + (if (strip.bars.haveDynamics(strip.dynamics)) DYNAMICS_ROW else 0f)
 
                         if (dimStrip) {
                             val layerTop = sysTopPx + strip.yOffsetInSystemDp * dp
@@ -1072,6 +1073,7 @@ fun TabView(
                                     tabBottom = tabBottom,
                                     tabLineSpacing = tabLineSpacing,
                                     stringCount = stripLayout.stringCount,
+                                    showRhythm = !showStandardNotation,
                                     dp = dp,
                                     palette = palette,
                                     showChordDiagrams = showChordDiagrams,
@@ -1082,7 +1084,7 @@ fun TabView(
                                     smallCache = smallCache,
                                     cueCache = cueCache,
                                 )
-                                drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom, strip.dynamics, dp, dynamicsCache, smuflCache != null)
+                                drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom + (if (showStandardNotation) 16f else 42.5f) * dp, strip.dynamics, dp, dynamicsCache, smuflCache != null)
                                 if (isActiveTrack) {
                                     drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, palette, metaCache)
                                 }
@@ -1101,7 +1103,7 @@ fun TabView(
 
                 for (system in scoreLayout.systems) {
                     val staffTop = topMargin + systemTopsDp[system.systemIndex] * dp
-                    val lyricsTopDp = LYRIC_TOP_DP + (if (system.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
+                    val lyricsTopDp = LYRIC_TOP_DP + rhythmRowDp + (if (system.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
                     val notationTop = staffTop
                     val notationMid = notationTop + 4f * notationStep
                     val grand = showStandardNotation && scoreLayout.grandStaff
@@ -1251,12 +1253,12 @@ fun TabView(
                                     drawRect(
                                         color = palette.accent.copy(alpha = 0.20f),
                                         topLeft = Offset(cursorX - cursorW * 0.35f, staffTop - 6f * dp),
-                                        size = Size(cursorW, tabBottom - staffTop + 34f * dp),
+                                        size = Size(cursorW, tabBottom - staffTop + (4f + rhythmRowDp) * dp),
                                     )
                                     drawLine(
                                         color = palette.accent.copy(alpha = 0.85f),
                                         start = Offset(cursorX, staffTop - 6f * dp),
-                                        end = Offset(cursorX, tabBottom + 28f * dp),
+                                        end = Offset(cursorX, tabBottom + rhythmRowDp * dp),
                                         strokeWidth = 1.6f * dp,
                                     )
                                 }
@@ -1358,6 +1360,7 @@ fun TabView(
                                 tabBottom = tabBottom,
                                 tabLineSpacing = tabLineSpacing,
                                 stringCount = scoreLayout.stringCount,
+                                showRhythm = !showStandardNotation,
                                 dp = dp,
                                 palette = palette,
                                 showChordDiagrams = showChordDiagrams,
@@ -1368,7 +1371,7 @@ fun TabView(
                                 smallCache = smallCache,
                                 cueCache = cueCache,
                             )
-                            drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom, dynamics, dp, dynamicsCache, smuflCache != null)
+                            drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom + (if (showStandardNotation) 16f else 42.5f) * dp, dynamics, dp, dynamicsCache, smuflCache != null)
                             drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, palette, metaCache)
                         }
                     }
@@ -1640,7 +1643,7 @@ private fun buildMultiTrackSystems(
             } else {
                 if (stripHasDiagrams) 56f else 24f
             }
-            val rise = if (showStandardNotation) max(0f, trackBars.notationRise(notationHeightDp / 8f, tl.grandStaff) - 3f) else 0f
+            val rise = if (showStandardNotation) max(0f, trackBars.notationRise(notationHeightDp / 8f, tl.grandStaff) - 3f) else trackBars.tabRise()
             val drop = if (showStandardNotation) {
                 trackBars.tabDrop(notationHeightDp / 8f, notationToTabGapDp, tl.grandStaff)
             } else {
@@ -1648,7 +1651,7 @@ private fun buildMultiTrackSystems(
             }
             val aboveSpace = baseAboveSpace + rise
             val tabHeight = (tl.stringCount - 1) * tabLineSpacingDp
-            val belowSpace = (if (tIdx == tracks.lastIndex) 44f else 36f) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP +
+            val belowSpace = (if (tIdx == tracks.lastIndex) 14f else 6f) + (if (showStandardNotation) 0f else RHYTHM_ROW) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP +
                 (if (trackBars.haveDynamics(trackDynamics[tIdx])) DYNAMICS_ROW else 0f)
             val trackNotationBlockDp = if (showStandardNotation) {
                 notationBlockHeightDp(notationHeightDp, tl.grandStaff) + notationToTabGapDp
@@ -2020,7 +2023,7 @@ private fun DrawScope.drawBarHeader(
     val markTop = staffTop - rise
     if (drawBarNumberAndMarkers) {
         val numRes = metaCache.measure("${bar.barIndex + 1}")
-        drawText(numRes, topLeft = Offset(barX + 2f * dp, markTop - 15f * dp))
+        drawText(numRes, topLeft = Offset(barX - numRes.size.width / 2f, staffTop - BAR_NUMBER_RISE * dp - numRes.firstBaseline))
 
         val marker = bar.masterBar.marker?.title
         if (!marker.isNullOrBlank()) {
@@ -2185,7 +2188,7 @@ private fun DrawScope.drawBarlines(
 
         if (drawRepeatCountText && masterBar.repeatCount > 1) {
             val repRes = smallCache.measure("x${masterBar.repeatCount}")
-            drawText(repRes, topLeft = Offset(barEndX - repRes.size.width, markTop - 14f * dp), color = palette.accent)
+            drawText(repRes, topLeft = Offset(barEndX - repRes.size.width - 10f * dp, markTop - 14f * dp), color = palette.accent)
         }
     } else when (masterBar.endBarline) {
         BarlineStyle.DOUBLE -> {
@@ -2362,6 +2365,7 @@ private fun DrawScope.drawNotationVoice(
         drawLine(palette.text, Offset(stem.x, notationMid + stem.baseY), Offset(stem.x, tipY), STEM_LINE * dp)
         if (stem.flags > 0) drawNotationFlags(stem.x, tipY, stem.isUp, stem.flags, dp, palette, smuflCache)
     }
+    for (tuplet in drawn.tuplets) drawTuplet(tuplet, notationMid + tuplet.y, dp, palette.text, smallCache)
     for (beam in drawn.beams) {
         val h = BEAM_THICKNESS / 2f * dp
         val x0 = beam.x0 - STEM_LINE / 2f * dp
@@ -2513,7 +2517,7 @@ private fun DrawScope.drawStandardRest(
     }
 }
 
-private const val LYRIC_TOP_DP = 38f
+private const val LYRIC_TOP_DP = 10f
 private const val LYRIC_ROW_DP = 12f
 
 /** Draws lyric syllables under the TAB of one bar. ponytail: first 2 lines only (fits the space below the staff), no collision avoidance. */
@@ -2534,11 +2538,11 @@ private fun DrawScope.drawLyricsBar(
     }
 }
 
-/** Dynamic marks of one bar, in the row under the rhythm stems and tuplet numbers. */
+/** Dynamic marks of one bar, in the row under the tablature and its rhythm. */
 private fun DrawScope.drawDynamicsBar(
     bar: BarLayout,
     barOriginX: Float,
-    tabBottom: Float,
+    baselineY: Float,
     marks: Map<Pair<Int, Int>, String>,
     dp: Float,
     cache: TextCache,
@@ -2548,7 +2552,7 @@ private fun DrawScope.drawDynamicsBar(
         val name = marks[bar.barIndex to bl.beatIndex] ?: continue
         val res = cache.measure(if (asGlyphs) SmuflGlyphs.dynamic(name) else name)
         val cx = barOriginX + bl.xInBar * dp + 5f * dp
-        drawText(res, topLeft = Offset(cx - res.size.width / 2f, tabBottom + 42.5f * dp - res.firstBaseline))
+        drawText(res, topLeft = Offset(cx - res.size.width / 2f, baselineY - res.firstBaseline))
     }
 }
 
@@ -2562,6 +2566,8 @@ private fun DrawScope.drawTabBar(
     tabBottom: Float,
     tabLineSpacing: Float,
     stringCount: Int,
+    /** Stems, beams, rests and tuplet numbers on and under the tablature. */
+    showRhythm: Boolean,
     dp: Float,
     palette: TabPalette,
     showChordDiagrams: Boolean,
@@ -2655,6 +2661,7 @@ private fun DrawScope.drawTabBar(
         }
 
         if (beat.isRest) {
+            if (!showRhythm) continue
             val tabMid = (tabTop + tabBottom) / 2f
             val restBarW = 7f * dp
             val restBarH = 2.6f * dp
@@ -2677,6 +2684,7 @@ private fun DrawScope.drawTabBar(
         if (beat.isEmpty) continue
 
         // Draw fret numbers and note-level articulations on TAB strings
+        val bends = bl.bends()
         for (nl in bl.notes) {
             val note = nl.note
             if (note.string !in 1..stringCount) continue
@@ -2735,11 +2743,13 @@ private fun DrawScope.drawTabBar(
             }
 
             // Bend arrow + value label
-            if (note.effects.bendPoints.isNotEmpty()) {
+            bends[note]?.let { labelRow ->
                 drawBend(
                     note = note,
+                    labelRow = labelRow,
                     startX = noteCenterX + w / 2f + 2f * dp,
                     startY = ny,
+                    tabTop = tabTop,
                     dp = dp,
                     palette = palette,
                     smallCache = smallCache,
@@ -2751,6 +2761,7 @@ private fun DrawScope.drawTabBar(
                 drawSlide(
                     note = note,
                     next = findAdjacentBeatNote(listOf(bar), 0, voiceIndex, bl.beatIndex, note.string, forward = true, leftMargin = leftMargin, dp = dp, noteCache = noteCache),
+                    noteLeftX = noteCenterX - w / 2f - 2f * dp,
                     noteRightX = noteCenterX + w / 2f + 2f * dp,
                     ny = ny,
                     tabLineSpacing = tabLineSpacing,
@@ -2797,12 +2808,16 @@ private fun DrawScope.drawTabBar(
                     else -> "H/P"
                 }
                 val hRes = smallCache.measure(hopoLabel)
-                drawText(hRes, topLeft = Offset(midX - hRes.size.width / 2f, arcY - 12f * dp), color = palette.accent)
+                val labelTop = arcY - 4.5f * dp - hRes.firstBaseline
+                if (note.string > 1) {
+                    drawRect(palette.bg, Offset(midX - hRes.size.width / 2f, ny - tabLineSpacing - lineBreak / 2f), Size(hRes.size.width.toFloat(), lineBreak))
+                }
+                drawText(hRes, topLeft = Offset(midX - hRes.size.width / 2f, labelTop), color = palette.accent)
             }
         }
 
         // TAB rhythmic stem below staff for un-beamed beats (non-whole)
-        if (voiceIndex == rhythm.voiceIndex && bl.beatIndex !in beamedIndices && beat.duration != Duration.WHOLE && bl.notes.isNotEmpty()) {
+        if (showRhythm && voiceIndex == rhythm.voiceIndex && bl.beatIndex !in beamedIndices && beat.duration != Duration.WHOLE && bl.notes.isNotEmpty()) {
             val stemTopY = if (beat.duration == Duration.HALF) tabBottom + 12f * dp else tabBottom + 6f * dp
             val stemBotY = tabBottom + 24f * dp
             drawLine(palette.stem, Offset(beatCenterX, stemTopY), Offset(beatCenterX, stemBotY), 1.2f * dp)
@@ -2817,11 +2832,20 @@ private fun DrawScope.drawTabBar(
         }
     }
 
-    // TAB rhythmic beams below staff
-    drawTabBeamGroups(rhythm, barOriginX, tabBottom, dp, palette)
+    if (showRhythm) {
+        // TAB rhythmic beams below staff
+        drawTabBeamGroups(rhythm, barOriginX, tabBottom, dp, palette)
 
-    // Tuplet brackets below TAB stems
-    drawTupletBrackets(rhythm, barOriginX, tabBottom + 31f * dp, dp, palette, smallCache)
+        // Tuplet brackets below TAB stems
+        for (span in rhythm.tupletSpans) {
+            val first = rhythm.beats.getOrNull(span.startBeatIndex) ?: continue
+            val last = rhythm.beats.getOrNull(span.endBeatIndex) ?: continue
+            val x0 = barOriginX + first.xInBar * dp + 2f * dp
+            val x1 = barOriginX + last.xInBar * dp + 8f * dp
+            val mark = TupletMark(span.enters, x0, x1, 0f, bracket = true, isUp = false)
+            drawTuplet(mark, tabBottom + 31f * dp, dp, palette.mutedText, smallCache)
+        }
+    }
 
     return lastDiagramRightX
 }
@@ -2994,67 +3018,55 @@ private fun DrawScope.drawTabFlags(
     }
 }
 
-private fun DrawScope.drawTupletBrackets(
-    voice: VoiceLayout,
-    barOriginX: Float,
-    y: Float,
-    dp: Float,
-    palette: TabPalette,
-    smallCache: TextCache,
-) {
-    for (span in voice.tupletSpans) {
-        val first = voice.beats.getOrNull(span.startBeatIndex) ?: continue
-        val last = voice.beats.getOrNull(span.endBeatIndex) ?: continue
-        val x1 = barOriginX + first.xInBar * dp + 2f * dp
-        val x2 = barOriginX + last.xInBar * dp + 8f * dp
-        if (x2 <= x1) continue
-
-        val numRes = smallCache.measure(span.enters.toString())
-        val midX = (x1 + x2) / 2f
-        val gapHalf = numRes.size.width / 2f + 3f * dp
-
-        drawLine(palette.mutedText, Offset(x1, y - 4f * dp), Offset(x1, y), 1f * dp)
-        drawLine(palette.mutedText, Offset(x2, y - 4f * dp), Offset(x2, y), 1f * dp)
-        if (midX - gapHalf > x1) {
-            drawLine(palette.mutedText, Offset(x1, y), Offset(midX - gapHalf, y), 1f * dp)
-        }
-        if (x2 > midX + gapHalf) {
-            drawLine(palette.mutedText, Offset(midX + gapHalf, y), Offset(x2, y), 1f * dp)
-        }
-        drawText(numRes, topLeft = Offset(midX - numRes.size.width / 2f, y - numRes.size.height / 2f), color = palette.mutedText)
+private fun DrawScope.drawTuplet(mark: TupletMark, y: Float, dp: Float, color: Color, smallCache: TextCache) {
+    val numRes = smallCache.measure(mark.number.toString())
+    val midX = (mark.x0 + mark.x1) / 2f
+    drawText(numRes, topLeft = Offset(midX - numRes.size.width / 2f, y - numRes.size.height / 2f), color = color)
+    if (!mark.bracket) return
+    val gapHalf = numRes.size.width / 2f + 3f * dp
+    for ((x, gapX) in listOf(mark.x0 to midX - gapHalf, mark.x1 to midX + gapHalf)) {
+        drawLine(color, Offset(x, y + (if (mark.isUp) 4f else -4f) * dp), Offset(x, y), 1f * dp)
+        if ((gapX > mark.x0) && (gapX < mark.x1)) drawLine(color, Offset(x, y), Offset(gapX, y), 1f * dp)
     }
 }
 
+/** From the number to the right and up, beyond the top line. [labelRow]: rows between arrow and amount, or -1 for no amount. */
 private fun DrawScope.drawBend(
     note: Note,
+    labelRow: Int,
     startX: Float,
     startY: Float,
+    tabTop: Float,
     dp: Float,
     palette: TabPalette,
     smallCache: TextCache,
 ) {
-    val maxVal = note.effects.bendPoints.maxOfOrNull { it.value } ?: 100
-    val label = formatBendValue(maxVal)
-    val endX = startX + 10f * dp
-    val endY = startY - 12f * dp
-
+    val endX = startX + 6f * dp
+    val endY = tabTop - BEND_RISE * dp
     val path = Path().apply {
         moveTo(startX, startY)
-        quadraticTo(startX + 9f * dp, startY - 1f * dp, endX, endY)
+        quadraticTo(endX, startY, endX, startY - 9f * dp)
+        lineTo(endX, endY)
     }
-    drawPath(path, color = palette.bend, style = Stroke(width = 1.3f * dp, cap = StrokeCap.Round))
+    drawPath(path, color = palette.bend, style = Stroke(width = 1.2f * dp, cap = StrokeCap.Round))
 
     // Arrowhead pointing up
-    drawLine(palette.bend, Offset(endX, endY), Offset(endX - 2.6f * dp, endY + 3.2f * dp), 1.3f * dp)
-    drawLine(palette.bend, Offset(endX, endY), Offset(endX + 2.6f * dp, endY + 3.2f * dp), 1.3f * dp)
+    drawLine(palette.bend, Offset(endX, endY), Offset(endX - 2.6f * dp, endY + 3.6f * dp), 1.2f * dp)
+    drawLine(palette.bend, Offset(endX, endY), Offset(endX + 2.6f * dp, endY + 3.6f * dp), 1.2f * dp)
 
-    val bRes = smallCache.measure(label)
-    drawText(bRes, topLeft = Offset(endX - bRes.size.width / 2f, endY - bRes.size.height - 1f * dp), color = palette.bend)
+    if (labelRow < 0) return
+    val bRes = smallCache.measure(formatBendValue(note.effects.bendPoints.maxOf { it.value }))
+    drawText(
+        bRes,
+        topLeft = Offset(endX - bRes.size.width / 2f, endY - (2f + labelRow * BEND_LABEL_ROW) * dp - bRes.firstBaseline),
+        color = palette.bend,
+    )
 }
 
 private fun DrawScope.drawSlide(
     note: Note,
     next: AdjacentNotePos?,
+    noteLeftX: Float,
     noteRightX: Float,
     ny: Float,
     tabLineSpacing: Float,
@@ -3075,14 +3087,14 @@ private fun DrawScope.drawSlide(
         }
         drawLine(palette.articulation, Offset(noteRightX, ny - deltaY * 0.5f), Offset(endX, ny + deltaY * 0.5f), 1.3f * dp)
     } else {
-        val slope = when {
-            SlideType.OUT_UP in types || SlideType.IN_BELOW in types -> -4f * dp
-            else -> 4f * dp
+        val length = min(10f * dp, tabLineSpacing * 0.8f)
+        fun line(x: Float, up: Boolean) {
+            val slope = if (up) -4f * dp else 4f * dp
+            drawLine(palette.articulation, Offset(x, ny - slope), Offset(x + length, ny + slope), 1.3f * dp)
         }
-        val offsetX = if (SlideType.IN_BELOW in types || SlideType.IN_ABOVE in types) -14f * dp else 2f * dp
-        val sx = noteRightX + offsetX
-        val ex = sx + min(10f * dp, tabLineSpacing * 0.8f)
-        drawLine(palette.articulation, Offset(sx, ny - slope), Offset(ex, ny + slope), 1.3f * dp)
+        val slidesIn = SlideType.IN_BELOW in types || SlideType.IN_ABOVE in types
+        if (slidesIn) line(noteLeftX - length, up = SlideType.IN_BELOW in types)
+        if (!slidesIn || types.size > 1) line(noteRightX, up = SlideType.OUT_UP in types)
     }
 }
 
