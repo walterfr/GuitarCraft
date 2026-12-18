@@ -89,7 +89,7 @@ class GpifTrackFormTest {
         for (master in masterBars) {
             assertEquals("Major", master.child("Key")?.childText("Mode"))
             val clefs = master.childText("Bars")!!.split(' ').map { bars.getValue(it).childText("Clef") }
-            assertEquals(listOf("G2", "F4", "Neutral", "F4", "G2"), clefs)
+            assertEquals(listOf("G2", "F4", "Neutral", "G2", "G2"), clefs)
         }
         // Drum notes are the ones without a string.
         val (pitched, hits) = root.child("Notes")!!.children.map { it.properties() }.partition { "String" in it }

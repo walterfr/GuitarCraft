@@ -258,9 +258,9 @@ impl Default for Track {
 }
 
 impl Track {
-    /// One staff in bass clef: the tuning averages at most E3.
+    /// One staff in bass clef: the tuning averages at most G2, as basses do. Low guitar tunings (drop, baritone, 7 and 8 strings) stay above it.
     pub fn uses_bass_clef(&self) -> bool {
-        const MAX_AVERAGE: f64 = 52.0;
+        const MAX_AVERAGE: f64 = 43.0;
         let sum = self.strings.iter().fold(0i32, |a, &s| a.wrapping_add(s));
         #[allow(clippy::cast_precision_loss)]
         let average = f64::from(sum) / self.strings.len() as f64;

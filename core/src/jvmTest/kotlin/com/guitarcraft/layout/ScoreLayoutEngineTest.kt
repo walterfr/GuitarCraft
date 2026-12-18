@@ -181,6 +181,10 @@ class ScoreLayoutEngineTest {
 
         assertFalse(guitarLayout.useBassClef)
         assertTrue(bassLayout.useBassClef)
+        val dropD = listOf(64, 59, 55, 50, 45, 38)
+        val eightStrings = listOf(64, 59, 55, 50, 45, 40, 35, 30)
+        val fiveStringBass = listOf(43, 38, 33, 28, 23)
+        assertEquals(listOf(false, false, true), listOf(dropD, eightStrings, fiveStringBass).map { Track(0, "", false, it).useBassClef })
         // High E (64) + capo 2 + fret 3 = 69 (A4)
         assertEquals(69, guitarLayout.systems.single().bars.single().beats.single().notes.single().midiPitch)
         // Bass E1 open (28)

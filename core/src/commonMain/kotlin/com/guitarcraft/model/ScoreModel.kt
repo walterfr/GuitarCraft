@@ -144,13 +144,13 @@ data class Track(
     /** Standard notation on two staves (treble + bass, split at middle C); ignored for percussion. */
     val grandStaff: Boolean = false,
 ) {
-    /** One staff in bass clef: the tuning averages at most E3. */
+    /** One staff in bass clef: the tuning averages at most G2, as basses do. Low guitar tunings (drop, baritone, 7 and 8 strings) stay above it. */
     val useBassClef: Boolean
         get() = !grandStaff && !isPercussion && strings.isNotEmpty() &&
             strings.sum().toDouble() / strings.size <= BASS_CLEF_MAX_AVG_MIDI
 
     private companion object {
-        const val BASS_CLEF_MAX_AVG_MIDI = 52.0
+        const val BASS_CLEF_MAX_AVG_MIDI = 43.0
     }
 }
 
