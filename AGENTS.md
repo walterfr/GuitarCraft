@@ -308,7 +308,7 @@ Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCR
 - [x] **Milestone 8 (`v2.0.0`):** Wave 3 GP8-parity features (`BarDirection`, `BeatAutomation`, `WhammyBarEditorDialog`, `MultirestGrouper`, `BeatSelection`, Focus/Horizontal modes, `BackingWaveformBar`, `DesktopScorePrinter`) + Gradle `9.9.3`, AGP `9.5.3`, Kotlin `2.5.0`, Compose `1.13.0`, `compileSdk 37.2`, `:androidApp`.
 - [x] **Milestone 9 (`v2.1.0`):** Wave 4 GPIF `.gp` persistence, `ScoreAsciiWriter`, `ScorePngExporter`, `GraceNote` + fingerings, `GraceNoteDialog`, `SectionNavigatorDialog`, custom tuplets, optional Android Release signing.
 - [x] **Milestone 10 (`v2.2.0`):** Grand staff, lyrics, free time/anacrusis/barlines, free tuning editor, fret optimizer, per-track fx, EN/pt-BR UI, CLI MCP server, icon & responsive layout, generated fixtures.
-- [x] **Since `v2.3.0` (unreleased):** `dump-score` + reference dumps, voices 2 to 4 and dynamics drawn on screen, SVG, PDF, PNG and print (`.txt` tab shows voice 1 only), drum pads that stack, melodic channel-9 `.gp` fix.
+- [x] **Since `v2.3.0` (unreleased):** `dump-score` + reference dumps, voices 2 to 4 and dynamics drawn on screen, SVG, PDF, PNG and print (`.txt` tab shows voices 1 to 4, the lowest voice on a shared string), drum pads that stack, melodic channel-9 `.gp` fix.
 
 #### Rust Rewrite (`rust/`, see `docs/rust-migration-plan.md`)
 - [x] **Phases 0–4:** workspace/xtask/lints; byte-identical `testkit`, `gp-format`, `formats`; `notation`, `render`, `export` (SVG, PDF, PNG, TXT, MIDI, WAV); `edit`, `engine` (99 commands) and `guitarcraft-cli`; `playback`, `audio-out`, `tuner`.

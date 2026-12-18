@@ -418,6 +418,41 @@ class ScoreExportWriterTest {
     }
 
     @Test
+    fun asciiWriterShowsVoiceTwoNotesAndLetsVoiceOneWinASharedString() {
+        val voice1 = Voice(
+            listOf(
+                Beat(duration = Duration.HALF, notes = listOf(Note(6, 0))),
+                Beat(duration = Duration.HALF, isRest = true),
+            ),
+        )
+        val voice2 = Voice(
+            listOf(
+                Beat(duration = Duration.QUARTER, notes = listOf(Note(1, 3), Note(6, 12))),
+                Beat(duration = Duration.QUARTER, notes = listOf(Note(1, 5))),
+                Beat(duration = Duration.HALF, notes = listOf(Note(6, 9))),
+            ),
+        )
+        val score = Score(
+            masterBars = listOf(MasterBar(index = 0)),
+            tracks = listOf(
+                Track(
+                    index = 0,
+                    name = "Guitar",
+                    isPercussion = false,
+                    strings = listOf(64, 59, 55, 50, 45, 40),
+                    bars = listOf(Bar(masterBarIndex = 0, voices = listOf(voice1, voice2))),
+                ),
+            ),
+        )
+        val rows = ScoreAsciiWriter().renderText(score).lines()
+        val high = rows.single { it.startsWith("E4|") }
+        val low = rows.single { it.startsWith("E2|") }
+        assertTrue(high.indexOf('3') in 0 until high.indexOf('5'), high)
+        assertTrue(low.indexOf('0') in 0 until low.indexOf('9'), low)
+        assertTrue("12" !in low, low)
+    }
+
+    @Test
     fun asciiWriterHandlesPercussionAndGeneratedGp5Fixture() {
         val drumScore = Score(
             title = "Drum Groove",
