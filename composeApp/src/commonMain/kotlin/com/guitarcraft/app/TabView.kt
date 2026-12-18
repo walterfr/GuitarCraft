@@ -163,6 +163,8 @@ private data class TrackStripInSystem(
     val dropDp: Float = 0f,
 )
 
+private data class CellHit(val track: Int, val bar: Int, val beat: Int, val string: Int)
+
 private data class MultiTrackSystem(
     val systemIndex: Int,
     val width: Float,
@@ -201,6 +203,10 @@ fun TabView(
     zoomScale: Float = 1.0f,
     lightPaperTheme: Boolean = false,
     showAllTracks: Boolean = false,
+    /** Indices of tracks left out while [showAllTracks] is on. */
+    hiddenTracks: Set<Int> = emptySet(),
+    /** Called before [onCellTap] and [onRangeStart] with the track under the pointer, while [showAllTracks] is on. */
+    onTrackHit: ((trackIndex: Int) -> Unit)? = null,
     showChordDiagrams: Boolean = true,
     selection: BeatSelection? = null,
     enableMultirests: Boolean = false,
@@ -376,6 +382,7 @@ fun TabView(
 
     val multiTrackSystems = remember(
         layoutScore,
+        hiddenTracks,
         isMultiTrack,
         showStandardNotation,
         showChordDiagrams,
@@ -388,6 +395,7 @@ fun TabView(
         } else {
             buildMultiTrackSystems(
                 score = layoutScore,
+                tracks = layoutScore.tracks.filter { it.index !in hiddenTracks },
                 layoutEngine = layoutEngine,
                 maxSystemWidth = maxSystemWidth,
                 showStandardNotation = showStandardNotation,
@@ -557,7 +565,7 @@ fun TabView(
             }?.beatIndex ?: 0
         }
 
-        fun hitCell(offset: Offset, voice: Int): Triple<Int, Int, Int>? {
+        fun hitCell(offset: Offset, voice: Int): CellHit? {
             val dp = density.density * zoom
             val leftMargin = leftMarginDp * dp
             val notationHeight = notationHeightDp * dp
@@ -594,7 +602,7 @@ fun TabView(
                 val string = (((offset.y - tabTop) / tabLineSpacing).roundToInt() + 1)
                     .coerceIn(1, strip.scoreLayout.stringCount)
 
-                return Triple(bar.barIndex, beatIndex, string)
+                return CellHit(strip.track.index, bar.barIndex, beatIndex, string)
             } else {
                 val topMargin = topMarginDp * dp
                 val aboveSpace = aboveSpaceDp * dp
@@ -621,7 +629,7 @@ fun TabView(
                 val string = (((offset.y - tabTop) / tabLineSpacing).roundToInt() + 1)
                     .coerceIn(1, scoreLayout.stringCount)
 
-                return Triple(bar.barIndex, beatIndex, string)
+                return CellHit(track.index, bar.barIndex, beatIndex, string)
             }
         }
 
@@ -668,6 +676,9 @@ fun TabView(
         val currentHandles by rememberUpdatedState(designHandles(density.density * zoom))
         val barWidthCallback by rememberUpdatedState(onBarWidthScale)
 
+        // Not keyed on the track with several tracks shown: a drag that starts on another track makes it
+        // current, and must go on.
+        val gestureLayout: Any = if (isMultiTrack) multiTrackSystems else scoreLayout to track
         val canvasModifier = Modifier
             .width(totalWidthDp)
             .height(totalHeightDp)
@@ -675,24 +686,23 @@ fun TabView(
                 if (onCellTap != null) {
                     base
                         .pointerInput(
-                        scoreLayout,
-                        multiTrackSystems,
+                        gestureLayout,
                         isMultiTrack,
-                        track,
                         showStandardNotation,
                         zoom,
                         hasChordDiagramsOnTrack,
                         onCellTap,
                     ) {
                         detectTapGestures { offset ->
-                            hitCell(offset, tapVoice)?.let { (b, i, str) -> onCellTap(b, i, str) }
+                            hitCell(offset, tapVoice)?.let { (t, b, i, str) ->
+                                if (isMultiTrack) onTrackHit?.invoke(t)
+                                onCellTap(b, i, str)
+                            }
                         }
                     }
                     .pointerInput(
-                        scoreLayout,
-                        multiTrackSystems,
+                        gestureLayout,
                         isMultiTrack,
-                        track,
                         showStandardNotation,
                         zoom,
                         hasChordDiagramsOnTrack,
@@ -705,23 +715,22 @@ fun TabView(
                             if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed || onRangeStart == null || onRangeExtend == null) return@awaitEachGesture
                             if (currentEvent.keyboardModifiers.isShiftPressed) {
                                 val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-                                hitCell(up.position, rangeVoice)?.let { (b, i, _) -> up.consume(); onRangeExtend(b, i) }
+                                hitCell(up.position, rangeVoice)?.let { (_, b, i, _) -> up.consume(); onRangeExtend(b, i) }
                                 return@awaitEachGesture
                             }
-                            val (ab, ai, astr) = hitCell(down.position, rangeVoice) ?: return@awaitEachGesture
+                            val (at, ab, ai, astr) = hitCell(down.position, rangeVoice) ?: return@awaitEachGesture
                             if (awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } == null) return@awaitEachGesture
+                            if (isMultiTrack) onTrackHit?.invoke(at)
                             onRangeStart(ab, ai, astr)
                             drag(down.id) { change ->
                                 change.consume()
-                                hitCell(change.position, rangeVoice)?.let { (b, i, _) -> onRangeExtend(b, i) }
+                                hitCell(change.position, rangeVoice)?.let { (_, b, i, _) -> onRangeExtend(b, i) }
                             }
                         }
                     }
                     .pointerInput(
-                        scoreLayout,
-                        multiTrackSystems,
+                        gestureLayout,
                         isMultiTrack,
-                        track,
                         showStandardNotation,
                         zoom,
                         hasChordDiagramsOnTrack,
@@ -733,11 +742,14 @@ fun TabView(
                             var started = false
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { offset ->
-                                    started = hitCell(offset, rangeVoice)?.also { (b, i, str) -> onRangeStart(b, i, str) } != null
+                                    started = hitCell(offset, rangeVoice)?.also { (t, b, i, str) ->
+                                        if (isMultiTrack) onTrackHit?.invoke(t)
+                                        onRangeStart(b, i, str)
+                                    } != null
                                 },
                                 onDrag = { change, _ ->
                                     change.consume()
-                                    if (started) hitCell(change.position, rangeVoice)?.let { (b, i, _) -> onRangeExtend(b, i) }
+                                    if (started) hitCell(change.position, rangeVoice)?.let { (_, b, i, _) -> onRangeExtend(b, i) }
                                 },
                             )
                         }
@@ -1465,6 +1477,8 @@ private data class SyncRawBar(
 
 private fun buildMultiTrackSystems(
     score: Score,
+    /** The tracks to draw; their own indices stay those of [score]. */
+    tracks: List<Track>,
     layoutEngine: ScoreLayoutEngine,
     maxSystemWidth: Float,
     showStandardNotation: Boolean,
@@ -1475,9 +1489,9 @@ private fun buildMultiTrackSystems(
     chordDiagrams: Map<String, ChordDiagramShape>,
     hasDirectionsOrTempo: Boolean,
 ): List<MultiTrackSystem> {
-    if (score.tracks.isEmpty()) return emptyList()
-    val rawTrackLayouts = score.tracks.map { layoutEngine.layout(score, it) }
-    val trackDynamics = score.tracks.map { dynamicMarks(it) }
+    if (tracks.isEmpty()) return emptyList()
+    val rawTrackLayouts = tracks.map { layoutEngine.layout(score, it) }
+    val trackDynamics = tracks.map { dynamicMarks(it) }
     val trackBarMaps = rawTrackLayouts.map { tl ->
         val map = HashMap<Int, OrigTrackBar>()
         for (sys in tl.systems) {
@@ -1583,10 +1597,10 @@ private fun buildMultiTrackSystems(
         }
         val sysWidth = barX
 
-        val strips = ArrayList<TrackStripInSystem>(score.tracks.size)
+        val strips = ArrayList<TrackStripInSystem>(tracks.size)
         var stripYOffset = 0f
-        for (tIdx in score.tracks.indices) {
-            val trackObj = score.tracks[tIdx]
+        for (tIdx in tracks.indices) {
+            val trackObj = tracks[tIdx]
             val tl = rawTrackLayouts[tIdx]
             val trackBars = ArrayList<BarLayout>(group.size)
             var stripHasDiagrams = false
@@ -1633,7 +1647,7 @@ private fun buildMultiTrackSystems(
             }
             val aboveSpace = baseAboveSpace + rise
             val tabHeight = (tl.stringCount - 1) * tabLineSpacingDp
-            val belowSpace = (if (tIdx == score.tracks.lastIndex) 44f else 36f) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP +
+            val belowSpace = (if (tIdx == tracks.lastIndex) 44f else 36f) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP +
                 (if (trackBars.haveDynamics(trackDynamics[tIdx])) DYNAMICS_ROW else 0f)
             val trackNotationBlockDp = if (showStandardNotation) {
                 notationBlockHeightDp(notationHeightDp, tl.grandStaff) + notationToTabGapDp
