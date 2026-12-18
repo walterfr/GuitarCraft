@@ -417,8 +417,8 @@ class ScoreLayoutEngine(
         const val WHOLE_TICKS = PPQ * 4
         private const val MIN_BEAT_WIDTH = 18f
         private const val MAX_BEAT_WIDTH = 140f
-        private const val BASE_BEAT_PAD = 12f
-        private const val QUARTER_BEAT_SLOPE = 34f
+        private const val BASE_BEAT_PAD = 10f
+        private const val QUARTER_BEAT_SLOPE = 26f
         private const val BASE_BAR_LEFT_PAD = 14f
         private const val BASE_BAR_RIGHT_PAD = 12f
         private const val SYSTEM_HEADER_BASE_PAD = 34f
