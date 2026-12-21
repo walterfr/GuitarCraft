@@ -8,7 +8,7 @@
 
 Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and standard score editor, player, and practice studio targeting **Windows Desktop (JVM)** and **Android**.
 
-A desktop-first rewrite in **Rust** (egui, shared Craft libraries) lives in [`rust/`](rust/README.md). The Kotlin app is the reference and the Android build; the Rust app is a pre-release (`2.4.0-alpha.2` in `rust/Cargo.toml`). Plan and status: [`docs/rust-migration-plan.md`](docs/rust-migration-plan.md).
+A desktop-first rewrite in **Rust** (egui, shared Craft libraries) lives in [`rust/`](rust/README.md). The Kotlin app is the reference and the Android build; the Rust app is a pre-release (`2.4.0-alpha.3` in `rust/Cargo.toml`). Plan and status: [`docs/rust-migration-plan.md`](docs/rust-migration-plan.md).
 
 ---
 
