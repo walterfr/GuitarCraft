@@ -4,13 +4,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.guitarcraft.edit.ScoreCursor
 import com.guitarcraft.export.ScorePngExporter
+import com.guitarcraft.export.staffLines
 import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
 import com.guitarcraft.layout.onStaff
@@ -25,6 +29,7 @@ import com.guitarcraft.model.Voice
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -43,6 +48,19 @@ class ScoreVoicesTest {
 
     private fun ink(img: BufferedImage): Int =
         (0 until img.height).sumOf { y -> (0 until img.width).count { x -> (img.getRGB(x, y) and 0xFF) < 160 } }
+
+    /** The fret number of each of the last six lines: the middle of the longest gap in its string line. */
+    private fun fretNumbers(img: BufferedImage): List<Offset> {
+        fun row(y: Int) = (0 until img.width).map { img.getRGB(it, y) }
+        val paper = img.getRGB(2, 2)
+        fun lineColor(y: Int) = row(y).filter { it != paper }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.value > 300 }?.key
+        val lines = (1 until img.height).filter { lineColor(it) != null && lineColor(it - 1) == null }
+        return lines.takeLast(6).map { y ->
+            val xs = row(y).withIndex().filter { it.value == lineColor(y) }.map { it.index }
+            val (left, right) = xs.zipWithNext().maxBy { (a, b) -> b - a }
+            Offset((left + right) / 2f, y.toFloat())
+        }
+    }
 
     @Test
     fun tapPointsAtTheBeatsOfTheEditorVoiceAndAtVoiceOneWithoutACursor() = runComposeUiTest {
@@ -73,6 +91,72 @@ class ScoreVoicesTest {
         waitForIdle()
         tap()
         assertEquals(listOf(0 to 2, 0 to 0), tapped.map { it.first to it.second })
+    }
+
+    @Test
+    fun tapOnAFretNumberHitsItsString() = runComposeUiTest {
+        // Two bars of one note on each string in turn, so every string has a number.
+        val bars = listOf(1..3, 4..6).mapIndexed { i, strings ->
+            Bar(i, listOf(Voice(strings.map { Beat(Duration.QUARTER, notes = listOf(Note(string = it, fret = it + 3))) })))
+        }
+        val score = Score(
+            masterBars = List(2) { MasterBar(it) },
+            tracks = listOf(Track(0, "Guitar", false, listOf(64, 59, 55, 50, 45, 40), bars = bars)),
+        )
+        val notation = mutableStateOf(true)
+        val tapped = ArrayList<Int>()
+        setContent {
+            TabView(
+                score = score,
+                track = score.tracks[0],
+                modifier = Modifier.size(1200.dp, 900.dp),
+                showStandardNotation = notation.value,
+                onCellTap = { _, _, s -> tapped.add(s) },
+            )
+        }
+        for (shown in listOf(true, false)) {
+            notation.value = shown
+            waitForIdle()
+            val numbers = fretNumbers(onRoot().captureToImage().toAwtImage())
+            assertEquals(6, numbers.size, "fret numbers found at $numbers")
+            tapped.clear()
+            for ((x, y) in numbers) {
+                onRoot().performTouchInput { click(Offset(x, y)) }
+                waitForIdle()
+            }
+            assertEquals((1..6).toList(), tapped)
+        }
+    }
+
+    @Test
+    fun tabRhythmIsDrawnOnlyWithoutStandardNotation() {
+        fun belowTab(duration: Duration, notation: Boolean): Int {
+            val beats = List(4) { Beat(duration, notes = listOf(Note(string = 1, fret = 0))) }
+            val img = ImageIO.read(ByteArrayInputStream(ScorePngExporter.exportPng(score(Voice(beats)), includeStandardNotation = notation)))
+            val lastString = staffLines(img).last()
+            return (lastString + 6 until img.height).sumOf { y -> (0 until img.width).count { x -> (img.getRGB(x, y) and 0xFF) < 160 } }
+        }
+        assertEquals(0, belowTab(Duration.EIGHTH, notation = true))
+        assertTrue(belowTab(Duration.EIGHTH, notation = false) > belowTab(Duration.QUARTER, notation = false))
+        assertTrue(belowTab(Duration.QUARTER, notation = false) > 0)
+    }
+
+    @Test
+    fun beamedStemsEndOnTheirBeamAndFarStemsReachTheMiddleLine() {
+        fun stems(vararg notes: Note, duration: Duration): Stems {
+            val s = score(Voice(notes.map { Beat(duration, notes = listOf(it)) }))
+            val bar = ScoreLayoutEngine().layout(s, s.tracks[0]).systems.first().bars.first()
+            return bar.staffVoices(grandStaff = false, headShift = 0f).single().stems(step = 1f, headRx = 0f) { it.xInBar }
+        }
+        // A wide leap: the beam leans less than the notes, and no stem is cut short.
+        val drawn = stems(Note(1, 12), Note(3, 0), duration = Duration.EIGHTH)
+        val beam = drawn.beams.single()
+        assertEquals(listOf(beam.y0, beam.y1), drawn.stems.map { it.tipY })
+        assertEquals(1, drawn.stems.map { it.isUp }.distinct().size)
+        assertTrue(drawn.stems.all { abs(it.tipY - it.baseY) > 5f })
+        // Three ledger lines below the staff and above it.
+        val far = stems(Note(6, 0), Note(1, 20), duration = Duration.QUARTER).stems
+        assertTrue(far[0].isUp && far[0].tipY <= 0f && !far[1].isUp && far[1].tipY >= 0f)
     }
 
     @Test
@@ -108,13 +192,13 @@ class ScoreVoicesTest {
     fun lowerVoiceRestFitsBetweenALowHeadOfTheUpperVoiceAndTheTablature() {
         fun bar(upperString: Int): BarLayout {
             val upper = Voice(listOf(Beat(Duration.WHOLE, notes = listOf(Note(string = upperString, fret = 0)))))
-            val lower = Voice(listOf(Beat(Duration.QUARTER, isRest = true), Beat(Duration.HALF, notes = listOf(Note(string = 4, fret = 2)))))
+            val lower = Voice(listOf(Beat(Duration.QUARTER, isRest = true), Beat(Duration.HALF, notes = listOf(Note(string = 3, fret = 2)))))
             val s = score(upper, lower)
             return ScoreLayoutEngine().layout(s, s.tracks[0]).systems.first().bars.first()
         }
         val step = 3f
         val gap = 30f
-        fun drop(bar: BarLayout) = listOf(bar).tabDrop(step, stemLen = 18f, gap = gap, grandStaff = false)
+        fun drop(bar: BarLayout) = listOf(bar).tabDrop(step, gap = gap, grandStaff = false)
         val low = bar(upperString = 6)
         val (first, second) = low.staffVoices(grandStaff = false, headShift = 5f)
         val rest = second.restStep(second.beats[0].beatIndex)

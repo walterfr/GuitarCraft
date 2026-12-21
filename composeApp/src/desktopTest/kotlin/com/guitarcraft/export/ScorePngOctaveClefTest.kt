@@ -27,8 +27,7 @@ class ScorePngOctaveClefTest {
         val score = Score(masterBars = listOf(MasterBar(0)), tracks = listOf(track))
         val img = ImageIO.read(ByteArrayInputStream(ScorePngExporter.exportPng(score)))
 
-        fun rowDark(y: Int) = (0 until img.width).count { (img.getRGB(it, y) and 0xFF) < 160 }
-        val lines = (0 until img.height).filter { rowDark(it) > 300 }
+        val lines = staffLines(img)
         val middleLine = lines[2]
         val tabTop = lines[5]
         // The grace note and its slur are the only accent-blue ink above the tablature.

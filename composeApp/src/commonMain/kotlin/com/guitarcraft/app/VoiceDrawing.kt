@@ -5,15 +5,94 @@ import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
 import com.guitarcraft.layout.NoteLayout
 import com.guitarcraft.layout.PercussionMap
+import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.layout.TupletSpan
 import com.guitarcraft.layout.VoiceLayout
 import com.guitarcraft.layout.onStaff
 import com.guitarcraft.model.Duration
+import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Note
+import com.guitarcraft.model.showsTimeSignatureAfter
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 // What the screen, the PNG and the printed page share to draw voices 2 to 4 and dynamics.
+
+// The look of the score, in layout points: a staff space is 6.4.
+
+internal const val STAFF_LINE = 0.35f
+internal const val LEDGER_LINE = 0.85f
+
+/** How far a ledger line goes beyond each side of the head. */
+internal const val LEDGER_REACH = 1.3f
+internal const val STEM_LINE = 0.85f
+internal const val BARLINE = 1f
+internal const val THICK_BARLINE = 3.2f
+
+/** Between the middles of a thick barline and the thin one beside it, and from there to the repeat dots. */
+internal const val BARLINE_GAP = 4.8f
+internal const val REPEAT_DOT_GAP = 3.7f
+internal const val SYSTEM_LINE = 1.15f
+
+/** Height of a digit over the font size, in the sans-serif fonts of the platforms. */
+internal const val DIGIT_HEIGHT = 0.715f
+
+/** Clear space each side of a fret number, where its string line is interrupted. */
+internal const val FRET_CLEAR = 1.9f
+
+/** Distance from the middle of a fret label down to its baseline, over the font size; the dead note is a small letter. */
+internal fun fretBaseline(note: Note): Float = if (note.isDead) 0.26f else DIGIT_HEIGHT / 2f
+
+/** Where the notes of this bar start, after clef, key, time and repeat signs (the same paddings as the layout engine). */
+internal fun BarLayout.leftPad(prevMasterBar: MasterBar?, isFirstInSystem: Boolean): Float {
+    val keyWidth = abs(masterBar.keySignature).coerceAtMost(7) * 8f
+    return 14f +
+        (if (masterBar.isRepeatStart) 10f else 0f) +
+        (if (barIndex > 0 && masterBar.showsTimeSignatureAfter(prevMasterBar)) 26f else 0f) +
+        (if (barIndex > 0 && prevMasterBar != null && prevMasterBar.keySignature != masterBar.keySignature) keyWidth else 0f) +
+        (if (isFirstInSystem) 34f + keyWidth + (if (barIndex == 0) 26f else 0f) else 0f)
+}
+
+/** The opening repeat sign stands on the barline, or after clef, key and time at the start of a system. */
+internal fun BarLayout.repeatStartX(prevMasterBar: MasterBar?, isFirstInSystem: Boolean): Float =
+    if (isFirstInSystem) leftPad(prevMasterBar, true) - 27f else 0f
+
+/** Half the width and height of a filled or half note head; the whole note is wider. */
+internal const val HEAD_RX = 4.2f
+internal const val HEAD_RY = 2.9f
+internal const val HEAD_TILT = -20f
+internal const val WHOLE_HEAD_RX = 5.4f
+
+/** How far a head moves right to stand beside another one. */
+internal const val HEAD_SHIFT = 2f * HEAD_RX - STEM_LINE
+
+internal const val ACCIDENTAL_GAP = 1f
+internal const val BEAM_THICKNESS = 3.2f
+
+/** Space between the (lowest) notation staff and the tablature, before [tabDrop]. */
+internal const val NOTATION_TO_TAB = 26f
+
+/** What the rhythm under the tablature takes; it is drawn only without standard notation. */
+internal const val RHYTHM_ROW = 30f
+
+/** How far the arrow of a bend ends above the top tab line, and the room between two amounts. */
+internal const val BEND_RISE = 19.2f
+internal const val BEND_LABEL_ROW = 8f
+
+/** Bar numbers stand this far above the top staff line, on the barline. */
+internal const val BAR_NUMBER_RISE = 4f
+
+/** Font size of the time signature: bold digits 12.2 high, two of them fill the staff. */
+internal const val TIME_FONT = 17f
+
+// In staff steps (half spaces):
+private const val STEM_STEPS = 6.8f
+private const val BEAMED_STEM_STEPS = 5.6f
+private const val BEAM_STEP = 1.52f
+private const val MAX_BEAM_SLOPE = 2
+private const val SUB_BEAM_STEPS = 2.2f
+private const val TUPLET_STEPS = 1.8f
 
 /** Extra height of a system with a dynamic mark; the marks go there, under the rhythm marks and above the lyrics. */
 internal const val DYNAMICS_ROW = 10f
@@ -76,6 +155,7 @@ internal class StaffVoice(
     val beats: List<BeatLayout>,
     /** Only groups with two or more notes left on this staff; the other beats get plain stems and flags. */
     val beamGroups: List<BeamGroup>,
+    val tupletSpans: List<TupletSpan>,
     /** Stem direction, or null to choose it by pitch. */
     val stemUp: Boolean?,
     /** Staff steps each rest moves up, by beat index. */
@@ -84,6 +164,129 @@ internal class StaffVoice(
     val movedBeats: Set<Int>,
 ) {
     fun restStep(beatIndex: Int): Int = restSteps[beatIndex] ?: 0
+}
+
+internal class Stem(val x: Float, val baseY: Float, val tipY: Float, val flags: Int) {
+    val isUp: Boolean get() = tipY < baseY
+}
+
+/** The middle line of a beam. */
+internal class Beam(val x0: Float, val y0: Float, val x1: Float, val y1: Float)
+
+/** Number of a tuplet with its middle height; with [bracket], a line from [x0] to [x1] whose ends point to the notes. */
+internal class TupletMark(val number: Int, val x0: Float, val x1: Float, val y: Float, val bracket: Boolean, val isUp: Boolean)
+
+internal class Stems(val stems: List<Stem>, val beams: List<Beam>, val tuplets: List<TupletMark>)
+
+/**
+ * Stems, beams and tuplet marks of this voice: y from the middle line downward for a staff step of [step], x from [centerX] of each
+ * beat plus the side of a head [headRx] wide. All stems reach the middle line at least.
+ */
+internal fun StaffVoice.stems(step: Float, headRx: Float, centerX: (BeatLayout) -> Float): Stems {
+    val stems = ArrayList<Stem>()
+    val beams = ArrayList<Beam>()
+    val side = headRx * (1f - STEM_LINE / 2f / HEAD_RX)
+    fun stemsUp(members: List<BeatLayout>) = stemUp ?: (members.flatMap { it.notes }.map(::noteStaffStep).average() < 0.0)
+    // The note beside the tip of the stem, and the one at its other end.
+    fun BeatLayout.tipStep(up: Boolean) = notes.map(::noteStaffStep).let { if (up) it.max() else it.min() }
+    fun BeatLayout.baseStep(up: Boolean) = tipStep(!up)
+
+    val stemOf = HashMap<Int, Stem>()
+    val groupOf = HashMap<Int, BeamGroup>()
+    fun add(beat: BeatLayout, stem: Stem) {
+        stems.add(stem)
+        stemOf[beat.beatIndex] = stem
+    }
+    for (group in beamGroups) {
+        val members = (group.startBeatIndex..group.endBeatIndex).mapNotNull { beats.getOrNull(it) }.filter { it.playsNote() }
+        if (members.size < 2) continue
+        members.forEach { groupOf[it.beatIndex] = group }
+        val up = stemsUp(members)
+        val dir = if (up) -1f else 1f
+        val xs = members.map { centerX(it) - dir * side }
+        val slope = if (members.first().notes.first().isPercussion) {
+            0f
+        } else {
+            (members.first().tipStep(up) - members.last().tipStep(up)).coerceIn(-MAX_BEAM_SLOPE, MAX_BEAM_SLOPE) * step
+        }
+        fun slopeAt(x: Float) = slope * (x - xs.first()) / (xs.last() - xs.first()).coerceAtLeast(1f)
+        val length = (BEAMED_STEM_STEPS + (group.maxBeams - 2).coerceAtLeast(0) * BEAM_STEP) * step
+        // How far the beam is beyond the middle line at its first note: enough for every stem, and both ends reach the line.
+        val reach = members.indices.maxOf { i -> length + dir * (-members[i].tipStep(up) * step - slopeAt(xs[i])) }
+        val y0 = dir * maxOf(reach, 0f, -dir * slope)
+        members.forEachIndexed { i, b -> add(b, Stem(xs[i], -b.baseStep(up) * step, y0 + slopeAt(xs[i]), flags = 0)) }
+        for (level in 1..group.maxBeams) {
+            val shift = -dir * (level - 1) * BEAM_STEP * step
+            fun add(x0: Float, x1: Float) = beams.add(Beam(x0, y0 + slopeAt(x0) + shift, x1, y0 + slopeAt(x1) + shift))
+            var i = 0
+            while (i < members.size) {
+                var end = i
+                while (end < members.size && ScoreLayoutEngine.beamCountForDuration(members[end].beat.duration) >= level) end++
+                when (end - i) {
+                    0 -> end++
+                    1 -> {
+                        val length1 = SUB_BEAM_STEPS * step
+                        if (i == 0) add(xs[i], xs[i] + length1) else add(xs[i] - length1, xs[i])
+                    }
+                    else -> add(xs[i], xs[end - 1])
+                }
+                i = end
+            }
+        }
+    }
+    for (b in beats) {
+        if (!b.playsNote() || b.beatIndex in groupOf || b.beat.duration == Duration.WHOLE) continue
+        val up = stemsUp(listOf(b))
+        val dir = if (up) -1f else 1f
+        val flags = ScoreLayoutEngine.beamCountForDuration(b.beat.duration)
+        val length = (STEM_STEPS + (flags - 2).coerceAtLeast(0) * BEAM_STEP) * step
+        val tip = dir * (length - dir * b.tipStep(up) * step).coerceAtLeast(0f)
+        add(b, Stem(centerX(b) - dir * side, -b.baseStep(up) * step, tip, flags))
+    }
+    val tuplets = tupletSpans.mapNotNull { span ->
+        val members = (span.startBeatIndex..span.endBeatIndex).mapNotNull { beats.getOrNull(it) }
+        val playing = members.filter { it.playsNote() }
+        if (playing.isEmpty()) return@mapNotNull null
+        val up = playing.firstNotNullOfOrNull { stemOf[it.beatIndex] }?.isUp ?: stemsUp(playing)
+        val dir = if (up) -1f else 1f
+        // Outside the staff, and beyond all that the group draws on that side.
+        val edge = members.maxOf { b ->
+            val tip = stemOf[b.beatIndex]?.let { dir * it.tipY } ?: 0f
+            val head = when {
+                b.playsNote() -> -dir * b.tipStep(up) + 1
+                b.beat.isRest -> -dir * restStep(b.beatIndex) + restHalfHeight(b.beat.duration)
+                else -> 0f
+            }
+            maxOf(tip, head * step, 4 * step)
+        }
+        val group = groupOf[members.first().beatIndex]
+        TupletMark(
+            number = span.enters,
+            x0 = centerX(members.first()) - headRx,
+            x1 = centerX(members.last()) + headRx,
+            y = dir * (edge + TUPLET_STEPS * step),
+            bracket = group == null || playing.size < members.size || groupOf[members.last().beatIndex] !== group,
+            isUp = up,
+        )
+    }
+    return Stems(stems, beams, tuplets)
+}
+
+/** Beside the heads of a chord with seconds its dots stand right of the displaced ones: how far all of them move. */
+internal fun List<NoteLayout>.dotShift(): Float {
+    val steps = map(::noteStaffStep).sorted()
+    return if (steps.zipWithNext().any { (a, b) -> b - a == 1 }) HEAD_SHIFT else 0f
+}
+
+/** Column of each accidental of a chord, 0 nearest to the heads: signs closer than 6 staff steps stand side by side. */
+internal fun accidentalColumns(notes: List<NoteLayout>): Map<NoteLayout, Int> {
+    val lowest = ArrayList<Int>()
+    return notes.filter { !it.isPercussion && it.stavePitch.accidental != 0 }.sortedByDescending(::noteStaffStep).associateWith { note ->
+        val step = noteStaffStep(note)
+        val column = lowest.indexOfFirst { it - step >= 6 }.takeIf { it >= 0 } ?: lowest.size
+        if (column == lowest.size) lowest.add(step) else lowest[column] = step
+        column
+    }
 }
 
 /** Start and end tick in the bar of each beat of a voice. */
@@ -128,6 +331,7 @@ internal fun BarLayout.staffVoices(grandStaff: Boolean, headShift: Float): List<
             beamGroups = voice.beamGroups.filter { g ->
                 (g.startBeatIndex..g.endBeatIndex).count { voice.beats.getOrNull(it)?.playsNote() == true } > 1
             },
+            tupletSpans = voice.tupletSpans,
             stemUp = if (fixedStems) up else null,
             restSteps = if (drawn.size == 1) emptyMap() else voice.beats.spans().filter { it.first.beat.isRest }.associate { (rest, span) ->
                 val heads = drawn.filter { it !== voice }.flatMap { it.beats.spans() }
@@ -185,46 +389,66 @@ internal fun BarLayout.placeFret(
 /** How far a number of another voice moves right on the same string. */
 internal const val FRET_SHIFT = 7f
 
-/**
- * How far the notation of these bars rises above the top line of their (treble) staff: the highest head, [step] per staff
- * step, plus an up-stem of [stemLen]. Notes are written an octave above their sound, so this can reach the marks above
- * the staff, which then move up by it less a small gap.
- */
-internal fun List<BarLayout>.notationRise(step: Float, stemLen: Float): Float =
-    maxOfOrNull { bar ->
-        bar.staffVoices(grandStaff = false, headShift = 0f).maxOf { voice ->
-            voice.beats.filter { it.playsNote() }.maxOfOrNull { b ->
-                val steps = b.notes.filter { !it.onBassStaff }.map(::noteStaffStep)
-                val stemUp = b.beat.duration != Duration.WHOLE && (voice.stemUp ?: (steps.average() < 0.0))
-                if (steps.isEmpty()) 0f else (steps.max() - 4) * step + if (stemUp) stemLen else step
-            } ?: 0f
+/** How far heads, stems, beams and rests of these voices reach above and below the middle line of their staff. */
+private fun List<StaffVoice>.reach(step: Float): Pair<Float, Float> {
+    val ys = flatMap { voice ->
+        voice.beats.flatMap { b ->
+            if (b.beat.isRest) {
+                val middle = voice.restStep(b.beatIndex)
+                listOf(-1, 1).map { (it * restHalfHeight(b.beat.duration) - middle) * step }
+            } else {
+                b.notes.map(::noteStaffStep).flatMap { listOf((-it - 1) * step, (1 - it) * step) }
+            }
+        } + voice.stems(step, 0f) { it.xInBar }.let { drawn ->
+            drawn.stems.flatMap { listOf(it.tipY - step / 2f, it.tipY + step / 2f) } + drawn.tuplets.flatMap { listOf(it.y - step, it.y + step) }
         }
+    }
+    return -(ys.minOrNull() ?: 0f) to (ys.maxOrNull() ?: 0f)
+}
+
+/**
+ * How far the notation of these bars rises above the top line of their (treble) staff. Notes are written an octave above
+ * their sound, so this can reach the marks above the staff, which then move up by it.
+ */
+internal fun List<BarLayout>.notationRise(step: Float, grandStaff: Boolean): Float =
+    maxOfOrNull { bar ->
+        (if (grandStaff) bar.onStaff(bass = false) else bar).staffVoices(grandStaff, headShift = 0f).reach(step).first - 4 * step
     }?.coerceAtLeast(0f) ?: 0f
+
+private const val NUMBER_SPACE = 12f
+
+/** What the tablature of this bar needs free above its top line: for the numbers on it, and for bends, arcs and grace notes. */
+private fun BarLayout.spaceAboveTab(): Float {
+    val beats = tabBeats().map { it.second }
+    val bendRows = beats.maxOfOrNull { b -> (b.bends().values.maxOrNull() ?: -1) + 1 } ?: 0
+    val notes = beats.flatMap { it.notes }.map { it.note }
+    return when {
+        bendRows > 0 -> BEND_RISE + bendRows * BEND_LABEL_ROW + 4f
+        notes.any { it.string == 1 && (it.effects.hammerOnPullOff || it.effects.graceNote != null) } -> 21f
+        else -> NUMBER_SPACE
+    }
+}
+
+/** How far the marks above a tablature without notation move up over bends and arcs; numbers alone move nothing. */
+internal fun List<BarLayout>.tabRise(): Float = maxOfOrNull { it.spaceAboveTab() }?.takeIf { it > NUMBER_SPACE } ?: 0f
 
 /**
  * How far the tablature of these bars moves down so that low heads, down-stems and rests of the notation stay out of it:
- * what they reach below the bottom line of the lowest staff, less the [gap] between the two staves (keeping 8 free: a number on the top line reaches 4 above it).
+ * what they reach below the bottom line of the lowest staff, less the [gap] between the two staves.
  */
-internal fun List<BarLayout>.tabDrop(step: Float, stemLen: Float, gap: Float, grandStaff: Boolean): Float {
-    val reach = maxOfOrNull { bar ->
-        (if (grandStaff) bar.onStaff(bass = true) else bar).staffVoices(grandStaff, headShift = 0f).maxOf { voice ->
-            voice.beats.withIndex().maxOfOrNull { (i, b) ->
-                if (b.beat.isRest) {
-                    (restHalfHeight(b.beat.duration) - voice.restStep(b.beatIndex) - 4) * step
-                } else if (!b.playsNote()) {
-                    0f
-                } else {
-                    // Beamed notes share the stem direction of their group.
-                    val group = voice.beamGroups.firstOrNull { i in it.startBeatIndex..it.endBeatIndex }
-                    val stemmed = group?.let { g -> voice.beats.slice(g.startBeatIndex..g.endBeatIndex).filter { it.playsNote() } } ?: listOf(b)
-                    val stemUp = voice.stemUp ?: (stemmed.flatMap { it.notes }.map(::noteStaffStep).average() < 0.0)
-                    val stemDown = b.beat.duration != Duration.WHOLE && !stemUp
-                    (-4 - b.notes.minOf(::noteStaffStep)) * step + if (stemDown) stemLen else step
-                }
-            } ?: 0f
-        }
-    } ?: 0f
-    return (reach - (gap - 8f)).coerceAtLeast(0f)
+internal fun List<BarLayout>.tabDrop(step: Float, gap: Float, grandStaff: Boolean): Float =
+    maxOfOrNull { bar ->
+        val low = (if (grandStaff) bar.onStaff(bass = true) else bar).staffVoices(grandStaff, headShift = 0f).reach(step).second - 4 * step
+        low.coerceAtLeast(0f) + bar.spaceAboveTab() - gap
+    }?.coerceAtLeast(0f) ?: 0f
+
+/** Notes of this beat with a bend, and how many amounts stand below the one of each: equal amounts are written once. */
+internal fun BeatLayout.bends(): Map<Note, Int> {
+    val amounts = ArrayList<Int>()
+    return notes.map { it.note }.filter { it.effects.bendPoints.isNotEmpty() }.associateWith { note ->
+        val amount = note.effects.bendPoints.maxOf { it.value }
+        if (amount in amounts) -1 else amounts.size.also { amounts.add(amount) }
+    }
 }
 
 internal fun List<BarLayout>.haveDynamics(marks: Map<Pair<Int, Int>, String>): Boolean =
