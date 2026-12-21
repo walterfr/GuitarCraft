@@ -58,6 +58,19 @@ fn op_svg(out: &mut String, op: &Op) {
                 c(*width)
             );
         }
+        Op::Beam { x1, y1, x2, y2, color, width } => {
+            let h = width / 2.0;
+            let (x1, x2) = (c(*x1), c(*x2));
+            let _ = writeln!(
+                out,
+                "    <path d=\"M{x1} {} L{x2} {} L{x2} {} L{x1} {} Z\" fill=\"{}\"/>",
+                c(y1 - h),
+                c(y2 - h),
+                c(y2 + h),
+                c(y1 + h),
+                hex(*color)
+            );
+        }
         Op::Circle { cx, cy, radius, fill, stroke } => {
             let _ = write!(out, "    <circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\"", c(*cx), c(*cy), c(*radius), fill_attr(*fill));
             close_shape(out, *stroke);

@@ -23,41 +23,89 @@ const COLOR_ACCENT: u32 = 0x1D_4ED8;
 const COLOR_BEND: u32 = 0xB4_5309;
 const COLOR_ARTICULATION: u32 = 0x1F_2937;
 
-const MARGIN_X: f32 = 36.0;
+/// Pages are laid out in units of their own, with more room than points give, and exported this much smaller.
+pub const PAGE_SCALE: f32 = 0.72;
+const MARGIN_X: f32 = 50.0;
 const NOTATION_STEP: f32 = 3.2;
+const STAFF_SPACE: f32 = NOTATION_STEP * 2.0;
 const NOTATION_HEIGHT: f32 = NOTATION_STEP * 8.0;
-const NOTATION_TO_TAB_GAP: f32 = 22.0;
-const OCTAVE_SIGN_FONT: f32 = 7.0;
-const OCTAVE_SIGN_TREBLE_STEPS: f32 = 9.0;
+const NOTATION_TO_TAB_GAP: f32 = 26.0;
+const OCTAVE_SIGN_FONT: f32 = 8.0;
+const OCTAVE_SIGN_TREBLE_STEPS: f32 = 9.5;
 const OCTAVE_SIGN_BASS_STEPS: f32 = 6.2;
 /// How far notes may reach above the top staff line before the marks there rise.
 const MARKS_FREE: f32 = 3.0;
-/// How far notes may reach below the bottom staff line before the tablature there drops.
-const TAB_FREE: f32 = NOTATION_TO_TAB_GAP - 8.0;
-const GRAND_STAFF_GAP: f32 = 16.0;
-const TAB_LINE_SPACING: f32 = 8.5;
-const BELOW_SPACE: f32 = 34.0;
-const FOOTER_BOTTOM_PAD: f32 = 36.0;
-const HEAD_RX: f32 = 3.2;
-const HEAD_RY: f32 = 2.2;
-/// How much taller a system with dynamic marks is, and their baseline under the tablature.
+/// Least room between the lowest note and the highest fret number or mark of the tablature, which drops to keep it.
+const TAB_CLEAR: f32 = 4.0;
+const GRAND_STAFF_GAP: f32 = 25.6;
+const TAB_LINE_SPACING: f32 = STAFF_SPACE * 1.5;
+const TAB_FONT: f32 = 11.0;
+/// How far over the top tablature line bends end.
+const BEND_TOP: f32 = STAFF_SPACE * 3.0;
+const BEND_LABEL_ROW: f32 = 6.5;
+/// Room under the tablature, and how far under it dynamic marks and lyrics start: the tablature alone has the rhythm there.
+const BELOW_SPACE: f32 = 14.0;
+const BELOW_SPACE_TAB_ONLY: f32 = 34.0;
+const FOOTER_BOTTOM_PAD: f32 = 50.0;
+const TITLE_BASELINE: f32 = 64.0;
+const ARTIST_BASELINE: f32 = 84.0;
+/// Line widths: staff and string lines, the line at the left of a system, barlines and the thick part of a repeat or final one.
+const STAFF_LINE: f32 = 0.35;
+const SYSTEM_LINE: f32 = 1.15;
+const BARLINE: f32 = 1.0;
+const THICK_BARLINE: f32 = 3.2;
+/// How far inside its bar the thick and the thin line of a repeat or final barline stand; the thick one ends where a plain one does.
+const THICK_BARLINE_INSET: f32 = 1.1;
+const THIN_BARLINE_INSET: f32 = 5.9;
+const LEDGER_LINE: f32 = 0.85;
+/// How far ledger lines go beyond the head; their round ends add half their width.
+const LEDGER_OVERHANG: f32 = 0.9;
+const HEAD_RX: f32 = 4.2;
+const HEAD_RY: f32 = 2.9;
+const HEAD_ANGLE: f32 = -20.0;
+/// Half the width of a head, as tilted, and of a whole note's.
+const HEAD_HALF: f32 = 4.1;
+const WHOLE_HEAD_HALF: f32 = 5.4;
+/// How far the second of two heads a step apart stands right of the first: in a chord, and between two voices.
+const HEAD_NUDGE: f32 = 7.4;
+const VOICE_SHIFT: f32 = 8.6;
+const STEM_WIDTH: f32 = 0.85;
+/// From the middle of a head to its stem.
+const STEM_X: f32 = 3.65;
+/// From the last head to the end of the stem; under a beam the shortest one is at least the second.
+const STEM_LENGTH: f32 = 21.8;
+const BEAMED_STEM_LENGTH: f32 = 17.0;
+const BEAM_THICKNESS: f32 = 3.2;
+/// From one beam or flag to the next.
+const BEAM_STEP: f32 = 4.86;
+/// From the outermost note, stem or beam to a tuplet bracket.
+const TUPLET_GAP: f32 = 6.0;
+/// Accidentals nearer than this many steps stand in columns, so far apart.
+const ACCIDENTAL_STEPS: i32 = 4;
+const ACCIDENTAL_COLUMN: f32 = 7.4;
+/// How much taller a system with dynamic marks is.
 const DYNAMICS_ROW: f32 = 10.0;
-const DYNAMICS_BASELINE: f32 = 34.0;
-/// How far at least a fret number moves right when a lower voice has another one on its string.
-const TAB_VOICE_SHIFT: f32 = 7.0;
 /// Lyrics rows shown under the tablature, as in the Kotlin screen view, and the distance between their baselines.
 const LYRIC_LINES: usize = 2;
 const LYRIC_ROW: f32 = 12.0;
-const LYRIC_FIRST_BASELINE: f32 = 33.0;
 const LYRIC_FONT: f32 = 8.0;
 const LYRIC_MIN_FONT: f32 = 5.5;
 /// Room for the track's name when several tracks are shown.
 const HEADING_HEIGHT: f32 = 12.0;
-/// How far a bar's hit box reaches above its first staff and below its tablature.
+/// How far a bar's hit box reaches above its first staff.
 const BAR_BOX_ABOVE: f32 = 14.0;
-const BAR_BOX_BELOW: f32 = 20.0;
-/// How much taller a system is, and how far its bar marks rise, when a chord diagram stands over one of its beats.
-const DIAGRAM_SHIFT: f32 = 38.0;
+/// How much taller the row of chord names is when a chord diagram stands over a beat of the system.
+const DIAGRAM_SHIFT: f32 = 36.0;
+const TREBLE_CLEF: [[f32; 9]; 7] = [
+    [1.3, 1.32, -0.45, 0.62, -0.3, 0.7, 0.82, 1.5, 0.84],
+    [2.0, 1.5, 0.84, 2.85, 0.84, 2.8, -0.95, 1.5, -0.95],
+    [2.1, 1.5, -0.95, -0.2, -0.95, -0.2, 0.95, 1.05, 2.0],
+    [1.7, 1.05, 2.0, 1.9, 2.65, 2.15, 3.5, 1.8, 4.1],
+    [1.3, 1.8, 4.1, 1.5, 4.5, 1.05, 3.6, 1.12, 2.9],
+    [1.2, 1.12, 2.9, 1.25, 1.6, 1.6, -0.2, 1.8, -1.5],
+    [1.2, 1.8, -1.5, 2.0, -2.6, 0.75, -2.85, 0.62, -2.1],
+];
+const BASS_CLEF: [[f32; 9]; 2] = [[1.2, 0.2, 0.1, 0.3, 1.0, 1.95, 1.35, 2.0, -0.05], [2.0, 2.0, -0.05, 2.0, -1.2, 1.1, -2.0, 0.1, -2.45]];
 const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 #[allow(clippy::cast_precision_loss)]
@@ -76,17 +124,27 @@ fn fu(v: usize) -> f32 {
 /// This is the drawing of the Kotlin app's SVG and PDF writers, byte for byte: no lyrics, grace notes or fingerings.
 /// [`render_annotated`] adds them.
 pub fn render(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> Document {
-    paged(score, track_index, (standard_notation, false), Screen::default(), page_size).0
+    document(score, track_index, (standard_notation, false), page_size)
 }
 
 /// [`render`] plus the lyrics under the tablature, grace notes, fingerings and the drum staff, as the Kotlin app's screen
 /// and PNG draw them.
 pub fn render_annotated(score: &Score, track_index: usize, standard_notation: bool, page_size: PageSize) -> Document {
-    paged(score, track_index, (standard_notation, true), Screen::default(), page_size).0
+    document(score, track_index, (standard_notation, true), page_size)
+}
+
+fn document(score: &Score, track_index: usize, shown: (bool, bool), page_size: PageSize) -> Document {
+    let (pages, _) = paged(score, track_index, shown, Screen::default(), page_size);
+    Document { page_size, pages: pages.into_iter().map(|ops| ops.into_iter().map(|op| op.scaled(PAGE_SCALE)).collect()).collect() }
+}
+
+/// Width and height of a page in the units it is laid out in.
+fn page_units(page_size: PageSize) -> (f32, f32) {
+    (fl(page_size.width_pt()) / PAGE_SCALE, fl(page_size.height_pt()) / PAGE_SCALE)
 }
 
 /// What the screen shows, as [`render_annotated`] draws it, with where its bars and beats are, for pointing at the score.
-/// One track comes on A4 pages; several tracks one page a system, as tall as it needs; the horizontal view is one page
+/// The units are those of the layout, not points. One track comes on A4 pages; several tracks one page a system, as tall as it needs; the horizontal view is one page
 /// with a single system, as wide as it needs. The tracks of `hidden` are left out when several are shown; every index
 /// stays the score's own.
 pub fn render_screen(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>) -> Vec<ScreenPage> {
@@ -94,10 +152,10 @@ pub fn render_screen(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>) 
     if many || view.horizontal {
         return continuous(score, view, hidden, many);
     }
-    let (doc, maps) = paged(score, view.track, (view.standard, true), Screen::of(view), PageSize::A4);
-    let (width, height) = (fl(doc.page_size.width_pt()), fl(doc.page_size.height_pt()));
+    let (pages, maps) = paged(score, view.track, (view.standard, true), Screen::of(view), PageSize::A4);
+    let (width, height) = page_units(PageSize::A4);
     let strip = |bars| TrackStrip { track_index: view.track, top: 0.0, bottom: height, bars };
-    doc.pages.into_iter().zip(maps).map(|(ops, bars)| ScreenPage { width, height, ops, strips: vec![strip(bars)] }).collect()
+    pages.into_iter().zip(maps).map(|(ops, bars)| ScreenPage { width, height, ops, strips: vec![strip(bars)] }).collect()
 }
 
 /// What only the screen adds to a page.
@@ -123,10 +181,9 @@ fn laid_out<'a>(score: &'a Score, track: &'a Track, width: f32, screen: Screen) 
     (collapse_multirests(layout, &groups, width), groups)
 }
 
-fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), screen: Screen, page_size: PageSize) -> (Document, Vec<Vec<BarBox>>) {
-    let page_height = fl(page_size.height_pt());
-    let right_edge = fl(page_size.width_pt()) - MARGIN_X;
-    let content_width = (fl(page_size.width_pt()) - MARGIN_X * 2.0).max(120.0);
+fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), screen: Screen, page_size: PageSize) -> (Vec<Vec<Op>>, Vec<Vec<BarBox>>) {
+    let (page_width, page_height) = page_units(page_size);
+    let content_width = (page_width - MARGIN_X * 2.0).max(120.0);
     let track = score.tracks.get(track_index).or_else(|| score.tracks.first());
     let laid = track.map(|t| laid_out(score, t, content_width, screen));
     let strip = track.zip(laid.as_ref()).map(|(t, (l, groups))| Strip::new(score, t, l, (standard, cues)).on_screen(screen, groups.clone()));
@@ -139,7 +196,7 @@ fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), scre
         let height = strip.height(system);
         if systems.last().is_some_and(|page| !page.is_empty()) && cursor + height > page_height - FOOTER_BOTTOM_PAD {
             systems.push(Vec::new());
-            cursor = 44.0;
+            cursor = 52.0;
         }
         if let Some(page) = systems.last_mut() {
             page.push(strip.place(system, cursor, content_width));
@@ -148,27 +205,27 @@ fn paged(score: &Score, track_index: usize, (standard, cues): (bool, bool), scre
     }
 
     let count = systems.len();
-    let (pages, maps) = systems
+    systems
         .iter()
         .enumerate()
         .map(|(index, systems)| {
             let mut p = Painter::default();
-            header(&mut p, score, &info, right_edge, index);
+            header(&mut p, score, &info, page_width, index);
             match &strip {
                 Some(strip) if !systems.is_empty() => systems.iter().for_each(|sys| strip.system(&mut p, sys)),
-                _ if index == 0 => p.text(MARGIN_X, 124.0, "No bars to display.", 10.0, plain(COLOR_MUTED)),
+                _ if index == 0 => p.text(MARGIN_X, 160.0, "No bars to display.", 13.0, plain(COLOR_MUTED)),
                 _ => {}
             }
             let footer = format!("Page {} / {count}", index + 1);
-            p.text(fl(page_size.width_pt()) / 2.0, page_height - 18.0, footer, 8.5, (false, COLOR_MUTED, Anchor::Center));
+            p.text(page_width / 2.0, page_height - 25.0, footer, 11.0, (false, COLOR_MUTED, Anchor::Center));
             (p.ops, p.bars)
         })
-        .unzip();
-    (Document { page_size, pages }, maps)
+        .unzip()
 }
 
 fn continuous(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>, many: bool) -> Vec<ScreenPage> {
-    let content_width = fl(PageSize::A4.width_pt()) - MARGIN_X * 2.0;
+    let page_width = page_units(PageSize::A4).0;
+    let content_width = page_width - MARGIN_X * 2.0;
     let system_width = if view.horizontal { f32::MAX } else { content_width };
     let shown: Vec<(usize, &Track)> =
         score.tracks.iter().enumerate().filter(|(i, _)| if many { !hidden.contains(i) } else { *i == view.track }).collect();
@@ -197,7 +254,7 @@ fn continuous(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>, many: b
         let mut p = Painter::default();
         let mut y = 8.0;
         if index == 0 {
-            header(&mut p, score, &info, fl(PageSize::A4.width_pt()) - MARGIN_X, 0);
+            header(&mut p, score, &info, page_width, 0);
             y = header_height(score);
         }
         let mut boxes = Vec::with_capacity(strips.len());
@@ -212,42 +269,50 @@ fn continuous(score: &Score, view: ScreenView, hidden: &BTreeSet<usize>, many: b
             boxes.push(TrackStrip { track_index: *track_index, top, bottom: y, bars: std::mem::take(&mut p.bars) });
         }
         if boxes.is_empty() {
-            p.text(MARGIN_X, 124.0, "No bars to display.", 10.0, plain(COLOR_MUTED));
-            y = y.max(160.0);
+            p.text(MARGIN_X, 160.0, "No bars to display.", 13.0, plain(COLOR_MUTED));
+            y = y.max(200.0);
         }
         // One line down the left edge joins the tracks of a system.
         let edges = boxes.first().and_then(|b| b.bars.first()).zip(boxes.last().and_then(|b| b.bars.first()));
         if let Some((first, last)) = edges.filter(|_| many) {
-            p.line(MARGIN_X, first.top + BAR_BOX_ABOVE, MARGIN_X, last.bottom - BAR_BOX_BELOW, COLOR_BARLINE, 1.3);
+            let top = first.top + BAR_BOX_ABOVE;
+            p.fill_rect(MARGIN_X - SYSTEM_LINE / 2.0, top, SYSTEM_LINE, last.string_y(last.strings) - top, COLOR_BARLINE);
         }
         pages.push(ScreenPage { width: width + MARGIN_X * 2.0, height: y + 8.0, ops: p.ops, strips: boxes });
     }
     pages
 }
 
-fn header_height(score: &Score) -> f32 {
-    if score.artist.trim().is_empty() { 84.0 } else { 96.0 }
+fn info_baseline(score: &Score) -> f32 {
+    if score.artist.trim().is_empty() { 88.0 } else { 106.0 }
 }
 
-/// Title, artist and `info` on the first page; a running title on the others.
-fn header(p: &mut Painter, score: &Score, info: &str, right_edge: f32, index: usize) {
+fn header_height(score: &Score) -> f32 {
+    info_baseline(score) + 12.0
+}
+
+/// Title, artist and `info` on the first page; a running title on the others. Text wider than the page is made smaller.
+fn header(p: &mut Painter, score: &Score, info: &str, page_width: f32, index: usize) {
+    let right_edge = page_width - MARGIN_X;
     let title = match score.title.trim() {
         "" => "Untitled Score",
         t => t,
     };
     let artist = score.artist.trim();
+    let mut line = |x: f32, y: f32, text: &str, size: f32, style: (bool, u32, Anchor)| {
+        let width = estimate_text_width(text, size, style.0).max(1.0);
+        p.text(x, y, text, size.min(size * (right_edge - MARGIN_X) / width), style);
+    };
     if index == 0 {
-        p.text(MARGIN_X, 46.0, title, 16.0, bold(COLOR_TEXT));
+        let centre = page_width / 2.0;
+        line(centre, TITLE_BASELINE, title, 24.0, bold_centered(COLOR_TEXT));
         if !artist.is_empty() {
-            p.text(MARGIN_X, 61.0, artist, 10.0, plain(COLOR_MUTED));
+            line(centre, ARTIST_BASELINE, artist, 13.0, (false, COLOR_MUTED, Anchor::Center));
         }
-        let info_y = if artist.is_empty() { 62.0 } else { 75.0 };
-        p.text(MARGIN_X, info_y, info, 8.5, plain(COLOR_MUTED));
-        p.line(MARGIN_X, info_y + 7.0, right_edge, info_y + 7.0, 0xD1_D5DB, 0.75);
+        line(MARGIN_X, info_baseline(score), info, 11.0, plain(COLOR_MUTED));
     } else {
         let running = if artist.is_empty() { title.to_owned() } else { format!("{title} - {artist}") };
-        p.text(MARGIN_X, 26.0, running, 8.0, plain(COLOR_MUTED));
-        p.line(MARGIN_X, 31.0, right_edge, 31.0, 0xE5_E7EB, 0.5);
+        line(MARGIN_X, 36.0, &running, 10.0, plain(COLOR_MUTED));
     }
 }
 
@@ -277,6 +342,11 @@ impl Painter {
 
     fn line(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, color: u32, width: f32) {
         self.ops.push(Op::Line { x1, y1, x2, y2, color, width });
+    }
+
+    /// A thick line with upright ends, `width` measured upright.
+    fn beam(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, color: u32, width: f32) {
+        self.ops.push(Op::Beam { x1, y1, x2, y2, color, width });
     }
 
     fn dot(&mut self, cx: f32, cy: f32, radius: f32, fill: u32) {
@@ -314,6 +384,7 @@ const fn bold_centered(color: u32) -> (bool, u32, Anchor) {
 struct Placed<'a> {
     y_top: f32,
     above_space: f32,
+    rows: MarkRows,
     /// How far the marks above the staff rise to clear the notes.
     rise: f32,
     /// How far the tablature moves down to clear the notes.
@@ -346,8 +417,20 @@ struct Strip<'a> {
     diagrams: bool,
 }
 
+/// How far above the notes each row of marks over a system stands, from the nearest up, and the `height` of them all.
+#[derive(Clone, Copy)]
+struct MarkRows {
+    text: f32,
+    tempo: f32,
+    ending: f32,
+    marker: f32,
+    directions: f32,
+    height: f32,
+}
+
 /// Where one system's staves sit.
 struct Staves {
+    rows: MarkRows,
     top: f32,
     /// The line the marks above the staff stand on: `top`, raised over notes above the staff.
     marks: f32,
@@ -404,49 +487,79 @@ impl<'a> Strip<'a> {
         self.diagrams && bar.beats.iter().any(|bl| bl.beat.chord_name.as_deref().and_then(find_chord_diagram).is_some())
     }
 
-    fn above_space(&self, system: &SystemLayout<'_>, rise: f32) -> f32 {
-        let directions = self.is_first && system.bars.iter().any(|b| !b.master_bar.directions.is_empty());
-        let tempo = system.bars.iter().flat_map(|b| &b.beats).any(|bl| bl.beat.automation.is_some_and(|a| a.tempo_bpm.is_some()));
-        let decorated = || {
-            system.bars.iter().any(|b| {
-                self.is_first && (b.master_bar.marker.is_some() || b.master_bar.alternate_ending_mask != 0)
-                    || b.beats.iter().any(|bl| not_blank(bl.beat.chord_name.as_deref()) || not_blank(bl.beat.text.as_deref()))
-            })
+    /// Stacks the rows of marks above the staff that `system` has.
+    fn mark_rows(&self, system: &SystemLayout<'_>) -> MarkRows {
+        // Over the bar numbers, palm mutes and vibrato.
+        let mut y = 15.0;
+        let mut row = |height: f32, shown: &dyn Fn(&BarLayout<'_>) -> bool| {
+            let at = y;
+            if system.bars.iter().any(shown) {
+                y += height;
+            }
+            at
         };
-        let space = if directions || tempo {
-            34.0
-        } else if decorated() {
-            28.0
-        } else {
-            20.0
-        };
-        let space = if system.bars.iter().any(|b| self.has_diagram(b)) { space + DIAGRAM_SHIFT } else { space };
-        let space = space + rise;
-        if self.heading.is_some() { space + HEADING_HEIGHT } else { space }
+        let named = |bl: &BeatLayout<'_>| not_blank(bl.beat.chord_name.as_deref()) || not_blank(bl.beat.text.as_deref());
+        let diagram = if system.bars.iter().any(|b| self.has_diagram(b)) { DIAGRAM_SHIFT } else { 0.0 };
+        let text = row(10.0 + diagram, &|b| b.beats.iter().any(named));
+        let tempo = row(10.0, &|b| b.beats.iter().any(|bl| bl.beat.automation.is_some_and(|a| a.tempo_bpm.is_some())));
+        let ending = row(14.0, &|b| self.is_first && b.master_bar.alternate_ending_mask != 0);
+        let marker = row(11.0, &|b| self.is_first && b.master_bar.marker.is_some());
+        let directions = row(13.0, &|b| self.is_first && !b.master_bar.directions.is_empty());
+        MarkRows { text, tempo, ending, marker, directions, height: y + 6.0 }
     }
 
-    /// How far the notes of `system` reach above its top staff line past what the marks there leave free, and below its
-    /// bottom one past what the tablature leaves free: they are drawn with the top line at 0, at a scale of 1, and their
-    /// outermost ink is taken.
+    fn above_space(&self, system: &SystemLayout<'_>, rise: f32) -> f32 {
+        self.mark_rows(system).height + rise + if self.heading.is_some() { HEADING_HEIGHT } else { 0.0 }
+    }
+
+    /// Room under the tablature without dynamic marks and lyrics; their first baseline is as far under it.
+    fn below_space(&self) -> f32 {
+        if self.standard { BELOW_SPACE } else { BELOW_SPACE_TAB_ONLY }
+    }
+
+    /// How far fret numbers, hammer-ons, bends and right-hand fingers reach above the top tablature line.
+    fn tab_reach(&self, bar: &BarLayout<'_>) -> f32 {
+        let reach = |bl: &BeatLayout<'_>| {
+            let bends = bl.notes.iter().filter_map(|n| bend_text(n.note)).collect::<BTreeSet<_>>().len();
+            if bends > 0 {
+                BEND_TOP + 6.0 + (fu(bends) - 1.0) * BEND_LABEL_ROW
+            } else if bl.notes.iter().any(|n| n.note.string == 1 && n.note.effects.hammer_on_pull_off) {
+                13.0
+            } else if self.cues && bl.notes.iter().any(|n| n.note.effects.right_finger.is_some()) {
+                10.0
+            } else {
+                4.0
+            }
+        };
+        voices(bar).flat_map(|v| v.beats).map(reach).fold(4.0, f32::max)
+    }
+
+    /// How far the notes of `system` reach above its top line past what the marks there leave free, and below its bottom staff
+    /// line past what the tablature leaves free: they are drawn with the top line at 0, at a scale of 1, and their outermost
+    /// ink is taken.
     fn notes_reach(&self, system: &SystemLayout<'_>) -> (f32, f32) {
         if !self.standard {
-            return (0.0, 0.0);
+            return (system.bars.iter().map(|b| self.tab_reach(b)).fold(MARKS_FREE, f32::max) - MARKS_FREE, 0.0);
         }
-        let mut p = Painter::default();
         let cue = GraceCtx { track: self.track, bass_clef: self.layout.use_bass_clef, octave_clef: self.layout.octave_clef, enabled: self.cues };
         let mid = 4.0 * NOTATION_STEP;
         let bass_top = NOTATION_HEIGHT + GRAND_STAFF_GAP;
+        let notation_bottom = if self.grand_staff { bass_top } else { 0.0 } + NOTATION_HEIGHT;
+        let (mut rise, mut drop) = (0.0f32, 0.0f32);
         for bar in system.bars.iter().filter(|b| self.rest_bars(b).is_none()) {
+            let mut p = Painter::default();
             if self.grand_staff {
                 notation_bar(&mut p, &bar.on_staff(false), (0.0, 1.0), mid, true, &cue);
                 notation_bar(&mut p, &bar.on_staff(true), (0.0, 1.0), bass_top + mid, true, &cue);
             } else {
                 notation_bar(&mut p, bar, (0.0, 1.0), mid, false, &cue);
             }
+            let (top, bottom) =
+                p.ops.iter().map(ink_extent).fold((0.0, 0.0), |(top, bottom): (f32, f32), (from, to)| (top.min(from), bottom.max(to)));
+            rise = rise.max(-top - MARKS_FREE);
+            drop = drop.max(bottom - notation_bottom + self.tab_reach(bar) + TAB_CLEAR - NOTATION_TO_TAB_GAP);
         }
-        let (top, bottom) = p.ops.iter().map(ink_extent).fold((0.0, 0.0), |(top, bottom): (f32, f32), (from, to)| (top.min(from), bottom.max(to)));
-        let notation_bottom = if self.grand_staff { bass_top } else { 0.0 } + NOTATION_HEIGHT;
-        ((-top - MARKS_FREE).max(0.0), (bottom - notation_bottom - TAB_FREE).max(0.0))
+        (rise, drop)
     }
 
     fn tab_height(&self) -> f32 {
@@ -469,14 +582,23 @@ impl<'a> Strip<'a> {
         };
         let (rise, drop) = self.notes_reach(system);
         let rows = self.dynamics_row(system) + fu(self.lyrics.len()) * LYRIC_ROW;
-        self.above_space(system, rise) + notation_block + self.tab_height() + BELOW_SPACE + rows + drop
+        self.above_space(system, rise) + notation_block + self.tab_height() + self.below_space() + rows + drop
     }
 
     /// `system` with its top at `y_top`, shrunk to `max_width` when it is wider.
     fn place(&self, system: &'a SystemLayout<'a>, y_top: f32, max_width: f32) -> Placed<'a> {
         let x_scale = if system.width > max_width && system.width > 0.0 { max_width / system.width } else { 1.0 };
         let (rise, drop) = self.notes_reach(system);
-        Placed { y_top, above_space: self.above_space(system, rise), rise, drop, system, width: system.width * x_scale, x_scale }
+        Placed {
+            y_top,
+            above_space: self.above_space(system, rise),
+            rows: self.mark_rows(system),
+            rise,
+            drop,
+            system,
+            width: system.width * x_scale,
+            x_scale,
+        }
     }
 
     fn staves(&self, sys: &Placed<'_>) -> Staves {
@@ -484,7 +606,15 @@ impl<'a> Strip<'a> {
         let bass_top = self.grand_staff.then_some(top + NOTATION_HEIGHT + GRAND_STAFF_GAP);
         let notation_bottom = bass_top.unwrap_or(top) + NOTATION_HEIGHT;
         let tab_top = if self.standard { notation_bottom + NOTATION_TO_TAB_GAP + sys.drop } else { top };
-        Staves { top, marks: top - sys.rise, notation_mid: top + 4.0 * NOTATION_STEP, bass_top, tab_top, tab_bottom: tab_top + self.tab_height() }
+        Staves {
+            rows: sys.rows,
+            top,
+            marks: top - sys.rise,
+            notation_mid: top + 4.0 * NOTATION_STEP,
+            bass_top,
+            tab_top,
+            tab_bottom: tab_top + self.tab_height(),
+        }
     }
 
     fn system(&self, p: &mut Painter, sys: &Placed<'_>) {
@@ -497,18 +627,18 @@ impl<'a> Strip<'a> {
             for top in std::iter::once(st.top).chain(st.bass_top) {
                 for line in 0..5 {
                     let y = top + fl(line) * (NOTATION_STEP * 2.0);
-                    p.line(MARGIN_X, y, end_x, y, COLOR_LINE, 0.7);
+                    p.line(MARGIN_X, y, end_x, y, COLOR_LINE, STAFF_LINE);
                 }
             }
             if let Some(bass_top) = st.bass_top {
-                brace(p, MARGIN_X - 3.0, st.top, bass_top + NOTATION_HEIGHT);
+                brace(p, MARGIN_X - 5.5, st.top, bass_top + NOTATION_HEIGHT);
             }
         }
         for s in 0..self.tab_strings {
             let y = st.tab_top + fl(s) * TAB_LINE_SPACING;
-            p.line(MARGIN_X, y, end_x, y, COLOR_LINE, 0.75);
+            p.line(MARGIN_X, y, end_x, y, COLOR_LINE, STAFF_LINE);
         }
-        p.line(MARGIN_X, st.top, MARGIN_X, st.tab_bottom, COLOR_BARLINE, 1.3);
+        p.fill_rect(MARGIN_X - SYSTEM_LINE / 2.0, st.top, SYSTEM_LINE, st.tab_bottom - st.top, COLOR_BARLINE);
         self.clef_and_tab_label(p, layout, sys.system.bars.first(), sys.x_scale, st);
 
         let bars = &sys.system.bars;
@@ -520,7 +650,7 @@ impl<'a> Strip<'a> {
             let prev = bar.bar_index.checked_sub(1).and_then(|i| self.score.master_bars.get(i));
             let first = i == 0;
             self.bar_header(p, bar, prev, first, layout.use_bass_clef, sys.x_scale, (bar_x, bar_end_x), st);
-            self.barlines(p, &bar.master_bar, first, (bar_x, bar_end_x), st);
+            self.barlines(p, &bar.master_bar, prev, (first, sys.x_scale), (bar_x, bar_end_x), st);
             if let Some(count) = self.rest_bars(bar) {
                 self.multirest_bar(p, bar, prev, (count, first), (bar_x, bar_end_x), st);
             } else {
@@ -533,12 +663,12 @@ impl<'a> Strip<'a> {
                         }
                     }
                 }
-                let tab = Tab { bars, index: i, x_scale: sys.x_scale, strings: self.tab_strings, cues: self.cues, st };
+                let tab = Tab { bars, index: i, x_scale: sys.x_scale, strings: self.tab_strings, cues: self.cues, standard: self.standard, st };
                 tab.draw(p, self.diagrams.then_some(&mut last_diagram_right));
                 for bl in &bar.beats {
                     if let Some(mark) = self.dynamics.get(&(bar.bar_index, bl.beat_index)) {
                         let x = bar_x + bl.x_in_bar * sys.x_scale + 4.5 * sys.x_scale;
-                        p.text(x, st.tab_bottom + DYNAMICS_BASELINE, *mark, 8.0, bold_centered(COLOR_TEXT));
+                        p.text(x, st.tab_bottom + self.below_space(), *mark, 8.0, bold_centered(COLOR_TEXT));
                     }
                 }
                 self.lyrics_bar(p, bars, i, sys.x_scale, st.tab_bottom + self.dynamics_row(sys.system));
@@ -552,7 +682,7 @@ impl<'a> Strip<'a> {
         let bar = &bars[index];
         let origin_x = MARGIN_X + bar.x * x_scale;
         for (row, line) in self.lyrics.iter().enumerate() {
-            let y = bottom + LYRIC_FIRST_BASELINE + fu(row) * LYRIC_ROW;
+            let y = bottom + self.below_space() + fu(row) * LYRIC_ROW;
             let sung: Vec<(f32, &str)> =
                 bar.beats.iter().filter_map(|bl| line.get(&(bar.bar_index, bl.beat_index)).map(|s| (origin_x + bl.x_in_bar * x_scale, *s))).collect();
             let bar_end = origin_x + bar.width * x_scale;
@@ -618,7 +748,7 @@ impl<'a> Strip<'a> {
 
     fn clef_and_tab_label(&self, p: &mut Painter, layout: &ScoreLayout<'_>, first_bar: Option<&BarLayout<'_>>, x_scale: f32, st: &Staves) {
         if self.standard {
-            let clef_x = MARGIN_X + 10.0 * x_scale;
+            let clef_x = MARGIN_X + 3.8 * x_scale;
             if layout.is_percussion {
                 percussion_clef(p, clef_x, st.notation_mid);
             } else if layout.use_bass_clef {
@@ -635,33 +765,32 @@ impl<'a> Strip<'a> {
             if let Some(bar) = first_bar.filter(|b| b.master_bar.key_signature != 0 && !layout.is_percussion) {
                 let staves = std::iter::once((st.notation_mid, layout.use_bass_clef)).chain(st.bass_mid().map(|m| (m, true)));
                 for (mid, bass) in staves {
-                    key_signature(p, bar.master_bar.key_signature, bass, MARGIN_X + 21.0 * x_scale, mid, 5.8 * x_scale);
+                    key_signature(p, bar.master_bar.key_signature, bass, MARGIN_X + 25.0 * x_scale, mid, 7.0 * x_scale);
                 }
             }
         }
         let tab_mid = (st.tab_top + st.tab_bottom) / 2.0;
+        let pitch = ((st.tab_bottom - st.tab_top) * 0.26).max(6.0);
         for (i, letter) in ["T", "A", "B"].into_iter().enumerate() {
-            p.text(MARGIN_X + 7.5 * x_scale, tab_mid - 7.0 + fu(i) * 9.0, letter, 7.5, bold_centered(COLOR_MUTED));
+            p.text(MARGIN_X + 11.0 * x_scale, tab_mid + (fu(i) - 1.0) * pitch + pitch * 0.38, letter, pitch * 1.05, bold_centered(COLOR_MUTED));
         }
     }
 
     /// Bar number, section marker, directions and alternate endings above the bar.
     fn bar_marks(&self, p: &mut Painter, bar: &BarLayout<'_>, (bar_x, bar_end_x): (f32, f32), st: &Staves) {
         let mb = &bar.master_bar;
-        // Over a chord diagram the marks rise above it.
-        let lift = if self.has_diagram(bar) { DIAGRAM_SHIFT } else { 0.0 };
-        p.text(bar_x + 2.0, st.marks - 5.0, (bar.bar_index + 1).to_string(), 7.0, plain(COLOR_MUTED));
+        p.text(bar_x, st.marks - 4.0, (bar.bar_index + 1).to_string(), 8.0, (false, COLOR_MUTED, Anchor::Center));
         if let Some(marker) = mb.marker.as_ref().map(|m| m.title.as_str()).filter(|t| !t.trim().is_empty()) {
-            p.text(bar_x + 18.0, st.marks - 15.0 - lift, take_utf16(marker, 28), 8.0, bold(COLOR_ACCENT));
+            p.text(bar_x + 18.0, st.marks - st.rows.marker, take_utf16(marker, 28), 8.0, bold(COLOR_ACCENT));
         }
-        directions(p, mb, bar_x, bar_end_x, st.marks - lift);
+        directions(p, mb, bar_x, bar_end_x, st.marks - st.rows.directions - 3.0);
         if mb.alternate_ending_mask != 0 {
             let endings: Vec<String> = (1..=30).filter(|i| mb.alternate_ending_mask & (1 << (i - 1)) != 0).map(|i| format!("{i}.")).collect();
             if !endings.is_empty() {
-                let y = st.marks - 16.0 - lift;
+                let y = st.marks - st.rows.ending - 9.0;
                 p.line(bar_x, y, bar_x, y + 7.0, COLOR_BARLINE, 0.9);
                 p.line(bar_x, y, (bar_x + 10.0).max(bar_end_x - 3.0), y, COLOR_BARLINE, 0.9);
-                p.text(bar_x + 3.0, y + 7.0, endings.join(", "), 7.5, bold(COLOR_TEXT));
+                p.text(bar_x + 3.0, y + 8.0, endings.join(", "), 7.5, bold(COLOR_TEXT));
             }
         }
     }
@@ -686,16 +815,18 @@ impl<'a> Strip<'a> {
         let key_changed = prev.is_some_and(|p| p.key_signature != mb.key_signature);
         // A drum staff has no key signature.
         let key_count = if self.standard && self.track.is_percussion { 0 } else { mb.key_signature.wrapping_abs().min(7) };
+        // After the dots of a repeat.
+        let signatures_x = if mb.is_repeat_start { 15.0 } else { 5.0 };
         if !first && key_changed && self.standard && key_count > 0 {
             for (mid, bass) in std::iter::once((st.notation_mid, use_bass_clef)).chain(st.bass_mid().map(|m| (m, true))) {
-                key_signature(p, mb.key_signature, bass, bar_x + 5.0 * x_scale, mid, 5.8 * x_scale);
+                key_signature(p, mb.key_signature, bass, bar_x + signatures_x * x_scale, mid, 7.0 * x_scale);
             }
         }
         if ts_changed {
             let ts_x = if first {
-                bar_x + (30.0 + fl(key_count) * 6.0 + 8.0) * x_scale
+                bar_x + (35.0 + fl(key_count) * 7.0) * x_scale
             } else {
-                bar_x + (12.0 + if key_changed { fl(key_count) * 6.0 } else { 0.0 }) * x_scale
+                bar_x + (signatures_x + 9.0 + if key_changed { fl(key_count) * 7.0 } else { 0.0 }) * x_scale
             };
             time_signature(p, mb.time_signature, ts_x, (st.top, st.notation_mid), st, self.standard);
             if let Some(bass_top) = st.bass_top {
@@ -704,52 +835,71 @@ impl<'a> Strip<'a> {
         }
     }
 
-    fn barlines(&self, p: &mut Painter, mb: &MasterBar, first: bool, (bar_x, bar_end_x): (f32, f32), st: &Staves) {
-        let (top, bottom) = (st.top, st.tab_bottom);
-        let tab_mid = (st.tab_top + st.tab_bottom) / 2.0;
-        let repeat_dots = |p: &mut Painter, x: f32| {
-            if self.standard {
-                for mid in st.notation_mids() {
-                    p.dot(x, mid - NOTATION_STEP, 1.3, COLOR_TEXT);
-                    p.dot(x, mid + NOTATION_STEP, 1.3, COLOR_TEXT);
-                }
+    fn barlines(
+        &self,
+        p: &mut Painter,
+        mb: &MasterBar,
+        prev: Option<&MasterBar>,
+        (first, x_scale): (bool, f32),
+        (bar_x, bar_end_x): (f32, f32),
+        st: &Staves,
+    ) {
+        let mids = if self.standard { st.notation_mids() } else { Vec::new() };
+        // Each staff has its own piece of the line.
+        let staves: Vec<(f32, f32)> =
+            mids.iter().map(|mid| (mid - 4.0 * NOTATION_STEP, mid + 4.0 * NOTATION_STEP)).chain([(st.tab_top, st.tab_bottom)]).collect();
+        let barline = |p: &mut Painter, x: f32, width: f32| {
+            for (top, bottom) in &staves {
+                p.fill_rect(x - width / 2.0, *top, width, bottom - top, if width > BARLINE { COLOR_TEXT } else { COLOR_BARLINE });
             }
-            p.dot(x, tab_mid - 4.5, 1.3, COLOR_TEXT);
-            p.dot(x, tab_mid + 4.5, 1.3, COLOR_TEXT);
+        };
+        // `to_bar` is 1 when the repeated bar is right of the line, -1 when it is left of it.
+        let repeat = |p: &mut Painter, x: f32, to_bar: f32| {
+            barline(p, x + to_bar * THICK_BARLINE_INSET, THICK_BARLINE);
+            barline(p, x + to_bar * THIN_BARLINE_INSET, BARLINE);
+            let dot_x = x + to_bar * 9.2;
+            for mid in &mids {
+                p.dot(dot_x, mid - NOTATION_STEP, 1.3, COLOR_TEXT);
+                p.dot(dot_x, mid + NOTATION_STEP, 1.3, COLOR_TEXT);
+            }
+            // In gaps between lines: beside the middle one, or beside the middle line.
+            let tab_mid = (st.tab_top + st.tab_bottom) / 2.0;
+            let aside = if self.tab_strings % 2 == 0 { TAB_LINE_SPACING } else { TAB_LINE_SPACING / 2.0 };
+            p.dot(dot_x, tab_mid - aside, 1.3, COLOR_TEXT);
+            p.dot(dot_x, tab_mid + aside, 1.3, COLOR_TEXT);
         };
         if mb.is_repeat_start {
-            let rx = if first { bar_x + 2.0 } else { bar_x };
-            p.line(rx, top, rx, bottom, COLOR_TEXT, 2.2);
-            p.line(rx + 3.5, top, rx + 3.5, bottom, COLOR_BARLINE, 0.8);
-            repeat_dots(p, rx + 6.5);
+            // At the start of a system it stands after the clef and the signatures.
+            let header = 30.0 + fl(mb.key_signature.wrapping_abs().min(7)) * 8.0 + if mb.shows_time_signature_after(prev) { 26.0 } else { 0.0 };
+            repeat(p, if first { bar_x + header * x_scale } else { bar_x }, 1.0);
         }
         if mb.repeat_count > 0 {
-            p.line(bar_end_x - 3.5, top, bar_end_x - 3.5, bottom, COLOR_BARLINE, 0.8);
-            p.line(bar_end_x, top, bar_end_x, bottom, COLOR_TEXT, 2.2);
-            repeat_dots(p, bar_end_x - 6.5);
+            repeat(p, bar_end_x, -1.0);
             if mb.repeat_count > 1 && self.is_first {
-                p.text(bar_end_x - 2.0, st.marks - 5.0, format!("x{}", mb.repeat_count), 7.5, (true, COLOR_ACCENT, Anchor::Right));
+                p.text(bar_end_x - 8.0, st.marks - 4.0, format!("x{}", mb.repeat_count), 7.5, (true, COLOR_ACCENT, Anchor::Right));
             }
             return;
         }
         match mb.end_barline() {
             BarlineStyle::Double => {
-                p.line(bar_end_x - 2.8, top, bar_end_x - 2.8, bottom, COLOR_BARLINE, 0.9);
-                p.line(bar_end_x, top, bar_end_x, bottom, COLOR_BARLINE, 1.2);
+                barline(p, bar_end_x - 3.2, BARLINE);
+                barline(p, bar_end_x, BARLINE);
             }
             BarlineStyle::Final => {
-                p.line(bar_end_x - 4.5, top, bar_end_x - 4.5, bottom, COLOR_BARLINE, 0.9);
-                p.line(bar_end_x, top, bar_end_x, bottom, COLOR_BARLINE, 2.6);
+                barline(p, bar_end_x - THIN_BARLINE_INSET, BARLINE);
+                barline(p, bar_end_x - THICK_BARLINE_INSET, THICK_BARLINE);
             }
             BarlineStyle::Dashed => {
-                let mut y = top;
-                while y < bottom {
-                    p.line(bar_end_x, y, bar_end_x, (y + 3.0).min(bottom), COLOR_BARLINE, 0.85);
-                    y += 6.0;
+                for &(top, bottom) in &staves {
+                    let mut y = top;
+                    while y < bottom {
+                        p.fill_rect(bar_end_x - BARLINE / 2.0, y, BARLINE, (bottom - y).min(3.0), COLOR_BARLINE);
+                        y += 6.0;
+                    }
                 }
             }
             BarlineStyle::Invisible => {}
-            BarlineStyle::Normal => p.line(bar_end_x, top, bar_end_x, bottom, COLOR_BARLINE, 0.85),
+            BarlineStyle::Normal => barline(p, bar_end_x, BARLINE),
         }
     }
 }
@@ -759,7 +909,7 @@ impl<'a> Strip<'a> {
 fn ink_extent(op: &Op) -> (f32, f32) {
     match *op {
         Op::Rect { y, height, .. } => (y, y + height),
-        Op::Line { y1, y2, width, .. } => (y1.min(y2) - width / 2.0, y1.max(y2) + width / 2.0),
+        Op::Line { y1, y2, width, .. } | Op::Beam { y1, y2, width, .. } => (y1.min(y2) - width / 2.0, y1.max(y2) + width / 2.0),
         Op::Circle { cy, radius, .. } => (cy - radius, cy + radius),
         Op::Oval { cy, rx, ry, .. } => (cy - rx.max(ry), cy + rx.max(ry)),
         Op::Quad { y0, cy, y1, .. } => (y0.min(cy).min(y1), y0.max(cy).max(y1)),
@@ -772,10 +922,9 @@ fn not_blank(text: Option<&str>) -> bool {
     text.is_some_and(|t| !t.trim().is_empty())
 }
 
-fn directions(p: &mut Painter, mb: &MasterBar, bar_x: f32, bar_end_x: f32, top: f32) {
+fn directions(p: &mut Painter, mb: &MasterBar, bar_x: f32, bar_end_x: f32, baseline: f32) {
     let mut left = bar_x + 2.0;
     let mut right = bar_end_x - 2.0;
-    let baseline = top - 24.0;
     for dir in &mb.directions {
         let (symbol, label) = (dir.symbol(), dir.label());
         let text = if !symbol.trim().is_empty() && !label.trim().is_empty() && symbol != label {
@@ -808,35 +957,61 @@ fn directions(p: &mut Painter, mb: &MasterBar, bar_x: f32, bar_end_x: f32, top: 
     }
 }
 
-fn treble_clef(p: &mut Painter, cx: f32, mid: f32) {
-    let s = NOTATION_STEP;
-    let g = mid + 2.0 * s;
-    let w = 1.2;
-    p.cubic([cx + 1.2, mid - 5.2 * s, cx + 5.0, mid - 3.2 * s, cx - 3.4, mid - 0.8 * s, cx + 0.8, mid + 5.2 * s], COLOR_TEXT, w);
-    p.cubic([cx + 0.8, mid + 5.2 * s, cx + 1.2, mid + 6.6 * s, cx - 3.0, mid + 6.6 * s, cx - 3.0, mid + 5.0 * s], COLOR_TEXT, w);
-    p.cubic([cx + 0.6, g + 1.8 * s, cx - 4.8, g + 1.8 * s, cx - 4.8, g - 2.2 * s, cx + 0.4, g - 2.2 * s], COLOR_TEXT, w);
-    p.cubic([cx + 0.4, g - 2.2 * s, cx + 4.4, g - 2.2 * s, cx + 4.4, g + 1.6 * s, cx + 0.4, g + 1.6 * s], COLOR_TEXT, w);
+/// Draws `strokes` with the origin at (`x`, `y`): each a width, then start, two control points and end, in staff spaces, y up.
+fn strokes(p: &mut Painter, strokes: &[[f32; 9]], x: f32, y: f32) {
+    let (at_x, at_y) = (|v: f32| x + v * STAFF_SPACE, |v: f32| y - v * STAFF_SPACE);
+    for c in strokes {
+        p.cubic([at_x(c[1]), at_y(c[2]), at_x(c[3]), at_y(c[4]), at_x(c[5]), at_y(c[6]), at_x(c[7]), at_y(c[8])], COLOR_TEXT, c[0]);
+    }
+}
+
+/// `x` is the left edge, as for the other clefs.
+fn treble_clef(p: &mut Painter, x: f32, mid: f32) {
+    let g = mid + STAFF_SPACE;
+    strokes(p, &TREBLE_CLEF, x, g);
+    p.dot(x + 5.6, g + 13.2, 2.0, COLOR_TEXT);
 }
 
 /// The small 8 under a clef whose notes sound an octave lower than written.
-fn octave_sign(p: &mut Painter, cx: f32, mid: f32, bass_clef: bool) {
+fn octave_sign(p: &mut Painter, x: f32, mid: f32, bass_clef: bool) {
     let steps = if bass_clef { OCTAVE_SIGN_BASS_STEPS } else { OCTAVE_SIGN_TREBLE_STEPS };
-    p.text(cx, mid + steps * NOTATION_STEP, "8", OCTAVE_SIGN_FONT, bold_centered(COLOR_TEXT));
+    p.text(x + 9.0, mid + steps * NOTATION_STEP, "8", OCTAVE_SIGN_FONT, bold_centered(COLOR_TEXT));
 }
 
-fn bass_clef(p: &mut Painter, cx: f32, mid: f32) {
-    let s = NOTATION_STEP;
-    let f = mid - 2.0 * s;
-    p.cubic([cx - 3.2, f, cx - 3.2, f - 2.6 * s, cx + 4.0, f - 2.6 * s, cx + 4.0, f + 0.4 * s], COLOR_TEXT, 1.3);
-    p.cubic([cx + 4.0, f + 0.4 * s, cx + 4.0, f + 3.0 * s, cx - 0.8, f + 4.4 * s, cx - 3.2, f + 4.8 * s], COLOR_TEXT, 1.3);
-    p.dot(cx - 2.6, f, 1.4, COLOR_TEXT);
-    p.dot(cx + 6.2, f - s, 1.0, COLOR_TEXT);
-    p.dot(cx + 6.2, f + s, 1.0, COLOR_TEXT);
+fn bass_clef(p: &mut Painter, x: f32, mid: f32) {
+    let f = mid - STAFF_SPACE;
+    strokes(p, &BASS_CLEF, x, f);
+    p.dot(x + 2.9, f, 2.3, COLOR_TEXT);
+    p.dot(x + 16.2, f - NOTATION_STEP, 1.3, COLOR_TEXT);
+    p.dot(x + 16.2, f + NOTATION_STEP, 1.3, COLOR_TEXT);
 }
 
-fn percussion_clef(p: &mut Painter, cx: f32, mid: f32) {
-    for x in [cx - 2.0, cx + 2.0] {
-        p.line(x, mid - 2.0 * NOTATION_STEP, x, mid + 2.0 * NOTATION_STEP, COLOR_TEXT, 2.0);
+fn percussion_clef(p: &mut Painter, x: f32, mid: f32) {
+    for x in [x + 5.0, x + 10.5] {
+        p.fill_rect(x, mid - STAFF_SPACE, 3.0, 2.0 * STAFF_SPACE, COLOR_TEXT);
+    }
+}
+
+/// A sharp (1), flat (-1) or natural (2) centred on `x`, its note's line or space at `y`.
+fn accidental(p: &mut Painter, accidental: i32, x: f32, y: f32, color: u32) {
+    match accidental {
+        1 => {
+            p.line(x - 1.3, y - 4.9, x - 1.3, y + 5.7, color, 0.9);
+            p.line(x + 1.3, y - 5.7, x + 1.3, y + 4.9, color, 0.9);
+            p.beam(x - 3.3, y - 1.1, x + 3.3, y - 2.9, color, 1.7);
+            p.beam(x - 3.3, y + 2.9, x + 3.3, y + 1.1, color, 1.7);
+        }
+        -1 => {
+            p.line(x - 2.2, y - 8.0, x - 2.2, y + 3.2, color, 0.9);
+            p.cubic([x - 2.2, y - 1.2, x + 0.6, y - 4.4, x + 5.0, y - 1.6, x - 2.2, y + 3.2], color, 1.3);
+        }
+        2 => {
+            p.line(x - 1.8, y - 5.7, x - 1.8, y + 2.6, color, 0.9);
+            p.line(x + 1.8, y - 2.6, x + 1.8, y + 5.7, color, 0.9);
+            p.beam(x - 1.8, y - 1.6, x + 1.8, y - 2.6, color, 1.6);
+            p.beam(x - 1.8, y + 2.6, x + 1.8, y + 1.6, color, 1.6);
+        }
+        _ => {}
     }
 }
 
@@ -846,8 +1021,8 @@ fn key_signature(p: &mut Painter, key: i32, bass_clef: bool, start_x: f32, mid: 
     let steps = if sharp { [4, 1, 5, 2, -1, 3, 0] } else { [0, 3, -1, 2, -2, 1, -3] };
     let shift = if bass_clef { -2 } else { 0 };
     for (i, step) in steps.iter().take(usize::try_from(count).unwrap_or(0)).enumerate() {
-        let y = mid - fl(step + shift) * NOTATION_STEP + 2.8;
-        p.text(start_x + fu(i) * step_x, y, if sharp { "#" } else { "b" }, 8.5, bold(COLOR_TEXT));
+        let y = mid - fl(step + shift) * NOTATION_STEP;
+        accidental(p, if sharp { 1 } else { -1 }, start_x + fu(i) * step_x + 3.4, y, COLOR_TEXT);
     }
 }
 
@@ -855,12 +1030,12 @@ fn time_signature(p: &mut Painter, ts: TimeSignature, x: f32, (top, mid): (f32, 
     let (num, den) = (ts.numerator.to_string(), ts.denominator.to_string());
     let style = bold_centered(COLOR_TEXT);
     if standard {
-        p.text(x, top + 11.5, num, 11.5, style);
-        p.text(x, mid + 11.5, den, 11.5, style);
+        p.text(x, top + 12.3, num, 16.4, style);
+        p.text(x, mid + 12.3, den, 16.4, style);
     } else {
         let tab_mid = (st.tab_top + st.tab_bottom) / 2.0;
-        p.text(x, tab_mid - 2.0, num, 11.5, style);
-        p.text(x, tab_mid + 10.0, den, 11.5, style);
+        p.text(x, tab_mid - 0.6, num, 16.4, style);
+        p.text(x, tab_mid + 12.8, den, 16.4, style);
     }
 }
 
@@ -987,13 +1162,21 @@ struct StaffVoice<'b, 'a> {
     stem_up: Option<bool>,
     /// The y each rest beat is centred on.
     rest_mids: Vec<f32>,
-    /// The centre x of each beat, and how far its heads and stem stand right of it to clear another voice.
-    places: Vec<(f32, f32)>,
+    places: Vec<Place>,
+}
+
+/// Where a beat stands on the staff.
+struct Place {
+    center: f32,
+    /// How far its heads and stem stand right of `center` to clear another voice.
+    shift: f32,
+    /// The column of each note's accidental, from the lowest note up.
+    accidental_columns: Vec<usize>,
 }
 
 impl<'b, 'a> StaffVoice<'b, 'a> {
     fn head_x(&self, bl: &BeatLayout<'_>) -> f32 {
-        self.places.get(bl.beat_index).map_or(0.0, |(center, shift)| center + shift)
+        self.places.get(bl.beat_index).map_or(0.0, |place| place.center + place.shift)
     }
 
     fn beamed(&self, group: &BeamGroup) -> Vec<&'b BeatLayout<'a>> {
@@ -1022,8 +1205,10 @@ fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, (origin_x, x_scale): (f32,
         let upper = voice.index % 2 == 0;
         let lower_voices: Vec<&BeatLayout<'_>> = voices[..i].iter().flat_map(|v| v.beats).filter(|bl| plays(bl)).collect();
         let place = |bl: &BeatLayout<'_>| {
-            let aside = plays(bl) && lower_voices.iter().any(|l| start_together(l, bl, x_scale) && heads_clash(l, bl));
-            (origin_x + bl.x_in_bar * x_scale + 4.5 * x_scale, if aside { HEAD_RX * 1.55 } else { 0.0 })
+            let together: Vec<&BeatLayout<'_>> = lower_voices.iter().copied().filter(|l| start_together(l, bl, x_scale)).collect();
+            let aside = plays(bl) && together.iter().any(|l| heads_clash(l, bl));
+            let center = origin_x + bl.x_in_bar * x_scale + 4.5 * x_scale;
+            Place { center, shift: if aside { VOICE_SHIFT } else { 0.0 }, accidental_columns: accidental_columns(&together, bl) }
         };
         let drawn = StaffVoice {
             voice,
@@ -1035,6 +1220,49 @@ fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, (origin_x, x_scale): (f32,
     }
 }
 
+fn sorted_notes<'b, 'a>(bl: &'b BeatLayout<'a>) -> Vec<&'b NoteLayout<'a>> {
+    let mut notes: Vec<_> = bl.notes.iter().collect();
+    notes.sort_by_key(|n| step_of(n));
+    notes
+}
+
+fn drawn_step(nl: &NoteLayout<'_>) -> i32 {
+    step_of(nl).clamp(-22, 22)
+}
+
+/// The columns, from the heads to the left, of the accidentals of `bl`, which starts together with `others`, from its lowest
+/// note up: for each the first one with room beside the accidentals placed before it.
+fn accidental_columns(others: &[&BeatLayout<'_>], bl: &BeatLayout<'_>) -> Vec<usize> {
+    let mut taken: Vec<Vec<i32>> = Vec::new();
+    let mut place = |nl: &NoteLayout<'_>| {
+        if nl.stave_pitch.accidental == 0 {
+            return 0;
+        }
+        let step = drawn_step(nl);
+        let free = taken.iter().position(|column| !column.iter().any(|s| (1..ACCIDENTAL_STEPS).contains(&(s - step).abs())));
+        let column = free.unwrap_or(taken.len());
+        if free.is_none() {
+            taken.push(Vec::new());
+        }
+        taken[column].push(step);
+        column
+    };
+    for nl in others.iter().flat_map(|b| sorted_notes(b)) {
+        place(nl);
+    }
+    sorted_notes(bl).into_iter().map(place).collect()
+}
+
+/// The highest and lowest y of the heads and stem, or the rest, of each beat drawn so far.
+type Reach = Vec<Option<(f32, f32)>>;
+
+fn extend_reach(reach: &mut Reach, bl: &BeatLayout<'_>, y: f32) {
+    if let Some(Some((top, bottom))) = reach.get_mut(bl.beat_index) {
+        *top = top.min(y);
+        *bottom = bottom.max(y);
+    }
+}
+
 fn staff_voice(p: &mut Painter, bar: &BarLayout<'_>, voice: &StaffVoice<'_, '_>, mid: f32, cue: &GraceCtx<'_>) {
     let mut beamed = std::collections::HashSet::new();
     for group in voice.voice.beam_groups {
@@ -1043,81 +1271,90 @@ fn staff_voice(p: &mut Painter, bar: &BarLayout<'_>, voice: &StaffVoice<'_, '_>,
             beamed.extend(group.start_beat_index..=group.end_beat_index);
         }
     }
-    for bl in voice.voice.beats {
+    let mut reach: Reach = vec![None; voice.voice.beats.len()];
+    for (index, bl) in voice.voice.beats.iter().enumerate() {
         let beat = bl.beat;
-        let (center, shift) = voice.places[bl.beat_index];
-        let cx = center + shift;
+        let cx = voice.head_x(bl);
         if beat.is_rest {
             let rest_mid = voice.rest_mids.get(bl.beat_index).copied().unwrap_or(mid);
             standard_rest(p, beat.duration, cx, rest_mid);
             for d in 0..beat.dot_count() {
-                p.dot(cx + 5.5 + f32::from(d) * 3.0, rest_mid - NOTATION_STEP, 1.1, COLOR_TEXT);
+                p.dot(cx + 6.5 + f32::from(d) * 3.0, rest_mid - NOTATION_STEP, 1.1, COLOR_TEXT);
             }
+            let half = fl(rest_half_height(beat.duration)) * NOTATION_STEP;
+            reach[index] = Some((rest_mid - half, rest_mid + half));
             continue;
         }
         if beat.is_empty || bl.notes.is_empty() {
             continue;
         }
-        let mut sorted: Vec<_> = bl.notes.iter().collect();
-        sorted.sort_by_key(|n| step_of(n));
-        let min_step = sorted.first().map_or(0, |n| step_of(n).clamp(-20, 20));
-        let max_step = sorted.last().map_or(0, |n| step_of(n).clamp(-20, 20));
-        for step in (6..=max_step).step_by(2) {
-            let y = mid - fl(step) * NOTATION_STEP;
-            p.line(cx - 5.5, y, cx + 5.5, y, COLOR_LINE, 0.75);
-        }
-        if min_step <= -6 {
-            for step in (min_step..=-6).rev().step_by(2) {
-                let y = mid - fl(step) * NOTATION_STEP;
-                p.line(cx - 5.5, y, cx + 5.5, y, COLOR_LINE, 0.75);
-            }
-        }
-        notation_heads(p, (bar, beat), &sorted, (center, shift, mid), cue);
+        notation_heads(p, bar, bl, (&voice.places[index], mid), cue);
+        let (y_min, y_max) = head_range(bl, mid);
+        reach[index] = Some((y_min - NOTATION_STEP, y_max + NOTATION_STEP));
         if !beamed.contains(&bl.beat_index) && beat.duration != Duration::Whole {
-            let up = voice.stem_up(average_step(sorted.iter().map(|n| step_of(n))));
-            let stem_x = if up { cx + HEAD_RX - 0.5 } else { cx - HEAD_RX + 0.5 };
-            let y_min = mid - fl(max_step) * NOTATION_STEP;
-            let y_max = mid - fl(min_step) * NOTATION_STEP;
-            let tip = if up { y_min - 16.5 } else { y_max + 16.5 };
-            p.line(stem_x, if up { y_max } else { y_min }, stem_x, tip, COLOR_TEXT, 0.9);
-            let dir = if up { 1.0 } else { -1.0 };
-            for i in 0..beam_count(beat.duration) {
-                let fy = tip + fl(i) * 3.0 * dir;
-                p.quad([stem_x, fy, stem_x + 4.8, fy + 2.4 * dir, stem_x + 3.6, fy + 6.4 * dir], COLOR_TEXT, 1.1);
-            }
+            let up = voice.stem_up(average_step(bl.notes.iter().map(step_of)));
+            let tip = stem_and_flags(p, beat.duration, cx, (y_min, y_max, mid), up);
+            extend_reach(&mut reach, bl, tip);
         }
     }
     for group in voice.voice.beam_groups {
-        notation_beam_group(p, voice, group, mid);
+        notation_beam_group(p, voice, group, mid, &mut reach);
     }
+    staff_tuplets(p, voice, &reach);
 }
 
-fn notation_heads(
-    p: &mut Painter,
-    (bar, beat): (&BarLayout<'_>, &Beat),
-    sorted: &[&NoteLayout<'_>],
-    (center, shift, mid): (f32, f32, f32),
-    cue: &GraceCtx<'_>,
-) {
-    let hollow = is_hollow(beat);
-    let cx = center + shift;
-    let mut prev: Option<(i32, bool)> = None;
-    for nl in sorted {
-        let step = step_of(nl).clamp(-22, 22);
-        let nudge = prev.is_some_and(|(s, offset)| (step - s).abs() == 1 && !offset);
-        prev = Some((step, nudge));
-        let nx = if nudge { cx + HEAD_RX * 1.55 } else { cx };
+/// The stem, with its flags, of heads from `y_min` to `y_max`; returns the y of its tip.
+fn stem_and_flags(p: &mut Painter, duration: Duration, cx: f32, (y_min, y_max, mid): (f32, f32, f32), up: bool) -> f32 {
+    let flags = beam_count(duration);
+    let stem_x = if up { cx + STEM_X } else { cx - STEM_X };
+    let length = STEM_LENGTH + fl((flags - 2).max(0)) * BEAM_STEP;
+    let tip = if up { (y_min - length).min(mid) } else { (y_max + length).max(mid) };
+    p.line(stem_x, if up { y_max } else { y_min }, stem_x, tip, COLOR_TEXT, STEM_WIDTH);
+    let dir = if up { 1.0 } else { -1.0 };
+    for i in 0..flags {
+        let fy = tip + fl(i) * BEAM_STEP * dir;
+        // Two strokes that meet at the end: wide at the stem, thin at the tip.
+        for from in [0.0, 2.0] {
+            let end = [stem_x + 4.4, fy + 13.0 * dir];
+            p.cubic([stem_x, fy + from * dir, stem_x + 0.6, fy + (from + 4.5) * dir, stem_x + 7.0, fy + 6.0 * dir, end[0], end[1]], COLOR_TEXT, 1.1);
+        }
+    }
+    tip
+}
+
+/// The y of the highest and of the lowest head.
+fn head_range(bl: &BeatLayout<'_>, mid: f32) -> (f32, f32) {
+    let steps = bl.notes.iter().map(drawn_step);
+    (mid - fl(steps.clone().max().unwrap_or(0)) * NOTATION_STEP, mid - fl(steps.min().unwrap_or(0)) * NOTATION_STEP)
+}
+
+/// Ledger lines, accidentals, heads, dots and grace notes of a beat.
+fn notation_heads(p: &mut Painter, bar: &BarLayout<'_>, bl: &BeatLayout<'_>, (place, mid): (&Place, f32), cue: &GraceCtx<'_>) {
+    let duration = bl.beat.duration;
+    let cx = place.center + place.shift;
+    let notes = sorted_notes(bl);
+    let (Some(lowest), Some(highest)) = (notes.first(), notes.last()) else { return };
+    let head_half = if duration == Duration::Whole { WHOLE_HEAD_HALF } else { HEAD_HALF };
+    // Of two heads a step apart the upper one stands aside.
+    let mut nudges = vec![false; notes.len()];
+    for i in 1..notes.len() {
+        nudges[i] = !nudges[i - 1] && drawn_step(notes[i]) - drawn_step(notes[i - 1]) == 1;
+    }
+    let right_edge = cx + head_half + if nudges.contains(&true) { HEAD_NUDGE } else { 0.0 };
+
+    let below = (6..=-drawn_step(lowest)).step_by(2).map(|step| -step);
+    for step in (6..=drawn_step(highest)).step_by(2).chain(below) {
+        let y = mid - fl(step) * NOTATION_STEP;
+        p.line(cx - head_half - LEDGER_OVERHANG, y, right_edge + LEDGER_OVERHANG, y, COLOR_BARLINE, LEDGER_LINE);
+    }
+
+    for (i, nl) in notes.iter().enumerate() {
+        let step = drawn_step(nl);
+        let nx = if nudges[i] { cx + HEAD_NUDGE } else { cx };
         let ny = mid - fl(step) * NOTATION_STEP;
         let color = if nl.note.is_ghost { COLOR_MUTED } else { COLOR_TEXT };
-        let accidental = match nl.stave_pitch.accidental {
-            1 => Some("#"),
-            -1 => Some("b"),
-            2 => Some("n"),
-            _ => None,
-        };
-        if let Some(a) = accidental {
-            p.text(center - 8.5, ny + 2.5, a, 7.5, bold(color));
-        }
+        let accidental_x = place.center - head_half - 4.6 - fu(place.accidental_columns[i]) * ACCIDENTAL_COLUMN;
+        accidental(p, nl.stave_pitch.accidental, accidental_x, ny, color);
         if let Some(grace) = nl.note.effects.grace_note.filter(|_| cue.enabled && !nl.is_percussion) {
             let open = usize::try_from(nl.note.string - 1).ok().and_then(|s| cue.track.strings.get(s));
             let midi = match open {
@@ -1128,53 +1365,90 @@ fn notation_heads(
             let prefer_flats = bar.master_bar.key_signature < 0;
             let midi = if cue.octave_clef { midi + 12 } else { midi };
             let step = midi_to_stave_pitch(midi, bass, prefer_flats, ForcedAccidental::None).staff_step.clamp(-22, 22);
-            grace_head(p, nx - shift - 7.5, mid - fl(step) * NOTATION_STEP, (nx, ny));
+            let gx = if nl.stave_pitch.accidental == 0 { place.center - head_half - 4.5 } else { accidental_x - 7.0 };
+            grace_head(p, gx, mid - fl(step) * NOTATION_STEP, (nx, ny));
         }
         if nl.note.is_dead {
-            let r = 2.4;
-            p.line(nx - r, ny - r, nx + r, ny + r, color, 1.0);
-            p.line(nx - r, ny + r, nx + r, ny - r, color, 1.0);
+            let r = 3.2;
+            p.line(nx - r, ny - r, nx + r, ny + r, color, 1.1);
+            p.line(nx - r, ny + r, nx + r, ny - r, color, 1.1);
         } else {
             let head = if nl.is_percussion { percussion_piece(nl.midi_pitch).note_head } else { PercussionNoteHead::Normal };
-            p.ops.extend(note_head(head, (nx, ny), hollow, color));
+            p.ops.extend(note_head(head, (nx, ny), duration, color));
         }
-        for d in 0..beat.dot_count() {
+        for d in 0..bl.beat.dot_count() {
             let dot_y = if step % 2 == 0 { ny - NOTATION_STEP * 0.7 } else { ny };
-            p.dot(nx + HEAD_RX + 2.5 + f32::from(d) * 3.0, dot_y, 1.1, color);
+            p.dot(right_edge + 2.5 + f32::from(d) * 3.0, dot_y, 1.1, color);
+        }
+    }
+}
+
+/// The number and bracket of each tuplet, on the side its stems point to.
+fn staff_tuplets(p: &mut Painter, voice: &StaffVoice<'_, '_>, reach: &Reach) {
+    for span in voice.voice.tuplet_spans {
+        let beats: Vec<(&BeatLayout<'_>, (f32, f32))> = (span.start_beat_index..=span.end_beat_index)
+            .filter_map(|i| Some((voice.voice.beats.get(i)?, reach.get(i).copied().flatten()?)))
+            .collect();
+        let Some(&(lead, _)) = beats.iter().find(|(bl, _)| plays(bl)) else { continue };
+        let group = voice.voice.beam_groups.iter().find(|g| (g.start_beat_index..=g.end_beat_index).contains(&lead.beat_index));
+        let stemmed = group.map_or_else(|| vec![lead], |g| voice.beamed(g));
+        let up = voice.stem_up(average_step(stemmed.iter().flat_map(|b| &b.notes).map(step_of)));
+        let y = if up {
+            beats.iter().fold(f32::INFINITY, |y, (_, r)| y.min(r.0)) - TUPLET_GAP
+        } else {
+            beats.iter().fold(f32::NEG_INFINITY, |y, (_, r)| y.max(r.1)) + TUPLET_GAP
+        };
+        let x1 = voice.head_x(beats[0].0) - HEAD_HALF;
+        let x2 = voice.head_x(beats[beats.len() - 1].0) + HEAD_HALF;
+        if beats.len() > 1 {
+            tuplet_bracket(p, (x1, x2), y, if up { 3.0 } else { -3.0 }, (span.enters, 8.0));
+        } else {
+            p.text((x1 + x2) / 2.0, y + 2.8, span.enters.to_string(), 8.0, bold_centered(COLOR_MUTED));
         }
     }
 }
 
 /// A notehead centred on (`cx`, `cy`), in any of the shapes of a drum staff.
-pub fn note_head(head: PercussionNoteHead, (cx, cy): (f32, f32), hollow: bool, color: u32) -> Vec<Op> {
+pub fn note_head(head: PercussionNoteHead, (cx, cy): (f32, f32), duration: Duration, color: u32) -> Vec<Op> {
+    let hollow = matches!(duration, Duration::Whole | Duration::Half);
     let line = |x1: f32, y1: f32, x2: f32, y2: f32, width: f32| Op::Line { x1: cx + x1, y1: cy + y1, x2: cx + x2, y2: cy + y2, color, width };
-    let cross = |r: f32| vec![line(-r, -r, r, r, 1.1), line(-r, r, r, -r, 1.1)];
+    let cross = |r: f32| vec![line(-r, -r, r, r, 1.2), line(-r, r, r, -r, 1.2)];
     // Outline through `points`; filled, also rows from the left to the right edge, `half` wide either side.
     let polygon = |points: &[(f32, f32)], ry: f32, half: &dyn Fn(f32) -> f32| {
         let next = points.iter().cycle().skip(1);
         let mut ops: Vec<Op> = points.iter().zip(next).map(|(a, b)| line(a.0, a.1, b.0, b.1, 0.9)).collect();
         if !hollow {
-            ops.extend((-2..=2i8).map(|i| f32::from(i) * ry / 3.0).map(|y| line(-half(y), y, half(y), y, 1.1)));
+            ops.extend((-2..=2i8).map(|i| f32::from(i) * ry / 3.0).map(|y| line(-half(y), y, half(y), y, 1.3)));
         }
         ops
     };
+    let oval = |rx: f32, ry: f32, angle_deg: f32, outline: Option<f32>| Op::Oval {
+        cx,
+        cy,
+        rx,
+        ry,
+        angle_deg,
+        fill: Some(if outline.is_some() { COLOR_BG } else { color }),
+        stroke: outline.map(|width| Stroke { color, width }),
+    };
     match head {
-        PercussionNoteHead::Normal => {
-            let (fill, stroke) = if hollow { (COLOR_BG, Some(Stroke { color, width: 1.1 })) } else { (color, None) };
-            vec![Op::Oval { cx, cy, rx: HEAD_RX, ry: HEAD_RY, angle_deg: -18.0, fill: Some(fill), stroke }]
-        }
-        PercussionNoteHead::Cross => cross(2.4),
+        PercussionNoteHead::Normal => vec![match duration {
+            Duration::Whole => oval(4.7, 2.4, 0.0, Some(1.4)),
+            Duration::Half => oval(HEAD_RX - 0.6, HEAD_RY - 0.6, HEAD_ANGLE, Some(1.2)),
+            _ => oval(HEAD_RX, HEAD_RY, HEAD_ANGLE, None),
+        }],
+        PercussionNoteHead::Cross => cross(3.1),
         PercussionNoteHead::CircleCross => {
-            let mut ops = cross(2.1);
-            ops.push(Op::Circle { cx, cy, radius: 3.6, fill: None, stroke: Some(Stroke { color, width: 0.9 }) });
+            let mut ops = cross(2.4);
+            ops.push(Op::Circle { cx, cy, radius: 4.1, fill: None, stroke: Some(Stroke { color, width: 0.9 }) });
             ops
         }
         PercussionNoteHead::Diamond => {
-            let (rx, ry) = (3.4, 2.8);
+            let (rx, ry) = (4.1, 3.2);
             polygon(&[(0.0, -ry), (rx, 0.0), (0.0, ry), (-rx, 0.0)], ry, &|y| rx * (1.0 - y.abs() / ry))
         }
         PercussionNoteHead::Triangle => {
-            let (rx, ry) = (3.2, 2.6);
+            let (rx, ry) = (4.1, 3.0);
             polygon(&[(0.0, -ry), (rx, ry), (-rx, ry)], ry, &|y| rx * (y + ry) / (2.0 * ry))
         }
     }
@@ -1182,64 +1456,58 @@ pub fn note_head(head: PercussionNoteHead, (cx, cy): (f32, f32), hollow: bool, c
 
 /// A small notehead with a stem, flag and slur to the main note at (`nx`, `ny`).
 fn grace_head(p: &mut Painter, gx: f32, gy: f32, (nx, ny): (f32, f32)) {
-    p.ops.push(Op::Oval { cx: gx, cy: gy, rx: 2.0, ry: 1.4, angle_deg: -18.0, fill: Some(COLOR_ACCENT), stroke: None });
-    p.line(gx + 1.8, gy, gx + 1.8, gy - 9.0, COLOR_ACCENT, 0.7);
-    p.line(gx + 0.2, gy - 4.0, gx + 4.0, gy - 7.5, COLOR_ACCENT, 0.7);
-    p.quad([gx + 1.5, gy + 2.0, (gx + nx) / 2.0, gy.max(ny) + 4.0, nx - HEAD_RX, ny + 1.5], COLOR_ACCENT, 0.65);
+    p.ops.push(Op::Oval { cx: gx, cy: gy, rx: 2.6, ry: 1.8, angle_deg: HEAD_ANGLE, fill: Some(COLOR_ACCENT), stroke: None });
+    p.line(gx + 2.3, gy, gx + 2.3, gy - 12.0, COLOR_ACCENT, 0.7);
+    p.line(gx, gy - 5.5, gx + 5.0, gy - 10.0, COLOR_ACCENT, 0.7);
+    p.quad([gx, gy + 3.0, (gx + nx) / 2.0, gy.max(ny) + 7.0, nx - 2.0, ny + 4.0], COLOR_ACCENT, 0.65);
 }
 
-fn step_range(bl: &BeatLayout<'_>) -> (i32, i32) {
-    let steps = bl.notes.iter().map(|n| step_of(n).clamp(-22, 22));
-    (steps.clone().min().unwrap_or(0), steps.max().unwrap_or(0))
-}
-
-fn notation_beam_group(p: &mut Painter, voice: &StaffVoice<'_, '_>, group: &BeamGroup, mid: f32) {
+fn notation_beam_group(p: &mut Painter, voice: &StaffVoice<'_, '_>, group: &BeamGroup, mid: f32, reach: &mut Reach) {
     let beats = voice.beamed(group);
     let (Some(first), Some(last)) = (beats.first(), beats.last()) else { return };
     if beats.len() < 2 {
         return;
     }
-    let up = voice.stem_up(average_step(beats.iter().flat_map(|b| &b.notes).map(|n| step_of(n))));
-    let stem_offset = if up { HEAD_RX - 0.5 } else { -HEAD_RX + 0.5 };
-    let first_avg = average_step(first.notes.iter().map(|n| step_of(n)));
-    let last_avg = average_step(last.notes.iter().map(|n| step_of(n)));
-    let slope = ((first_avg - last_avg) * NOTATION_STEP * 0.35).clamp(-5.0, 5.0);
+    let up = voice.stem_up(average_step(beats.iter().flat_map(|b| &b.notes).map(step_of)));
+    let stem_offset = if up { STEM_X } else { -STEM_X };
+    let first_avg = average_step(first.notes.iter().map(step_of));
+    let last_avg = average_step(last.notes.iter().map(step_of));
+    let slope = ((first_avg - last_avg) * NOTATION_STEP).clamp(-STAFF_SPACE, STAFF_SPACE);
     let stem_x = |bl: &BeatLayout<'_>| voice.head_x(bl) + stem_offset;
     let x0 = stem_x(first);
     let x1 = stem_x(last);
     let dx = (x1 - x0).max(1.0);
 
+    let length = BEAMED_STEM_LENGTH + fl((group.max_beams - 2).max(0)) * BEAM_STEP;
     let mut y0 = if up { f32::INFINITY } else { f32::NEG_INFINITY };
     for bl in &beats {
         let at = slope * ((stem_x(bl) - x0) / dx);
-        let (lo, hi) = step_range(bl);
-        y0 = if up { y0.min(mid - fl(hi) * NOTATION_STEP - 15.0 - at) } else { y0.max(mid - fl(lo) * NOTATION_STEP + 15.0 - at) };
+        let (y_min, y_max) = head_range(bl, mid);
+        y0 = if up { y0.min((y_min - length).min(mid) - at) } else { y0.max((y_max + length).max(mid) - at) };
     }
-    let y1 = y0 + slope;
     for bl in &beats {
         let bx = stem_x(bl);
-        let by = y0 + (y1 - y0) * ((bx - x0) / dx);
-        let (lo, hi) = step_range(bl);
-        let start = mid - fl(if up { lo } else { hi }) * NOTATION_STEP;
-        p.line(bx, start, bx, by, COLOR_TEXT, 0.9);
+        let by = y0 + slope * ((bx - x0) / dx);
+        let (y_min, y_max) = head_range(bl, mid);
+        p.line(bx, if up { y_max } else { y_min }, bx, by, COLOR_TEXT, STEM_WIDTH);
+        extend_reach(reach, bl, if up { by - BEAM_THICKNESS / 2.0 } else { by + BEAM_THICKNESS / 2.0 });
     }
-    let thickness = 2.1;
-    let dir = if up { 1.0 } else { -1.0 };
-    p.line(x0, y0, x1, y1, COLOR_TEXT, thickness);
-    for level in 2..=group.max_beams {
-        let shift = fl(level - 1) * 3.2 * dir;
+    for level in 1..=group.max_beams {
+        let shift = fl(level - 1) * BEAM_STEP * if up { 1.0 } else { -1.0 };
         for (start, end) in runs(&beats, level) {
             let sx = stem_x(beats[start]);
             let ex = if end > start {
                 stem_x(beats[end])
             } else if start == 0 {
-                sx + 5.5
+                sx + 7.0
             } else {
-                sx - 5.5
+                sx - 7.0
             };
-            let sy = y0 + (y1 - y0) * ((sx - x0) / dx) + shift;
-            let ey = y0 + (y1 - y0) * ((ex - x0) / dx) + shift;
-            p.line(sx, sy, ex, ey, COLOR_TEXT, thickness * 0.85);
+            let sy = y0 + slope * ((sx - x0) / dx) + shift;
+            let ey = y0 + slope * ((ex - x0) / dx) + shift;
+            // To the outer edges of the stems.
+            let edge = if ex > sx { STEM_WIDTH / 2.0 } else { -STEM_WIDTH / 2.0 };
+            p.beam(sx - edge, sy, ex + edge, ey, COLOR_TEXT, BEAM_THICKNESS);
         }
     }
 }
@@ -1263,22 +1531,24 @@ fn runs(beats: &[&BeatLayout<'_>], level: i32) -> Vec<(usize, usize)> {
 
 fn standard_rest(p: &mut Painter, duration: Duration, cx: f32, mid: f32) {
     match duration {
-        Duration::Whole => p.fill_rect(cx - 3.5, mid - 2.0 * NOTATION_STEP, 7.0, 2.6, COLOR_TEXT),
-        Duration::Half => p.fill_rect(cx - 3.5, mid - 2.6, 7.0, 2.6, COLOR_TEXT),
+        Duration::Whole => p.fill_rect(cx - 3.8, mid - STAFF_SPACE, 7.6, 3.2, COLOR_TEXT),
+        Duration::Half => p.fill_rect(cx - 3.8, mid - 3.2, 7.6, 3.2, COLOR_TEXT),
         Duration::Quarter => {
-            p.line(cx - 1.5, mid - 5.5, cx + 2.0, mid - 2.0, COLOR_TEXT, 1.3);
-            p.line(cx + 2.0, mid - 2.0, cx - 1.5, mid + 1.2, COLOR_TEXT, 1.3);
-            p.line(cx - 1.5, mid + 1.2, cx + 1.5, mid + 4.2, COLOR_TEXT, 1.3);
-            p.quad([cx + 1.5, mid + 4.2, cx - 2.0, mid + 4.0, cx - 0.8, mid + 6.4], COLOR_TEXT, 1.3);
+            p.line(cx - 2.2, mid - 8.2, cx + 2.4, mid - 3.0, COLOR_TEXT, 1.4);
+            p.line(cx + 2.4, mid - 3.0, cx - 1.6, mid + 1.6, COLOR_TEXT, 2.6);
+            p.line(cx - 1.6, mid + 1.6, cx + 2.8, mid + 6.2, COLOR_TEXT, 1.4);
+            p.quad([cx + 2.8, mid + 6.2, cx - 4.4, mid + 4.2, cx - 0.4, mid + 9.0], COLOR_TEXT, 1.6);
         }
         _ => {
-            let top = mid - 4.0;
-            p.line(cx + 1.6, top, cx - 1.6, mid + 5.0, COLOR_TEXT, 1.1);
-            for i in 0..beam_count(duration).max(1) {
-                let hy = top + fl(i) * 2.8;
-                let hx = cx + 1.6 - fl(i) * 0.9;
-                p.dot(hx - 2.0, hy + 0.4, 1.3, COLOR_TEXT);
-                p.line(hx - 2.0, hy + 0.8, hx, hy, COLOR_TEXT, 1.0);
+            let hooks = beam_count(duration).max(1);
+            let half = 5.5 + fl(hooks - 1) * 2.4;
+            let top = mid - half;
+            p.line(cx + 2.6, top, cx - 2.6, mid + half, COLOR_TEXT, 1.1);
+            for i in 0..hooks {
+                let hy = top + fl(i) * 4.8;
+                let hx = cx + 2.6 - 2.6 * (fl(i) * 4.8) / half;
+                p.dot(hx - 4.2, hy + 0.9, 1.6, COLOR_TEXT);
+                p.quad([hx - 4.2, hy + 2.0, hx - 1.4, hy + 3.2, hx, hy], COLOR_TEXT, 1.0);
             }
         }
     }
@@ -1299,7 +1569,8 @@ fn bar_box(bar: &BarLayout<'_>, bar_x: f32, (x_scale, rest_bars): (f32, usize), 
         x: bar_x,
         width: bar.width * x_scale,
         top: st.top - BAR_BOX_ABOVE,
-        bottom: st.tab_bottom + BAR_BOX_BELOW,
+        // Short of the next system's box.
+        bottom: st.tab_bottom + if st.tab_top > st.top { 10.0 } else { 20.0 },
         tab_top: st.tab_top,
         tab_line_spacing: TAB_LINE_SPACING,
         strings,
@@ -1316,6 +1587,8 @@ struct Tab<'b, 'a> {
     x_scale: f32,
     strings: i32,
     cues: bool,
+    /// Whether a staff above has the rhythm.
+    standard: bool,
     st: &'b Staves,
 }
 
@@ -1327,8 +1600,8 @@ impl<'a> Tab<'_, 'a> {
     fn draw(&self, p: &mut Painter, mut diagrams: Option<&mut f32>) {
         let (origin_x, x_scale, bottom) = (self.origin_x(), self.x_scale, self.st.tab_bottom);
         let bar = &self.bars[self.index];
-        // Voice 1 has the rhythm marks; when it plays nothing, the lowest voice that does.
-        let rhythm = voices(bar).find(Voice::plays).or_else(|| voices(bar).next());
+        // The staff has the rhythm; without it voice 1 does, or when that plays nothing, the lowest voice that does.
+        let rhythm = voices(bar).find(Voice::plays).or_else(|| voices(bar).next()).filter(|_| !self.standard);
         for voice in voices(bar) {
             for bl in voice.beats {
                 let beat_x = origin_x + bl.x_in_bar * x_scale;
@@ -1359,7 +1632,7 @@ impl<'a> Tab<'_, 'a> {
             }
         }
         if self.cues && !right_fingers.is_empty() {
-            let y = if self.st.tab_top > self.st.top { self.st.tab_top - 4.5 } else { self.st.top - 13.0 };
+            let y = self.st.tab_top - 4.5;
             // The fingers of lower voices at the same time stand under these.
             let fingered = |l: &&BeatLayout<'_>| l.notes.iter().any(|n| n.note.effects.right_finger.is_some());
             let row = self.lower_beats(&self.bars[self.index], voice_index, bl).filter(fingered).count();
@@ -1371,8 +1644,11 @@ impl<'a> Tab<'_, 'a> {
             p.text(beat_x, self.st.marks - 4.0, "P.M.", 6.5, bold(COLOR_ARTICULATION));
         }
         if beat.effects.vibrato || bl.notes.iter().any(|n| n.note.effects.vibrato) {
-            let y = self.st.marks - if palm_mute { 10.5 } else { 4.5 };
+            let y = self.st.marks - if palm_mute { 10.8 } else { 6.0 };
             vibrato_wave(p, beat_x, beat_x + 11.0f32.max(bl.width * self.x_scale * 0.7), y);
+        }
+        if beat.is_rest && self.standard {
+            return;
         }
         if beat.is_rest {
             // The numbers another voice plays at that time would run into the rest.
@@ -1394,8 +1670,9 @@ impl<'a> Tab<'_, 'a> {
         if beat.is_empty {
             return;
         }
+        let mut bend_labels = Vec::new();
         for nl in &bl.notes {
-            self.note(p, voice_index, bl, nl.note, center);
+            self.note(p, voice_index, bl, nl.note, center, &mut bend_labels);
         }
     }
 
@@ -1429,80 +1706,85 @@ impl<'a> Tab<'_, 'a> {
     /// How far the number of `note` stands right of its beat to clear a lower voice's on the same string.
     fn shift(&self, bar: &BarLayout<'a>, voice_index: usize, bl: &BeatLayout<'a>, note: &Note) -> f32 {
         match self.lower_voice_note(bar, voice_index, bl, note.string) {
-            Some(lower) if lower.fret != note.fret => {
-                let width = |n: &Note| estimate_text_width(&tab_label(n), 7.8, true);
-                TAB_VOICE_SHIFT.max((width(lower) + width(note)) / 2.0 + 1.6)
-            }
+            Some(lower) if lower.fret != note.fret => note_half_width(lower) + note_half_width(note),
             _ => 0.0,
         }
     }
 
-    fn note(&self, p: &mut Painter, voice_index: usize, bl: &BeatLayout<'a>, note: &Note, beat_center: f32) {
+    fn note(&self, p: &mut Painter, voice_index: usize, bl: &BeatLayout<'a>, note: &Note, beat_center: f32, bend_labels: &mut Vec<String>) {
         if !(1..=self.strings).contains(&note.string) {
             return;
         }
         let ny = self.st.tab_top + fl(note.string - 1) * TAB_LINE_SPACING;
         let label = tab_label(note);
-        let label_w = estimate_text_width(&label, 7.8, true);
-        let mask_w = label_w + 2.8;
-        let mask_h = 7.4;
+        let half = note_half_width(note);
+        let mask_w = estimate_text_width(&label, TAB_FONT, false) + 3.8;
         let color = if note.is_ghost { COLOR_MUTED } else { COLOR_TEXT };
         let bar = &self.bars[self.index];
         let center = beat_center + self.shift(bar, voice_index, bl, note);
         // The same number in a lower voice is already there.
         if self.lower_voice_note(bar, voice_index, bl, note.string).is_none_or(|lower| lower.fret != note.fret) {
-            p.fill_rect(center - mask_w / 2.0, ny - mask_h / 2.0, mask_w, mask_h, COLOR_BG);
-            p.text(center, ny + 2.7, label, 7.8, bold_centered(color));
+            p.fill_rect(center - mask_w / 2.0, ny - 1.0, mask_w, 2.0, COLOR_BG);
+            p.text(center, ny + 3.9, label, TAB_FONT, (false, color, Anchor::Center));
         }
 
         let mut left_edge = center - mask_w / 2.0;
         if let Some(grace) = note.effects.grace_note.filter(|_| self.cues) {
             let text = grace.fret.to_string();
-            let w = estimate_text_width(&text, 5.6, true);
-            let gx = left_edge - w / 2.0 - 2.0;
-            p.fill_rect(gx - w / 2.0 - 1.0, ny - 3.2, w + 2.0, 6.2, COLOR_BG);
-            p.text(gx, ny + 2.0, text, 5.6, (true, COLOR_ACCENT, Anchor::Center));
+            let w = estimate_text_width(&text, 7.5, true);
+            let gx = left_edge - w / 2.0 - 0.5;
+            p.fill_rect(gx - w / 2.0 - 1.0, ny - 1.0, w + 2.0, 2.0, COLOR_BG);
+            p.text(gx, ny + 2.7, text, 7.5, (true, COLOR_ACCENT, Anchor::Center));
             if grace.is_hopo {
-                p.quad([gx, ny - 3.2, (gx + left_edge) / 2.0, ny - 6.5, left_edge + 0.5, ny - 2.6], COLOR_ACCENT, 0.85);
+                p.quad([gx, ny - 3.8, (gx + center) / 2.0, ny - 8.0, center - 1.0, ny - 4.6], COLOR_ACCENT, 0.85);
             } else if grace.is_slide {
-                p.line(gx + w / 2.0 + 0.5, ny + 0.5, left_edge - 0.5, ny + 1.0, COLOR_ARTICULATION, 0.85);
+                p.line(gx + w / 2.0 + 0.3, ny + 1.5, left_edge + 1.7, ny - 1.5, COLOR_ARTICULATION, 0.85);
             }
             left_edge = gx - w / 2.0 - 1.5;
         }
         if let Some(finger) = note.effects.left_finger.filter(|_| self.cues) {
-            p.text(left_edge - 1.5, ny + 2.2, finger.symbol(), 5.8, (true, COLOR_MUTED, Anchor::Right));
+            p.text(left_edge - 0.5, ny - 1.8, finger.symbol(), 6.5, (true, COLOR_MUTED, Anchor::Right));
         }
 
-        let right_x = center + label_w / 2.0 + 1.5;
-        if let Some(max) = note.effects.bend_points.iter().map(|b| b.value).max() {
-            bend(p, max, right_x, ny);
+        let right_x = center + half;
+        if let Some(text) = bend_text(note) {
+            let end_y = self.st.tab_top - BEND_TOP;
+            bend(p, right_x, ny, end_y);
+            if !bend_labels.contains(&text) {
+                p.text(right_x + 7.5, end_y - 1.5 - fu(bend_labels.len()) * BEND_LABEL_ROW, text.as_str(), 6.0, bold_centered(COLOR_BEND));
+                bend_labels.push(text);
+            }
         }
         if !note.effects.slide_types.is_empty() {
-            self.slide(p, note, voice_index, bl, (right_x, ny));
+            self.slide(p, note, voice_index, bl, (center - half, right_x, ny));
         }
         if note.is_tied {
-            let y = ny - 3.2;
-            match self.adjacent_note(voice_index, bl.beat_index, note.string, false) {
-                Some((_, prev_x)) => p.quad([prev_x + 3.2, y, (prev_x + center) / 2.0, y - 4.5, center - 3.2, y], COLOR_ARTICULATION, 0.85),
-                None => p.quad([center - 10.0, y - 2.0, center - 6.0, y - 4.5, center - 3.2, y], COLOR_ARTICULATION, 0.85),
-            }
+            let y = ny - 2.5;
+            let end_x = center - half;
+            let previous = self.adjacent_note(voice_index, bl.beat_index, note.string, false);
+            let from_x = previous.map_or(end_x - 8.0, |(from, x)| x + note_half_width(from));
+            p.quad([from_x, y, (from_x + end_x) / 2.0, y - 5.0, end_x, y], COLOR_ARTICULATION, 0.85);
         }
         if note.effects.hammer_on_pull_off {
             let next = self.adjacent_note(voice_index, bl.beat_index, note.string, true);
-            let arc_y = ny - 3.5;
-            let end_x = next.map_or(center + 12.0, |(_, x)| x - 3.2);
-            let mid_x = (center + 3.2 + end_x) / 2.0;
-            p.quad([center + 3.2, arc_y, mid_x, arc_y - 5.0, end_x, arc_y], COLOR_ACCENT, 0.85);
+            let arc_y = ny - 2.5;
+            let end_x = next.map_or(right_x + 9.0, |(to, x)| x - note_half_width(to));
+            let mid_x = (right_x + end_x) / 2.0;
+            p.quad([right_x, arc_y, mid_x, arc_y - 5.0, end_x, arc_y], COLOR_ACCENT, 0.85);
             let label = match next {
                 Some((n, _)) if n.fret > note.fret => "H",
                 Some((n, _)) if n.fret < note.fret => "P",
                 _ => "H/P",
             };
+            if note.string > 1 {
+                let gap = estimate_text_width(label, 6.0, true) + 2.0;
+                p.fill_rect(mid_x - gap / 2.0, ny - TAB_LINE_SPACING - 1.0, gap, 2.0, COLOR_BG);
+            }
             p.text(mid_x, arc_y - 4.0, label, 6.0, bold_centered(COLOR_ACCENT));
         }
     }
 
-    fn slide(&self, p: &mut Painter, note: &Note, voice_index: usize, bl: &BeatLayout<'_>, (right_x, ny): (f32, f32)) {
+    fn slide(&self, p: &mut Painter, note: &Note, voice_index: usize, bl: &BeatLayout<'_>, (left_x, right_x, ny): (f32, f32, f32)) {
         let (bar, x_scale) = (&self.bars[self.index], self.x_scale);
         let types = &note.effects.slide_types;
         let connecting = types.contains(&SlideType::Shift) || types.contains(&SlideType::Legato);
@@ -1510,20 +1792,18 @@ impl<'a> Tab<'_, 'a> {
         let next = next_beat.and_then(|b| b.notes.iter().find(|n| n.note.string == note.string).map(|n| (b, n.note)));
         match next {
             Some((nb, nn)) if connecting => {
-                let next_w = estimate_text_width(&tab_label(nn), 7.8, true);
-                let end_x = (self.origin_x() + nb.x_in_bar * x_scale + 4.5 * x_scale + self.shift(bar, voice_index, nb, nn) - next_w / 2.0 - 1.5)
+                let end_x = (self.origin_x() + nb.x_in_bar * x_scale + 4.5 * x_scale + self.shift(bar, voice_index, nb, nn) - note_half_width(nn))
                     .max(right_x + 3.0);
                 let dy = match nn.fret.cmp(&note.fret) {
-                    std::cmp::Ordering::Greater => -2.8,
-                    std::cmp::Ordering::Less => 2.8,
+                    std::cmp::Ordering::Greater => -3.6,
+                    std::cmp::Ordering::Less => 3.6,
                     std::cmp::Ordering::Equal => 0.0,
                 };
                 p.line(right_x, ny - dy * 0.5, end_x, ny + dy * 0.5, COLOR_ARTICULATION, 0.95);
             }
             _ => {
                 let slope = if types.contains(&SlideType::OutUp) || types.contains(&SlideType::InBelow) { -3.0 } else { 3.0 };
-                let offset = if types.contains(&SlideType::InBelow) || types.contains(&SlideType::InAbove) { -10.0 } else { 1.5 };
-                let sx = right_x + offset;
+                let sx = if types.contains(&SlideType::InBelow) || types.contains(&SlideType::InAbove) { left_x - 6.5 } else { right_x };
                 p.line(sx, ny - slope, sx + 6.5, ny + slope, COLOR_ARTICULATION, 0.95);
             }
         }
@@ -1554,29 +1834,21 @@ fn tab_beat_texts(p: &mut Painter, bl: &BeatLayout<'_>, beat_x: f32, st: &Staves
     let chord_or_text = beat.chord_name.as_deref().filter(|t| !t.trim().is_empty()).or_else(|| beat.text.as_deref().filter(|t| !t.trim().is_empty()));
     let name = beat.chord_name.as_deref().filter(|t| !t.trim().is_empty());
     let diagram = name.zip(diagrams).and_then(|(n, right)| find_chord_diagram(n).map(|shape| (n, shape, right)));
-    let has_diagram = diagram.is_some();
     if let Some((name, shape, right)) = diagram {
         if beat_x >= *right + 2.0 {
-            *right = chord_diagram(p, name, shape, beat_x, st.marks - 18.0);
+            *right = chord_diagram(p, name, shape, beat_x, st.marks - st.rows.text - 5.0);
         } else {
             // The diagram before this one is in the way: the name alone.
-            p.text(beat_x, st.marks - 48.0, take_utf16(name, 14), 8.0, bold(COLOR_ACCENT));
+            p.text(beat_x, st.marks - st.rows.text - 35.0, take_utf16(name, 14), 8.0, bold(COLOR_ACCENT));
         }
         if let Some(text) = beat.text.as_deref().filter(|t| !t.trim().is_empty() && *t != name) {
-            p.text(beat_x, st.marks - 13.0, take_utf16(text, 14), 8.0, bold(COLOR_TEXT));
+            p.text(beat_x, st.marks - st.rows.text, take_utf16(text, 14), 8.0, bold(COLOR_TEXT));
         }
     } else if let Some(t) = chord_or_text {
-        p.text(beat_x, st.marks - 13.0, take_utf16(t, 16), 8.0, bold(COLOR_TEXT));
+        p.text(beat_x, st.marks - st.rows.text, take_utf16(t, 16), 8.0, bold(COLOR_TEXT));
     }
     if let Some(bpm) = beat.automation.and_then(|a| a.tempo_bpm).filter(|&b| b > 0) {
-        let y = if has_diagram {
-            st.marks - 54.0
-        } else if chord_or_text.is_some() {
-            st.marks - 22.0
-        } else {
-            st.marks - 13.0
-        };
-        p.text(beat_x, y, format!("{bpm} bpm"), 7.2, bold(COLOR_ACCENT));
+        p.text(beat_x, st.marks - st.rows.tempo, format!("{bpm} bpm"), 7.2, bold(COLOR_ACCENT));
     }
 }
 
@@ -1623,30 +1895,43 @@ fn tuplet_brackets(p: &mut Painter, voice: Voice<'_, '_>, origin_x: f32, x_scale
         let (Some(first), Some(last)) = (voice.beats.get(span.start_beat_index), voice.beats.get(span.end_beat_index)) else { continue };
         let x1 = origin_x + first.x_in_bar * x_scale + 1.5;
         let x2 = origin_x + last.x_in_bar * x_scale + 7.5 * x_scale;
-        if x2 <= x1 {
-            continue;
+        if x2 > x1 {
+            tuplet_bracket(p, (x1, x2), y, -3.0, (span.enters, 6.5));
         }
-        let mid_x = (x1 + x2) / 2.0;
-        let label = span.enters.to_string();
-        let gap = estimate_text_width(&label, 6.5, false) / 2.0 + 2.0;
-        p.line(x1, y - 3.0, x1, y, COLOR_MUTED, 0.75);
-        p.line(x2, y - 3.0, x2, y, COLOR_MUTED, 0.75);
-        if mid_x - gap > x1 {
-            p.line(x1, y, mid_x - gap, y, COLOR_MUTED, 0.75);
-        }
-        if x2 > mid_x + gap {
-            p.line(mid_x + gap, y, x2, y, COLOR_MUTED, 0.75);
-        }
-        p.text(mid_x, y + 2.2, label, 6.5, bold_centered(COLOR_MUTED));
     }
 }
 
-fn bend(p: &mut Painter, max: i32, x: f32, y: f32) {
-    let (end_x, end_y) = (x + 7.5, y - 9.0);
-    p.quad([x, y, x + 6.8, y - 0.8, end_x, end_y], COLOR_BEND, 0.95);
-    p.line(end_x, end_y, end_x - 2.0, end_y + 2.5, COLOR_BEND, 0.95);
-    p.line(end_x, end_y, end_x + 2.0, end_y + 2.5, COLOR_BEND, 0.95);
-    p.text(end_x, end_y - 1.5, bend_label(max), 6.0, bold_centered(COLOR_BEND));
+/// A line at `y` broken around the number, its ends turned by `hook`.
+fn tuplet_bracket(p: &mut Painter, (x1, x2): (f32, f32), y: f32, hook: f32, (enters, font_size): (i32, f32)) {
+    let mid_x = (x1 + x2) / 2.0;
+    let label = enters.to_string();
+    let gap = estimate_text_width(&label, font_size, false) / 2.0 + 2.0;
+    p.line(x1, y + hook, x1, y, COLOR_MUTED, 0.75);
+    p.line(x2, y + hook, x2, y, COLOR_MUTED, 0.75);
+    if mid_x - gap > x1 {
+        p.line(x1, y, mid_x - gap, y, COLOR_MUTED, 0.75);
+    }
+    if x2 > mid_x + gap {
+        p.line(mid_x + gap, y, x2, y, COLOR_MUTED, 0.75);
+    }
+    p.text(mid_x, y + font_size * 0.35, label, font_size, bold_centered(COLOR_MUTED));
+}
+
+/// An arrow from beside a fret number up to `end_y`.
+fn bend(p: &mut Painter, x: f32, y: f32, end_y: f32) {
+    let end_x = x + 7.5;
+    p.quad([x, y, end_x - 0.4, y - 0.8, end_x, end_y], COLOR_BEND, 0.95);
+    p.line(end_x, end_y, end_x - 2.0, end_y + 2.8, COLOR_BEND, 0.95);
+    p.line(end_x, end_y, end_x + 2.0, end_y + 2.8, COLOR_BEND, 0.95);
+}
+
+fn bend_text(note: &Note) -> Option<String> {
+    note.effects.bend_points.iter().map(|b| b.value).max().map(bend_label)
+}
+
+/// From the middle of a fret number to where lines and curves beside it start.
+fn note_half_width(note: &Note) -> f32 {
+    estimate_text_width(&tab_label(note), TAB_FONT, false) / 2.0 + 1.5
 }
 
 fn vibrato_wave(p: &mut Painter, start: f32, end: f32, y: f32) {

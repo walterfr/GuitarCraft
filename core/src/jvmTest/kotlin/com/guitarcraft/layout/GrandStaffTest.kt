@@ -78,13 +78,15 @@ class GrandStaffTest {
 
     @Test
     fun svgDrawsTwoNotationStavesAndIsTaller() {
-        fun staffLines(svg: String) = Regex("""stroke-width="0\.7"""").findAll(svg).count()
+        // Lines across the whole bar: those of the staves and the strings.
+        fun staffLines(svg: String) = Regex("""<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="\2"""").findAll(svg)
+            .count { it.groupValues[3].toFloat() - it.groupValues[1].toFloat() > 100f }
         fun sysHeight(grand: Boolean) = ScoreVectorRenderer
             .buildDocument(score(grand), 0, true, ScorePageSize.A4).pages.single().systems.single().height
         val plain = ScoreSvgWriter().write(score(grand = false)).decodeToString()
         val grand = ScoreSvgWriter().write(score(grand = true)).decodeToString()
-        assertTrue(staffLines(plain) > 0)
-        assertEquals(2 * staffLines(plain), staffLines(grand))
+        assertEquals(5 + tuning.size, staffLines(plain))
+        assertEquals(2 * 5 + tuning.size, staffLines(grand))
         // one extra clef: the bass clef adds filled dots the single treble staff does not have
         assertTrue(Regex("<circle").findAll(grand).count() > Regex("<circle").findAll(plain).count())
         assertTrue(sysHeight(true) > sysHeight(false))

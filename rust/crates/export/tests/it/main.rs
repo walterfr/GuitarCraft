@@ -222,3 +222,50 @@ fn a_rest_of_the_lower_voice_sits_between_a_low_note_of_the_upper_voice_and_the_
     let tab_top = ops.iter().rev().filter_map(wide).nth(5).unwrap();
     assert!(head_bottom < rest_top && rest_bottom < tab_top, "head to {head_bottom}, rest {rest_top} to {rest_bottom}, tablature from {tab_top}");
 }
+
+fn spans_apart(mut spans: Vec<(f32, f32)>, what: &str) {
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(spans.len() > 1 && spans.windows(2).all(|s| s[0].1 < s[1].0), "{what} overlap: {spans:?}");
+}
+
+#[test]
+fn heads_accidentals_and_fret_numbers_of_sixteenths_stand_apart() {
+    let mut score = quarters(&[&[&[(11, 95), (16, 95), (14, 95), (13, 95)]]]);
+    let beats = &mut score.tracks[0].bars[0].voices[0].beats;
+    beats.iter_mut().for_each(|b| b.duration = guitarcraft_model::Duration::Sixteenth);
+    *beats = beats.iter().cycle().take(16).cloned().collect();
+    let ops = page(&score);
+    let mut sharps = 0;
+    let signs = ops.iter().filter_map(|op| match *op {
+        Op::Oval { cx, rx, .. } => Some((cx - rx, cx + rx)),
+        // A sharp has two short bars, of which the upper one slants above the lower.
+        Op::Beam { x1, x2, y1, y2, .. } if y2 < y1 && (x2 - x1) < 8.0 => {
+            sharps += 1;
+            (sharps % 2 == 1).then_some((x1, x2))
+        }
+        _ => None,
+    });
+    spans_apart(signs.collect(), "heads and accidentals");
+    assert!(sharps > 0);
+    let numbers = ops.iter().filter_map(|op| match op {
+        Op::Text { x, text, font_size, bold: false, .. } if ["11", "16", "14", "13"].contains(&text.as_str()) => {
+            let half = guitarcraft_render::estimate_text_width(text, *font_size, false) / 2.0;
+            Some((x - half, x + half))
+        }
+        _ => None,
+    });
+    spans_apart(numbers.collect(), "fret numbers");
+}
+
+#[test]
+fn the_tablature_shows_the_rhythm_only_without_a_staff_above_it() {
+    let score = quarters(&[&[&[(5, 95), (7, 95), (5, 95), (7, 95)]]]);
+    let strokes_under_tab = |standard| {
+        let ops = &render(&score, 0, standard, PageSize::A4).pages[0];
+        let bottom =
+            ops.iter().filter_map(|op| if let Op::Line { x1, x2, y1, .. } = op { (x2 - x1 > 60.0).then_some(*y1) } else { None }).fold(0.0, f32::max);
+        ops.iter().filter(|op| matches!(op, Op::Line { y1, y2, .. } if y1.max(*y2) > bottom)).count()
+    };
+    assert_eq!(strokes_under_tab(true), 0);
+    assert_eq!(strokes_under_tab(false), 4);
+}

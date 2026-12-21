@@ -7,7 +7,7 @@ use egui::{
     WidgetInfo,
 };
 use guitarcraft_edit::{BeatSelection, ScoreCursor, ScoreEditor};
-use guitarcraft_model::{Bar, Beat, MasterBar, Note, Score, Track};
+use guitarcraft_model::{Bar, Beat, Duration, MasterBar, Note, Score, Track};
 use guitarcraft_notation::legend_summary;
 use guitarcraft_render::{Anchor, BarBox, Op, ScreenPage, ScreenView, TrackStrip, note_head, render_screen};
 use std::cmp::Reverse;
@@ -17,6 +17,8 @@ use std::collections::BTreeSet;
 const PAGE_GAP: f32 = 24.0;
 /// Corners of a drawn ellipse.
 const OVAL_STEPS: usize = 24;
+/// The thinnest line drawn, in points: thinner ones fade.
+const HAIRLINE: f32 = 0.8;
 /// How far below the baseline egui puts the bottom of a text row, per point of font size.
 const BASELINE_DROP: f32 = 0.22;
 /// Width of the draggable right-barline hit target in Design mode.
@@ -424,7 +426,7 @@ impl ScoreView {
             for piece in legend_summary() {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                 let c = rect.center();
-                for op in note_head(piece.note_head, (0.0, 0.0), false, u32::from_be_bytes([0, r, g, b])) {
+                for op in note_head(piece.note_head, (0.0, 0.0), Duration::Quarter, u32::from_be_bytes([0, r, g, b])) {
                     ui.painter().add(shape(&op, c, 1.2));
                 }
                 ui.label(crate::i18n::tr(&piece.short_label));
@@ -674,7 +676,7 @@ impl ScoreView {
             {
                 painter.rect_stroke(beat_rect(bar, beat.x, beat.width, rect.min, z), 2.0, Stroke::new(1.5, AMBER), StrokeKind::Inside);
                 let y = rect.min.y + bar.string_y(c.string) * z;
-                painter.circle_stroke(Pos2::new(rect.min.x + beat.center_x * z, y), 6.0 * z, Stroke::new(2.0, AMBER));
+                painter.circle_stroke(Pos2::new(rect.min.x + beat.center_x * z, y), 7.5 * z, Stroke::new(2.0, AMBER));
             }
         }
     }
@@ -766,7 +768,7 @@ impl ScoreView {
 fn overlaps(op: &Op, seen: &std::ops::RangeInclusive<f32>) -> bool {
     let (from, to) = match op {
         Op::Rect { x, width, .. } => (*x, x + width),
-        Op::Line { x1, x2, .. } => (x1.min(*x2), x1.max(*x2)),
+        Op::Line { x1, x2, .. } | Op::Beam { x1, x2, .. } => (x1.min(*x2), x1.max(*x2)),
         Op::Circle { cx, radius, .. } => (cx - radius, cx + radius),
         Op::Oval { cx, rx, ry, .. } => (cx - rx.max(*ry), cx + rx.max(*ry)),
         Op::Quad { x0, cx, x1, .. } => (x0.min(*cx).min(*x1), x0.max(*cx).max(*x1)),
@@ -835,7 +837,9 @@ fn dark_op(op: &Op) -> Op {
             *f = fill(f);
             *s = stroke(s);
         }
-        Op::Line { color, .. } | Op::Quad { color, .. } | Op::Cubic { color, .. } | Op::Text { color, .. } => *color = dark_color(*color),
+        Op::Line { color, .. } | Op::Beam { color, .. } | Op::Quad { color, .. } | Op::Cubic { color, .. } | Op::Text { color, .. } => {
+            *color = dark_color(*color);
+        }
     }
     op
 }
@@ -872,7 +876,8 @@ fn oval(
 
 fn shape(op: &Op, origin: Pos2, zoom: f32) -> Shape {
     let at = |x: f32, y: f32| origin + Vec2::new(x, y) * zoom;
-    let line = |c: u32, width: f32| Stroke::new(width * zoom, color(c));
+    // Staff lines are thinner than a pixel.
+    let line = |c: u32, width: f32| Stroke::new((width * zoom).max(HAIRLINE), color(c));
     match *op {
         Op::Rect { x, y, width, height, fill, stroke } => RectShape::new(
             Rect::from_min_size(at(x, y), Vec2::new(width, height) * zoom),
@@ -883,6 +888,10 @@ fn shape(op: &Op, origin: Pos2, zoom: f32) -> Shape {
         )
         .into(),
         Op::Line { x1, y1, x2, y2, color: c, width } => Shape::line_segment([at(x1, y1), at(x2, y2)], line(c, width)),
+        Op::Beam { x1, y1, x2, y2, color: c, width } => {
+            let h = width / 2.0;
+            Shape::convex_polygon(vec![at(x1, y1 - h), at(x2, y2 - h), at(x2, y2 + h), at(x1, y1 + h)], color(c), Stroke::NONE)
+        }
         Op::Circle { cx, cy, radius, fill, stroke } => {
             CircleShape { center: at(cx, cy), radius: radius * zoom, fill: fill_of(fill), stroke: stroke_of(stroke, zoom) }.into()
         }

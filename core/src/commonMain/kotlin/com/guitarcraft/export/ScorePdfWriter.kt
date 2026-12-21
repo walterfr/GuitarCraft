@@ -65,7 +65,7 @@ class ScorePdfWriter {
             // White page background
             canvas.drawRect(0f, 0f, pageW.toFloat(), pageH.toFloat(), fillColor = 0xFFFFFF)
             ScoreVectorRenderer.renderPage(
-                canvas = canvas,
+                pointCanvas = canvas,
                 doc = doc,
                 page = doc.pages[p],
                 pageIndex = p,
@@ -156,6 +156,15 @@ private class PdfCanvas(
             .appendAscii(formatCoord(pageHeight - y1)).appendAscii(" m ")
             .appendAscii(formatCoord(x2)).appendByte(' '.code)
             .appendAscii(formatCoord(pageHeight - y2)).appendAscii(" l S\n")
+    }
+
+    override fun drawBeam(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, thickness: Float) {
+        setFillColor(color)
+        val h = thickness / 2f
+        out.appendAscii(formatCoord(x1)).appendByte(' '.code).appendAscii(formatCoord(pageHeight - (y1 - h))).appendAscii(" m ")
+            .appendAscii(formatCoord(x2)).appendByte(' '.code).appendAscii(formatCoord(pageHeight - (y2 - h))).appendAscii(" l ")
+            .appendAscii(formatCoord(x2)).appendByte(' '.code).appendAscii(formatCoord(pageHeight - (y2 + h))).appendAscii(" l ")
+            .appendAscii(formatCoord(x1)).appendByte(' '.code).appendAscii(formatCoord(pageHeight - (y1 + h))).appendAscii(" l h f\n")
     }
 
     override fun drawCircle(
