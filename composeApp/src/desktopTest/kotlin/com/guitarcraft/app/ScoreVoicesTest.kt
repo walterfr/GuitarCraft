@@ -53,7 +53,7 @@ class ScoreVoicesTest {
     private fun fretNumbers(img: BufferedImage): List<Offset> {
         fun row(y: Int) = (0 until img.width).map { img.getRGB(it, y) }
         val paper = img.getRGB(2, 2)
-        fun lineColor(y: Int) = row(y).filter { it != paper }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.value > 300 }?.key
+        fun lineColor(y: Int) = row(y).filter { it != paper }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.value > 100 }?.key
         val lines = (1 until img.height).filter { lineColor(it) != null && lineColor(it - 1) == null }
         return lines.takeLast(6).map { y ->
             val xs = row(y).withIndex().filter { it.value == lineColor(y) }.map { it.index }
