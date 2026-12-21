@@ -516,10 +516,21 @@ internal fun estimateTextWidth(text: String, fontSize: Float, bold: Boolean = fa
     return units * fontSize
 }
 
+/** How far above the notes each row of marks over a system stands, from the nearest up, and the [height] of them all. */
+internal data class MarkRows(
+    val text: Float,
+    val tempo: Float,
+    val ending: Float,
+    val marker: Float,
+    val directions: Float,
+    val height: Float,
+)
+
 internal data class PlacedSystem(
     val systemIndex: Int,
     val yTop: Float,
     val aboveSpace: Float,
+    val rows: MarkRows,
     /** How far the marks above the staff rise to clear the notes. */
     val rise: Float,
     /** How far the tablature moves down to clear the notes. */
@@ -606,7 +617,7 @@ internal object ScoreVectorRenderer {
     private const val NOTATION_STEP = 3.2f
     private const val STAFF_SPACE = NOTATION_STEP * 2f
     private const val NOTATION_HEIGHT = NOTATION_STEP * 8f
-    private const val NOTATION_TO_TAB_GAP = 22f
+    private const val NOTATION_TO_TAB_GAP = 26f
     private const val OCTAVE_SIGN_FONT = 8f
     private const val OCTAVE_SIGN_TREBLE_STEPS = 9.5f
     private const val OCTAVE_SIGN_BASS_STEPS = 6.2f
@@ -614,11 +625,20 @@ internal object ScoreVectorRenderer {
     /** How far notes may reach above the top staff line before the marks there rise. */
     private const val MARKS_FREE = 3f
 
-    /** How far notes may reach below the bottom staff line before the tablature there drops. */
-    private const val TAB_FREE = NOTATION_TO_TAB_GAP - 8f
+    /** Least room between the lowest note and the highest fret number or mark of the tablature, which drops to keep it. */
+    private const val TAB_CLEAR = 4f
     private const val GRAND_STAFF_GAP = 25.6f
-    private const val TAB_LINE_SPACING = 8.5f
-    private const val BELOW_SPACE = 34f
+    private const val TAB_LINE_SPACING = STAFF_SPACE * 1.5f
+    private const val TAB_FONT = 11f
+
+    /** How far over the top tablature line bends end. */
+    private const val BEND_TOP = STAFF_SPACE * 3f
+    private const val BEND_LABEL_ROW = 6.5f
+
+    /** Room under the tablature, and how far under it dynamic marks stand: the tablature alone has the rhythm there. */
+    private const val BELOW_SPACE = 14f
+    private const val BELOW_SPACE_TAB_ONLY = 34f
+
     /** Line widths: staff and string lines, the line at the left of a system, barlines and the thick part of a repeat or final one. */
     private const val STAFF_LINE = 0.35f
     private const val SYSTEM_LINE = 1.15f
@@ -677,12 +697,9 @@ internal object ScoreVectorRenderer {
         floatArrayOf(2f, 2f, -0.05f, 2f, -1.2f, 1.1f, -2f, 0.1f, -2.45f),
     )
 
-    /** How much taller a system with dynamic marks is, and their baseline under the tablature. */
+    /** How much taller a system with dynamic marks is. */
     private const val DYNAMICS_ROW = 10f
-    private const val DYNAMICS_BASELINE = 34f
 
-    /** How far at least a fret number moves right when a lower voice has another one on its string. */
-    private const val TAB_VOICE_SHIFT = 7f
     private const val FOOTER_BOTTOM_PAD = 50f
 
     private const val TITLE_BASELINE = 64f
@@ -742,23 +759,12 @@ internal object ScoreVectorRenderer {
             }
 
             for (sys in systems) {
-                val hasDirectionsOrTempo = sys.bars.any { bar ->
-                    bar.masterBar.directions.isNotEmpty() ||
-                        bar.beats.any { it.beat.automation?.tempoBpm != null }
-                }
-                val hasTopDecorations = hasDirectionsOrTempo || sys.bars.any { bar ->
-                    bar.masterBar.marker != null ||
-                        bar.masterBar.alternateEndingMask != 0 ||
-                        bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
-                }
-                val (rise, drop) = if (showStandard) notesReach(sys.bars, grandStaff) else 0f to 0f
-                val aboveSpace = when {
-                    hasDirectionsOrTempo -> 34f
-                    hasTopDecorations -> 28f
-                    else -> 20f
-                } + rise
+                val (rise, drop) = notesReach(sys.bars, showStandard, grandStaff)
+                val rows = markRows(sys.bars)
+                val aboveSpace = rows.height + rise
+                val belowSpace = if (showStandard) BELOW_SPACE else BELOW_SPACE_TAB_ONLY
                 val hasDynamics = sys.bars.any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in marks } }
-                val sysHeight = aboveSpace + notationBlock + tabHeight + BELOW_SPACE + (if (hasDynamics) DYNAMICS_ROW else 0f) + drop
+                val sysHeight = aboveSpace + notationBlock + tabHeight + belowSpace + (if (hasDynamics) DYNAMICS_ROW else 0f) + drop
 
                 if (currentSystems.isNotEmpty() && cursorY + sysHeight > maxContentY) {
                     pages.add(ScorePagePlan(currentSystems))
@@ -777,6 +783,7 @@ internal object ScoreVectorRenderer {
                         systemIndex = sys.systemIndex,
                         yTop = cursorY,
                         aboveSpace = aboveSpace,
+                        rows = rows,
                         rise = rise,
                         drop = drop,
                         height = sysHeight,
@@ -809,19 +816,49 @@ internal object ScoreVectorRenderer {
     }
 
     /**
-     * How far the notes of [bars] reach above the top staff line past what the marks there leave free, and below the
-     * bottom one past what the tablature leaves free: they are drawn with the top line at 0, at a scale of 1, and their
-     * outermost ink is taken.
+     * How far the notes of [bars] reach above the top line past what the marks there leave free, and below the bottom staff
+     * line past what the tablature leaves free: they are drawn with the top line at 0, at a scale of 1, and their outermost
+     * ink is taken.
      */
-    private fun notesReach(bars: List<BarLayout>, grandStaff: Boolean): Pair<Float, Float> {
-        val ink = InkExtent()
+    private fun notesReach(bars: List<BarLayout>, showStandard: Boolean, grandStaff: Boolean): Pair<Float, Float> {
+        if (!showStandard) return (bars.maxOfOrNull { tabReach(it) } ?: MARKS_FREE) - MARKS_FREE to 0f
+        var rise = 0f
+        var drop = 0f
         val bassTop = NOTATION_HEIGHT + GRAND_STAFF_GAP
+        val notationBottom = (if (grandStaff) bassTop else 0f) + NOTATION_HEIGHT
         for (bar in bars) {
+            val ink = InkExtent()
             drawStandardNotationBar(ink, if (grandStaff) bar.onStaff(bass = false) else bar, 0f, 1f, 4f * NOTATION_STEP, grandStaff)
             if (grandStaff) drawStandardNotationBar(ink, bar.onStaff(bass = true), 0f, 1f, bassTop + 4f * NOTATION_STEP, true)
+            rise = max(rise, -ink.top - MARKS_FREE)
+            drop = max(drop, ink.bottom - notationBottom + tabReach(bar) + TAB_CLEAR - NOTATION_TO_TAB_GAP)
         }
-        val notationBottom = (if (grandStaff) bassTop else 0f) + NOTATION_HEIGHT
-        return max(-ink.top - MARKS_FREE, 0f) to max(ink.bottom - notationBottom - TAB_FREE, 0f)
+        return rise to drop
+    }
+
+    /** How far fret numbers, hammer-ons and bends reach above the top tablature line. */
+    private fun tabReach(bar: BarLayout): Float = bar.voices().flatMap { it.beats }.maxOfOrNull { bl ->
+        val bends = bl.notes.mapNotNull { bendLabel(it.note) }.distinct().size
+        when {
+            bends > 0 -> BEND_TOP + 6f + (bends - 1) * BEND_LABEL_ROW
+            bl.notes.any { it.note.string == 1 && it.note.effects.hammerOnPullOff } -> 13f
+            else -> 4f
+        }
+    } ?: 4f
+
+    /** Stacks the rows of marks above the staff that [bars] have. */
+    private fun markRows(bars: List<BarLayout>): MarkRows {
+        // Over the bar numbers, palm mutes and vibrato.
+        var y = 15f
+        fun row(height: Float, shown: (BarLayout) -> Boolean): Float = y.also { if (bars.any(shown)) y += height }
+        return MarkRows(
+            text = row(10f) { bar -> bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() } },
+            tempo = row(10f) { bar -> bar.beats.any { it.beat.automation?.tempoBpm != null } },
+            ending = row(14f) { it.masterBar.alternateEndingMask != 0 },
+            marker = row(11f) { it.masterBar.marker != null },
+            directions = row(13f) { it.masterBar.directions.isNotEmpty() },
+            height = y + 6f,
+        )
     }
 
     fun renderPage(
@@ -963,6 +1000,7 @@ internal object ScoreVectorRenderer {
                 barX = barX,
                 barEndX = barEndX,
                 staffTop = marksTop,
+                rows = sys.rows,
                 notationTop = notationTop,
                 notationMid = notationMid,
                 bassTop = bassTop,
@@ -1003,6 +1041,8 @@ internal object ScoreVectorRenderer {
                 idxInSys = idxInSys,
                 xScale = sys.xScale,
                 stringCount = doc.tabStringCount,
+                showStandardNotation = showStd,
+                rows = sys.rows,
                 staffTop = marksTop,
                 tabTop = tabTop,
                 tabBottom = tabBottom,
@@ -1011,7 +1051,7 @@ internal object ScoreVectorRenderer {
             for (bl in bar.beats) {
                 val mark = doc.dynamicMarks[bar.barIndex to bl.beatIndex] ?: continue
                 val x = barX + bl.xInBar * sys.xScale + 4.5f * sys.xScale
-                canvas.drawText(x, tabBottom + DYNAMICS_BASELINE, mark, 8f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
+                canvas.drawText(x, tabBottom + (if (showStd) BELOW_SPACE else BELOW_SPACE_TAB_ONLY), mark, 8f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
             }
         }
     }
@@ -1052,14 +1092,13 @@ internal object ScoreVectorRenderer {
         }
 
         val tabMidY = (tabTop + tabBottom) / 2f
-        val letters = listOf("T", "A", "B")
-        for (i in letters.indices) {
-            val ly = tabMidY - 7f + i * 9f
+        val pitch = max((tabBottom - tabTop) * 0.26f, 6f)
+        for ((i, letter) in listOf("T", "A", "B").withIndex()) {
             canvas.drawText(
-                x = MARGIN_X + 7.5f * xScale,
-                baselineY = ly,
-                text = letters[i],
-                fontSize = 7.5f,
+                x = MARGIN_X + 11f * xScale,
+                baselineY = tabMidY + (i - 1) * pitch + pitch * 0.38f,
+                text = letter,
+                fontSize = pitch * 1.05f,
                 bold = true,
                 color = COLOR_MUTED,
                 anchor = TextAnchor.CENTER,
@@ -1174,6 +1213,7 @@ internal object ScoreVectorRenderer {
         barX: Float,
         barEndX: Float,
         staffTop: Float,
+        rows: MarkRows,
         notationTop: Float,
         notationMid: Float,
         bassTop: Float?,
@@ -1181,18 +1221,19 @@ internal object ScoreVectorRenderer {
         tabBottom: Float,
     ) {
         canvas.drawText(
-            x = barX + 2f,
-            baselineY = staffTop - 5f,
+            x = barX,
+            baselineY = staffTop - 4f,
             text = "${bar.barIndex + 1}",
-            fontSize = 7f,
+            fontSize = 8f,
             color = COLOR_MUTED,
+            anchor = TextAnchor.CENTER,
         )
 
         val marker = bar.masterBar.marker?.title
         if (!marker.isNullOrBlank()) {
             canvas.drawText(
                 x = barX + 18f,
-                baselineY = staffTop - 15f,
+                baselineY = staffTop - rows.marker,
                 text = marker.take(28),
                 fontSize = 8f,
                 bold = true,
@@ -1203,7 +1244,7 @@ internal object ScoreVectorRenderer {
         if (bar.masterBar.directions.isNotEmpty()) {
             var leftDirX = barX + 2f
             var rightDirX = barEndX - 2f
-            val dirBaselineY = staffTop - 24f
+            val dirBaselineY = staffTop - rows.directions - 3f
             for (dir in bar.masterBar.directions) {
                 val dirText = when {
                     dir.symbol.isNotBlank() && dir.label.isNotBlank() && dir.symbol != dir.label -> "${dir.symbol} ${dir.label}"
@@ -1248,10 +1289,10 @@ internal object ScoreVectorRenderer {
                 .filter { (bar.masterBar.alternateEndingMask and (1 shl (it - 1))) != 0 }
                 .joinToString(", ") { "$it." }
             if (endings.isNotEmpty()) {
-                val bracketY = staffTop - 16f
+                val bracketY = staffTop - rows.ending - 9f
                 canvas.drawLine(barX, bracketY, barX, bracketY + 7f, COLOR_BARLINE, 0.9f)
                 canvas.drawLine(barX, bracketY, max(barX + 10f, barEndX - 3f), bracketY, COLOR_BARLINE, 0.9f)
-                canvas.drawText(barX + 3f, bracketY + 7f, endings, 7.5f, bold = true, color = COLOR_TEXT)
+                canvas.drawText(barX + 3f, bracketY + 8f, endings, 7.5f, bold = true, color = COLOR_TEXT)
             }
         }
 
@@ -1373,8 +1414,8 @@ internal object ScoreVectorRenderer {
             repeat(barEndX, -1f)
             if (masterBar.repeatCount > 1) {
                 canvas.drawText(
-                    x = barEndX - 2f,
-                    baselineY = marksTop - 5f,
+                    x = barEndX - 8f,
+                    baselineY = marksTop - 4f,
                     text = "x${masterBar.repeatCount}",
                     fontSize = 7.5f,
                     bold = true,
@@ -1737,40 +1778,47 @@ internal object ScoreVectorRenderer {
         idxInSys: Int,
         xScale: Float,
         stringCount: Int,
+        showStandardNotation: Boolean,
+        rows: MarkRows,
         staffTop: Float,
         tabTop: Float,
         tabBottom: Float,
     ) {
         val barOriginX = MARGIN_X + bar.x * xScale
         val voices = bar.voices()
-        // Voice 1 has the rhythm marks; when it plays nothing, the lowest voice that does.
-        val rhythm = voices.firstOrNull { it.plays() } ?: voices.first()
+        // The staff has the rhythm; without it voice 1 does, or when that plays nothing, the lowest voice that does.
+        val rhythm = if (showStandardNotation) null else voices.firstOrNull { it.plays() } ?: voices.first()
         for (voice in voices) {
             for (bl in voice.beats) {
                 if (voice.voiceIndex == 0) {
-                    drawTabBeatTexts(canvas, bl, barOriginX + bl.xInBar * xScale, staffTop)
+                    drawTabBeatTexts(canvas, bl, barOriginX + bl.xInBar * xScale, staffTop, rows)
                 } else if (!bl.plays()) {
                     continue
                 }
+                if (showStandardNotation && bl.beat.isRest) {
+                    drawTabMarks(canvas, bl, barOriginX + bl.xInBar * xScale, xScale, staffTop)
+                    continue
+                }
                 drawTabBeat(canvas, voice.voiceIndex, bl, systemBars, idxInSys, xScale, stringCount, staffTop, tabTop, tabBottom)
-                if (voice.voiceIndex == rhythm.voiceIndex && bl.plays()) {
+                if (voice.voiceIndex == rhythm?.voiceIndex && bl.plays()) {
                     drawTabStem(canvas, voice, bl, barOriginX + bl.xInBar * xScale + 4.5f * xScale, tabBottom)
                 }
             }
         }
 
+        if (rhythm == null) return
         drawTabBeamGroups(canvas, rhythm, barOriginX, xScale, tabBottom)
         drawTupletBrackets(canvas, rhythm, barOriginX, xScale, tabBottom + 25f)
     }
 
     /** Chord name or text, and tempo, above a beat. */
-    private fun drawTabBeatTexts(canvas: ScoreCanvas, bl: BeatLayout, beatX: Float, staffTop: Float) {
+    private fun drawTabBeatTexts(canvas: ScoreCanvas, bl: BeatLayout, beatX: Float, staffTop: Float, rows: MarkRows) {
         val beat = bl.beat
         val chordOrText = beat.chordName?.takeIf { it.isNotBlank() } ?: beat.text?.takeIf { it.isNotBlank() }
         if (chordOrText != null) {
             canvas.drawText(
                 x = beatX,
-                baselineY = staffTop - 13f,
+                baselineY = staffTop - rows.text,
                 text = chordOrText.take(16),
                 fontSize = 8f,
                 bold = true,
@@ -1780,15 +1828,26 @@ internal object ScoreVectorRenderer {
 
         val tempoBpm = beat.automation?.tempoBpm
         if (tempoBpm != null && tempoBpm > 0) {
-            val tempoBaselineY = if (chordOrText != null) staffTop - 22f else staffTop - 13f
             canvas.drawText(
                 x = beatX,
-                baselineY = tempoBaselineY,
+                baselineY = staffTop - rows.tempo,
                 text = "$tempoBpm bpm",
                 fontSize = 7.2f,
                 bold = true,
                 color = COLOR_ACCENT,
             )
+        }
+    }
+
+    /** Palm mute and vibrato over a beat. */
+    private fun drawTabMarks(canvas: ScoreCanvas, bl: BeatLayout, beatX: Float, xScale: Float, staffTop: Float) {
+        val hasPalmMute = bl.notes.any { it.note.effects.palmMute }
+        if (hasPalmMute) {
+            canvas.drawText(beatX, staffTop - 4f, "P.M.", 6.5f, bold = true, color = COLOR_ARTICULATION)
+        }
+        if (bl.beat.effects.vibrato || bl.notes.any { it.note.effects.vibrato }) {
+            val vibY = staffTop - (if (hasPalmMute) 10.8f else 4.5f)
+            drawVibratoWave(canvas, beatX, beatX + max(11f, bl.width * xScale * 0.7f), vibY)
         }
     }
 
@@ -1810,15 +1869,7 @@ internal object ScoreVectorRenderer {
         val beatX = barOriginX + bl.xInBar * xScale
         val beatCenterX = beatX + 4.5f * xScale
 
-        val hasPalmMute = bl.notes.any { it.note.effects.palmMute }
-        val hasVibrato = beat.effects.vibrato || bl.notes.any { it.note.effects.vibrato }
-        if (hasPalmMute) {
-            canvas.drawText(beatX, staffTop - 4f, "P.M.", 6.5f, bold = true, color = COLOR_ARTICULATION)
-        }
-        if (hasVibrato) {
-            val vibY = staffTop - (if (hasPalmMute) 10.5f else 4.5f)
-            drawVibratoWave(canvas, beatX, beatX + max(11f, bl.width * xScale * 0.7f), vibY)
-        }
+        drawTabMarks(canvas, bl, beatX, xScale, staffTop)
 
         if (beat.isRest) {
             // The numbers another voice plays at that time would run into the rest.
@@ -1837,15 +1888,15 @@ internal object ScoreVectorRenderer {
 
         if (beat.isEmpty) return
 
-        val fontSize = 7.8f
+        val bendLabels = mutableListOf<String>()
         for (nl in bl.notes) {
             val note = nl.note
             if (note.string !in 1..stringCount) continue
             val ny = tabTop + (note.string - 1) * TAB_LINE_SPACING
             val label = formatTabNoteLabel(note)
-            val labelW = estimateTextWidth(label, fontSize, bold = true)
-            val maskW = labelW + 2.8f
-            val maskH = 7.4f
+            val labelW = estimateTextWidth(label, TAB_FONT)
+            val noteHalf = labelW / 2f + 1.5f
+            val maskW = labelW + 3.8f
             val noteColor = if (note.isGhost) COLOR_MUTED else COLOR_TEXT
             val noteCenterX = beatCenterX + tabShift(bar, voiceIndex, bl, note, xScale)
 
@@ -1853,52 +1904,58 @@ internal object ScoreVectorRenderer {
             if (lowerVoiceNote(bar, voiceIndex, bl, note.string, xScale)?.fret != note.fret) {
                 canvas.drawRect(
                     x = noteCenterX - maskW / 2f,
-                    y = ny - maskH / 2f,
+                    y = ny - 1f,
                     width = maskW,
-                    height = maskH,
+                    height = 2f,
                     fillColor = COLOR_BG,
                 )
                 canvas.drawText(
                     x = noteCenterX,
-                    baselineY = ny + 2.7f,
+                    baselineY = ny + 3.9f,
                     text = label,
-                    fontSize = fontSize,
-                    bold = true,
+                    fontSize = TAB_FONT,
                     color = noteColor,
                     anchor = TextAnchor.CENTER,
                 )
             }
 
-            val noteRightX = noteCenterX + labelW / 2f + 1.5f
-            if (note.effects.bendPoints.isNotEmpty()) {
-                drawBend(canvas, note, noteRightX, ny)
+            val noteRightX = noteCenterX + noteHalf
+            bendLabel(note)?.let { text ->
+                drawBend(canvas, noteRightX, ny, tabTop - BEND_TOP)
+                if (text !in bendLabels) {
+                    val labelY = tabTop - BEND_TOP - 1.5f - bendLabels.size * BEND_LABEL_ROW
+                    canvas.drawText(noteRightX + 7.5f, labelY, text, 6.0f, bold = true, color = COLOR_BEND, anchor = TextAnchor.CENTER)
+                    bendLabels.add(text)
+                }
             }
 
             if (note.effects.slideTypes.isNotEmpty()) {
-                drawSlide(canvas, note, bl, bar, voiceIndex, barOriginX, xScale, noteRightX, ny)
+                drawSlide(canvas, note, bl, bar, voiceIndex, barOriginX, xScale, noteCenterX - noteHalf, noteRightX, ny)
             }
 
             if (note.isTied) {
-                val prevX = findAdjacentBeatNote(systemBars, idxInSys, voiceIndex, bl.beatIndex, note.string, forward = false, xScale = xScale)?.second
-                val targetY = ny - 3.2f
-                if (prevX != null) {
-                    canvas.drawQuadCurve(prevX + 3.2f, targetY, (prevX + noteCenterX) / 2f, targetY - 4.5f, noteCenterX - 3.2f, targetY, COLOR_ARTICULATION, 0.85f)
-                } else {
-                    canvas.drawQuadCurve(noteCenterX - 10f, targetY - 2f, noteCenterX - 6f, targetY - 4.5f, noteCenterX - 3.2f, targetY, COLOR_ARTICULATION, 0.85f)
-                }
+                val previous = findAdjacentBeatNote(systemBars, idxInSys, voiceIndex, bl.beatIndex, note.string, forward = false, xScale = xScale)
+                val targetY = ny - 2.5f
+                val endX = noteCenterX - noteHalf
+                val fromX = previous?.let { (from, x) -> x + noteHalfWidth(from) } ?: (endX - 8f)
+                canvas.drawQuadCurve(fromX, targetY, (fromX + endX) / 2f, targetY - 5f, endX, targetY, COLOR_ARTICULATION, 0.85f)
             }
 
             if (note.effects.hammerOnPullOff) {
                 val nextNote = findAdjacentBeatNote(systemBars, idxInSys, voiceIndex, bl.beatIndex, note.string, forward = true, xScale = xScale)
-                val arcY = ny - 3.5f
-                val endX = nextNote?.second?.minus(3.2f) ?: (noteCenterX + 12f)
-                val midX = (noteCenterX + 3.2f + endX) / 2f
-                canvas.drawQuadCurve(noteCenterX + 3.2f, arcY, midX, arcY - 5f, endX, arcY, COLOR_ACCENT, 0.85f)
+                val arcY = ny - 2.5f
+                val endX = nextNote?.let { (to, x) -> x - noteHalfWidth(to) } ?: (noteRightX + 9f)
+                val midX = (noteRightX + endX) / 2f
+                canvas.drawQuadCurve(noteRightX, arcY, midX, arcY - 5f, endX, arcY, COLOR_ACCENT, 0.85f)
                 val hopoLabel = when {
                     nextNote == null -> "H/P"
                     nextNote.first.fret > note.fret -> "H"
                     nextNote.first.fret < note.fret -> "P"
                     else -> "H/P"
+                }
+                if (note.string > 1) {
+                    val lineGap = estimateTextWidth(hopoLabel, 6f, bold = true) + 2f
+                    canvas.drawRect(midX - lineGap / 2f, ny - TAB_LINE_SPACING - 1f, lineGap, 2f, fillColor = COLOR_BG)
                 }
                 canvas.drawText(midX, arcY - 4f, hopoLabel, 6f, bold = true, color = COLOR_ACCENT, anchor = TextAnchor.CENTER)
             }
@@ -2001,15 +2058,12 @@ internal object ScoreVectorRenderer {
         canvas.drawText(midX, y + fontSize * 0.35f, label, fontSize, bold = true, color = COLOR_MUTED, anchor = TextAnchor.CENTER)
     }
 
-    private fun drawBend(canvas: ScoreCanvas, note: Note, startX: Float, startY: Float) {
-        val maxVal = note.effects.bendPoints.maxOfOrNull { it.value } ?: 100
-        val label = formatBendValue(maxVal)
+    /** An arrow from beside a fret number up to [endY]. */
+    private fun drawBend(canvas: ScoreCanvas, startX: Float, startY: Float, endY: Float) {
         val endX = startX + 7.5f
-        val endY = startY - 9f
-        canvas.drawQuadCurve(startX, startY, startX + 6.8f, startY - 0.8f, endX, endY, COLOR_BEND, 0.95f)
-        canvas.drawLine(endX, endY, endX - 2.0f, endY + 2.5f, COLOR_BEND, 0.95f)
-        canvas.drawLine(endX, endY, endX + 2.0f, endY + 2.5f, COLOR_BEND, 0.95f)
-        canvas.drawText(endX, endY - 1.5f, label, 6.0f, bold = true, color = COLOR_BEND, anchor = TextAnchor.CENTER)
+        canvas.drawQuadCurve(startX, startY, endX - 0.4f, startY - 0.8f, endX, endY, COLOR_BEND, 0.95f)
+        canvas.drawLine(endX, endY, endX - 2.0f, endY + 2.8f, COLOR_BEND, 0.95f)
+        canvas.drawLine(endX, endY, endX + 2.0f, endY + 2.8f, COLOR_BEND, 0.95f)
     }
 
     private fun drawSlide(
@@ -2020,6 +2074,7 @@ internal object ScoreVectorRenderer {
         voiceIndex: Int,
         barOriginX: Float,
         xScale: Float,
+        noteLeftX: Float,
         noteRightX: Float,
         ny: Float,
     ) {
@@ -2029,19 +2084,17 @@ internal object ScoreVectorRenderer {
         val nextNote = nextBeat?.notes?.firstOrNull { it.note.string == note.string }
 
         if (isConnecting && nextBeat != null && nextNote != null) {
-            val nextW = estimateTextWidth(formatTabNoteLabel(nextNote.note), 7.8f, bold = true)
             val nextShift = tabShift(bar, voiceIndex, nextBeat, nextNote.note, xScale)
-            val endX = (barOriginX + nextBeat.xInBar * xScale + 4.5f * xScale + nextShift - nextW / 2f - 1.5f).coerceAtLeast(noteRightX + 3f)
+            val endX = (barOriginX + nextBeat.xInBar * xScale + 4.5f * xScale + nextShift - noteHalfWidth(nextNote.note)).coerceAtLeast(noteRightX + 3f)
             val deltaY = when {
-                nextNote.note.fret > note.fret -> -2.8f
-                nextNote.note.fret < note.fret -> 2.8f
+                nextNote.note.fret > note.fret -> -3.6f
+                nextNote.note.fret < note.fret -> 3.6f
                 else -> 0f
             }
             canvas.drawLine(noteRightX, ny - deltaY * 0.5f, endX, ny + deltaY * 0.5f, COLOR_ARTICULATION, 0.95f)
         } else {
             val slope = if (SlideType.OUT_UP in types || SlideType.IN_BELOW in types) -3f else 3f
-            val offsetX = if (SlideType.IN_BELOW in types || SlideType.IN_ABOVE in types) -10f else 1.5f
-            val sx = noteRightX + offsetX
+            val sx = if (SlideType.IN_BELOW in types || SlideType.IN_ABOVE in types) noteLeftX - 6.5f else noteRightX
             val ex = sx + 6.5f
             canvas.drawLine(sx, ny - slope, ex, ny + slope, COLOR_ARTICULATION, 0.95f)
         }
@@ -2071,9 +2124,11 @@ internal object ScoreVectorRenderer {
     private fun tabShift(bar: BarLayout, voiceIndex: Int, bl: BeatLayout, note: Note, xScale: Float): Float {
         val lower = lowerVoiceNote(bar, voiceIndex, bl, note.string, xScale)
         if (lower == null || lower.fret == note.fret) return 0f
-        val widths = estimateTextWidth(formatTabNoteLabel(lower), 7.8f, bold = true) + estimateTextWidth(formatTabNoteLabel(note), 7.8f, bold = true)
-        return maxOf(TAB_VOICE_SHIFT, widths / 2f + 1.6f)
+        return noteHalfWidth(lower) + noteHalfWidth(note)
     }
+
+    /** From the middle of a fret number to where lines and curves beside it start. */
+    private fun noteHalfWidth(note: Note): Float = estimateTextWidth(formatTabNoteLabel(note), TAB_FONT) / 2f + 1.5f
 
     /** The note on [stringNumber] in the beat of the same voice before or after this one, in this bar or the next one over. */
     private fun findAdjacentBeatNote(
@@ -2106,6 +2161,8 @@ internal object ScoreVectorRenderer {
         note.effects.harmonic != null -> "<${note.fret}>"
         else -> note.fret.toString()
     }
+
+    private fun bendLabel(note: Note): String? = note.effects.bendPoints.maxOfOrNull { it.value }?.let { formatBendValue(it) }
 
     private fun formatBendValue(value: Int): String = when (value) {
         25 -> "1/4"

@@ -17,6 +17,9 @@ Tags `v2.4.0-alpha.1` and `v2.4.0-alpha.2` mark the Rust app's pre-releases (wor
 - **Track bar (Rust):** the Tracks page (`F8`) replaces the global view and the mixer: a row per track with visibility, mute, solo and volume, and a cell per bar in the track's colour, with section names, drag and keyboard selection of whole bars, and tracks hidden or shown in the multi-track score.
 - **Rust `guitarcraft-cli`:** `dump-score`, `info`, `convert` (`.gp .musicxml .mid .wav .txt .svg .pdf .png`), `commands`, `edit`, `play`, `mcp` and `--version`.
 
+### Changed
+- **Score pages:** SVG, PDF, PNG and print (Kotlin and Rust) hold more music on a page, under a centred title. Staff lines are thin, each staff has its own barlines, and heads, stems, beams, clefs, time signatures, rests and accidentals are larger and drawn in proportion. Fret numbers are plain and stand in a break of their line, the rhythm shows under the tablature only when there is no staff above it, tuplets are marked on the staff, bends end above the tablature, and the marks over a system stand in rows that do not overlap. The Rust score view shows the same drawing.
+
 ### Fixed
 - **`.gp` files in Guitar Pro 8 (Kotlin and Rust):** files with a drum track crashed it, and the others opened with a one-line staff, wrong written pitch and no title or section names. Both writers now use the older (version 6) track form that it opened in our tests, with clefs, sounding transposition, text in CDATA, drum sounds as element and variation, and channels counted from 0. Hammer-ons and ties name both notes, grace notes are also written as a beat of their own, and left hand fingers as letters. What that form does not store (drum strings, drum keys without a sound of their own) goes to `GcTuning` and `GcDrum`. Older GuitarCraft `.gp` files open as before.
 - Saving a GP3, GP4 or GP5 score as `.gp` keeps the instrument of each track (both apps); it was taken by track position instead of by port and channel.

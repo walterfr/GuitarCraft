@@ -329,6 +329,24 @@ mod tests {
     }
 
     #[test]
+    fn the_cursor_place_of_every_note_is_where_its_number_is_drawn() {
+        let score = band();
+        for all_tracks in [false, true] {
+            let view = ScreenView { track: 0, all_tracks, standard: true, horizontal: false, multirests: false, chord_diagrams: false };
+            for page in render_screen(&score, view, &BTreeSet::new()) {
+                for (strip, bar) in page.strips.iter().flat_map(|s| s.bars.iter().map(move |b| (s, b))) {
+                    let beats = &score.tracks[strip.track_index].bars[bar.bar_index].voices[0].beats;
+                    for note in bar.beats.iter().flat_map(|b| beats[b.beat_index].notes.iter().map(move |n| (b.center_x, n.string))) {
+                        let (x, y) = (note.0, bar.string_y(note.1));
+                        let drawn = |op: &Op| matches!(op, Op::Text { x: tx, baseline_y, font_size, .. } if (tx - x).abs() < 0.1 && (y..y + font_size / 2.0).contains(baseline_y));
+                        assert!(page.ops.iter().any(drawn), "bar {} string {}", bar.bar_index, note.1);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_horizontal_view_is_one_system_with_every_bar_in_order() {
         let score = band();
         for all_tracks in [false, true] {
