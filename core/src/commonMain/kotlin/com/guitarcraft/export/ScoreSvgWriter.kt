@@ -1846,7 +1846,7 @@ internal object ScoreVectorRenderer {
             canvas.drawText(beatX, staffTop - 4f, "P.M.", 6.5f, bold = true, color = COLOR_ARTICULATION)
         }
         if (bl.beat.effects.vibrato || bl.notes.any { it.note.effects.vibrato }) {
-            val vibY = staffTop - (if (hasPalmMute) 10.8f else 4.5f)
+            val vibY = staffTop - (if (hasPalmMute) 10.8f else 6f)
             drawVibratoWave(canvas, beatX, beatX + max(11f, bl.width * xScale * 0.7f), vibY)
         }
     }

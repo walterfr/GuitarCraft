@@ -1644,7 +1644,7 @@ impl<'a> Tab<'_, 'a> {
             p.text(beat_x, self.st.marks - 4.0, "P.M.", 6.5, bold(COLOR_ARTICULATION));
         }
         if beat.effects.vibrato || bl.notes.iter().any(|n| n.note.effects.vibrato) {
-            let y = self.st.marks - if palm_mute { 10.8 } else { 4.5 };
+            let y = self.st.marks - if palm_mute { 10.8 } else { 6.0 };
             vibrato_wave(p, beat_x, beat_x + 11.0f32.max(bl.width * self.x_scale * 0.7), y);
         }
         if beat.is_rest && self.standard {

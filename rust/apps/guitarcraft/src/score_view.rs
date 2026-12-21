@@ -661,7 +661,7 @@ impl ScoreView {
             {
                 painter.rect_stroke(beat_rect(bar, beat.x, beat.width, rect.min, z), 2.0, Stroke::new(1.5, AMBER), StrokeKind::Inside);
                 let y = rect.min.y + bar.string_y(c.string) * z;
-                painter.circle_stroke(Pos2::new(rect.min.x + beat.center_x * z, y), 6.0 * z, Stroke::new(2.0, AMBER));
+                painter.circle_stroke(Pos2::new(rect.min.x + beat.center_x * z, y), 7.5 * z, Stroke::new(2.0, AMBER));
             }
         }
     }
