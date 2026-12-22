@@ -89,6 +89,55 @@ class GpifTrackFormTest {
         assertEquals(skipping.lyrics, saved(score.copy(tracks = listOf(skipping))).tracks[0].lyrics)
     }
 
+    private fun bent(points: List<BendPoint>): Score {
+        val note = Note(1, 5, effects = NoteEffects(bendPoints = points))
+        val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64), bars = listOf(Bar(0, listOf(Voice(listOf(Beat(notes = listOf(note))))))))
+        return Score(masterBars = listOf(MasterBar(0)), tracks = listOf(track))
+    }
+
+    private fun Score.bend() = noteList().single().effects.bendPoints
+
+    private fun points(vararg points: Pair<Int, Int>) = points.map { (position, value) -> BendPoint(position, value) }
+
+    /** Offsets of the format go to 100. Ours go to 60 unless one is larger, and come back from GcBendPoints as they were. */
+    @Test
+    fun bendsAreWrittenOnTheScaleOfTheFormat() {
+        fun written(points: List<BendPoint>): Map<String, String?> {
+            assertEquals(points, saved(bent(points)).bend())
+            val bend = xml(bent(points)).child("Notes")!!.children.single().properties()
+            return bend.entries.associate { (name, el) -> name!!.removePrefix("Bend") to el.childText("Float")?.removeSuffix(".0") }
+        }
+        // Up to a full tone and held, as GP5 files have it.
+        val held = written(points(0 to 0, 30 to 100, 60 to 100))
+        assertEquals(listOf("0", "0", "50", "100"), listOf("OriginOffset", "OriginValue", "DestinationOffset", "DestinationValue").map { held[it] })
+        assertTrue("MiddleValue" !in held)
+        val release = written(points(0 to 0, 15 to 100, 30 to 100, 45 to 0, 60 to 0))
+        assertEquals(listOf("25", "50", "100", "75", "0"), listOf("MiddleOffset1", "MiddleOffset2", "MiddleValue", "DestinationOffset", "DestinationValue").map { release[it] })
+        assertEquals("40", written(points(0 to 0, 40 to 100, 100 to 0))["MiddleOffset1"])
+        written(points(0 to 50, 5 to 0, 10 to 100, 15 to 0, 20 to 100, 90 to 25))
+    }
+
+    @Test
+    fun bendsOfOtherProgramsAndOfOlderGuitarCraftFiles() {
+        val gpif = GpifWriter().write(bent(points(0 to 0, 100 to 0))).decodeToString()
+        fun read(vararg numbers: Pair<String, String>): List<BendPoint> {
+            val bend = numbers.joinToString("") { (name, value) -> "<Property name=\"Bend$name\"><Float>$value</Float></Property>" }
+            val text = gpif.replace(Regex("<Property name=\"(Bend[A-Z]|GcBend).*"), "").replace("</Properties>\n    </Note>", "$bend</Properties></Note>")
+            return GpifReader().read(text.encodeToByteArray()).bend()
+        }
+        val up = arrayOf("OriginValue" to "0", "MiddleOffset1" to "12", "MiddleOffset2" to "12", "DestinationValue" to "100")
+        // Held to the end of the note, which also tells that the offsets go to 100.
+        assertEquals(points(0 to 0, 25 to 100, 100 to 100), read(*up, "DestinationOffset" to "25"))
+        assertEquals(points(0 to 0, 12 to 50, 25 to 100, 100 to 100), read(*up, "MiddleValue" to "50", "DestinationOffset" to "25"))
+        // The middle of a short bend lies past its end: not a point of the curve.
+        assertEquals(points(0 to 0, 8 to 100, 100 to 100), read(*up, "MiddleValue" to "50", "DestinationOffset" to "8"))
+        assertEquals(points(0 to 100, 99 to 0), read("OriginValue" to "100", "DestinationValue" to "0", "DestinationOffset" to "99"))
+        assertEquals(emptyList(), read())
+        // Written by GuitarCraft before GcBendPoints: the points of a GP5 file, 0 to 60.
+        val old = arrayOf("OriginOffset" to "0.0", "OriginValue" to "0.0", "DestinationOffset" to "60.0", "DestinationValue" to "100.0")
+        assertEquals(points(0 to 0, 60 to 100), read(*old))
+    }
+
     @Test
     fun syllablesOfTheBeatsWinOverTheTextOfTheTrack() {
         val bars = List(3) { Bar(it, listOf(Voice(List(2) { Beat(notes = listOf(Note(1, 0))) }))) }

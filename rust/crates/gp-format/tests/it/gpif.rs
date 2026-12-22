@@ -114,6 +114,62 @@ fn both_jump_spellings_and_chord_working_sets_are_read() {
     }
 }
 
+fn bent(points: &[(i32, i32)]) -> Score {
+    let mut note = Note { string: 1, fret: 5, ..Note::default() };
+    note.effects.bend_points = points.iter().map(|&(position, value)| BendPoint { position, value, vibrato: false }).collect();
+    let bars = vec![Bar { master_bar_index: 0, voices: vec![Voice { beats: vec![beat(note)] }] }];
+    one_track(Track { strings: vec![64], bars, ..Track::default() }, 1)
+}
+
+fn bend_of(gpif: &str) -> Vec<(i32, i32)> {
+    let score = read_gpif(gpif.as_bytes()).unwrap();
+    score.tracks[0].bars[0].voices[0].beats[0].notes[0].effects.bend_points.iter().map(|p| (p.position, p.value)).collect()
+}
+
+/// Offsets of the format go to 100. Ours go to 60 unless one is larger, and come back from `GcBendPoints` as they were.
+#[test]
+fn bends_are_written_on_the_scale_of_the_format() {
+    let check = |points: &[(i32, i32)], written: &[(&str, i32)]| {
+        let gpif = write_gpif(&bent(points));
+        assert_eq!(bend_of(&gpif), points);
+        for (name, value) in written {
+            assert!(gpif.contains(&format!("\"Bend{name}\"><Float>{value}.0<")), "{name} of {points:?}");
+        }
+        gpif
+    };
+    // Up to a full tone and held, as GP5 files have it.
+    let held = check(&[(0, 0), (30, 100), (60, 100)], &[("OriginOffset", 0), ("DestinationOffset", 50), ("DestinationValue", 100)]);
+    assert!(!held.contains("BendMiddle"));
+    let release = [("MiddleOffset1", 25), ("MiddleOffset2", 50), ("MiddleValue", 100), ("DestinationOffset", 75), ("DestinationValue", 0)];
+    check(&[(0, 0), (15, 100), (30, 100), (45, 0), (60, 0)], &release);
+    check(&[(0, 0), (40, 100), (100, 0)], &[("MiddleOffset1", 40)]);
+    check(&[(0, 50), (5, 0), (10, 100), (15, 0), (20, 100), (90, 25)], &[]);
+    check(&[(i32::MIN, 1), (i32::MIN, 1)], &[]);
+}
+
+#[test]
+fn bends_of_other_programs_and_of_older_guitarcraft_files() {
+    let gpif = write_gpif(&bent(&[(0, 0), (100, 0)]));
+    let (before, rest) = gpif.split_once("<Property name=\"BendOriginOffset").unwrap();
+    let after = &rest[rest.find("</Properties>").unwrap()..];
+    let read = |numbers: &[(&str, &str)]| {
+        let bend: String = numbers.iter().map(|(name, value)| format!("<Property name=\"Bend{name}\"><Float>{value}</Float></Property>")).collect();
+        bend_of(&[before, &bend, after].concat())
+    };
+    let up = [("OriginValue", "0"), ("MiddleOffset1", "12"), ("MiddleOffset2", "12"), ("DestinationValue", "100")];
+    let with = |more: &[(&'static str, &'static str)]| read(&[&up[..], more].concat());
+    // Held to the end of the note, which also tells that the offsets go to 100.
+    assert_eq!(with(&[("DestinationOffset", "25")]), [(0, 0), (25, 100), (100, 100)]);
+    assert_eq!(with(&[("MiddleValue", "50"), ("DestinationOffset", "25")]), [(0, 0), (12, 50), (25, 100), (100, 100)]);
+    // The middle of a short bend lies past its end: not a point of the curve.
+    assert_eq!(with(&[("MiddleValue", "50"), ("DestinationOffset", "8")]), [(0, 0), (8, 100), (100, 100)]);
+    assert_eq!(read(&[("OriginValue", "100"), ("DestinationValue", "0"), ("DestinationOffset", "99")]), [(0, 100), (99, 0)]);
+    assert_eq!(read(&[]), []);
+    // Written by GuitarCraft before `GcBendPoints`: the points of a GP5 file, 0 to 60.
+    let old = [("OriginOffset", "0.0"), ("OriginValue", "0.0"), ("DestinationOffset", "60.0"), ("DestinationValue", "100.0")];
+    assert_eq!(read(&old), [(0, 0), (60, 100)]);
+}
+
 #[test]
 fn syllables_of_the_beats_win_over_the_text_of_the_track() {
     let line = |start_bar, text: &str| LyricLine { start_bar, text: text.into() };

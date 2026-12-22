@@ -530,23 +530,36 @@ class GpifReader {
         )
     }
 
-    private fun parseTremoloBar(bEl: XmlElement, beatProps: Map<String, XmlElement>): List<BendPoint> {
-        val whammyPointsText = beatProps["WhammyBarPoints"]?.childText("Points")
-        if (!whammyPointsText.isNullOrBlank()) {
-            val parsed = whammyPointsText.split(';')
-                .mapNotNull { token ->
-                    val parts = token.trim().split(',')
-                    if (parts.size >= 2) {
-                        val pos = parts[0].toIntOrNull() ?: return@mapNotNull null
-                        val value = parts[1].toIntOrNull() ?: return@mapNotNull null
-                        val vib = parts.getOrNull(2)?.toIntOrNull() == 1
-                        BendPoint(position = pos, value = value, vibrato = vib)
-                    } else {
-                        null
-                    }
-                }
-            if (parsed.isNotEmpty()) return parsed
+    /** Our own properties with every point: `position,value,vibrato;…`. */
+    private fun parsePoints(property: XmlElement?): List<BendPoint> =
+        property?.childText("Points").orEmpty().split(';').mapNotNull { token ->
+            val parts = token.trim().split(',')
+            val position = parts[0].toIntOrNull() ?: return@mapNotNull null
+            val value = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+            BendPoint(position, value, vibrato = parts.getOrNull(2)?.toIntOrNull() == 1)
         }
+
+    /** Offsets go from 0 to 100, unlike the 0 to 60 of GP3 to GP5, and the bend stays at its last value. */
+    private fun parseBend(props: Map<String, XmlElement>): List<BendPoint> {
+        if ("Bended" !in props) return emptyList()
+        parsePoints(props["GcBendPoints"]).takeIf { it.isNotEmpty() }?.let { return it }
+        fun number(name: String) = props["Bend$name"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
+        val start = BendPoint(number("OriginOffset") ?: 0, number("OriginValue") ?: 0)
+        val end = BendPoint(number("DestinationOffset") ?: 100, number("DestinationValue") ?: 0)
+        val middle = number("MiddleValue")?.let { value ->
+            listOfNotNull(number("MiddleOffset1"), number("MiddleOffset2")).distinct().map { BendPoint(it, value) }
+        }.orEmpty()
+        // Older GuitarCraft files have the points as the model has them. They are told by an origin offset written "0.0".
+        if (props["BendOriginOffset"]?.childText("Float")?.endsWith(".0") == true) return listOf(start) + middle + end
+        if ("BendOriginValue" !in props && "BendDestinationValue" !in props) return emptyList()
+        // A middle at or past the end is a default that is not part of the curve.
+        val points = listOf(start) + middle.filter { it.position < end.position } + end
+        // Without a point past 60 the positions would count as 0 to 60.
+        return if (points.all { it.position <= 60 }) points + BendPoint(100, end.value) else points
+    }
+
+    private fun parseTremoloBar(bEl: XmlElement, beatProps: Map<String, XmlElement>): List<BendPoint> {
+        parsePoints(beatProps["WhammyBarPoints"]).takeIf { it.isNotEmpty() }?.let { return it }
 
         val whammyEl = bEl.child("Whammy")
         if (whammyEl != null) {
@@ -625,23 +638,7 @@ class GpifReader {
             if ((slideMask and 0x20) != 0) add(SlideType.IN_ABOVE)
         }
 
-        val bendPoints = if (props.containsKey("Bended")) {
-            val originPos = props["BendOriginOffset"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 0
-            val originVal = props["BendOriginValue"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 0
-            val midPos1 = props["BendMiddleOffset1"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
-            val midPos2 = props["BendMiddleOffset2"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
-            val midVal = props["BendMiddleValue"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
-            val destPos = props["BendDestinationOffset"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 100
-            val destVal = props["BendDestinationValue"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 0
-            buildList {
-                add(BendPoint(originPos, originVal))
-                if (midVal != null && midPos1 != null) add(BendPoint(midPos1, midVal))
-                if (midVal != null && midPos2 != null && midPos2 != midPos1) add(BendPoint(midPos2, midVal))
-                add(BendPoint(destPos, destVal))
-            }
-        } else {
-            emptyList()
-        }
+        val bendPoints = parseBend(props)
 
         val harmonic = when (props["HarmonicType"]?.childText("HType")) {
             "Natural" -> HarmonicType.NATURAL

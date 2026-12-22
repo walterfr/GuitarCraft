@@ -553,8 +553,7 @@ fn beat_effects(el: &El, properties: &Properties<'_>) -> BeatEffects {
 }
 
 fn tremolo_bar(el: &El, properties: &Properties<'_>) -> Vec<BendPoint> {
-    let points = properties.text("WhammyBarPoints", "Points").unwrap_or_default();
-    let points: Vec<_> = points.split(';').filter_map(whammy_point).collect();
+    let points = own_points(properties, "WhammyBarPoints");
     if !points.is_empty() {
         return points;
     }
@@ -570,8 +569,12 @@ fn tremolo_bar(el: &El, properties: &Properties<'_>) -> Vec<BendPoint> {
     Vec::new()
 }
 
-/// `position,value,vibrato`
-fn whammy_point(token: &str) -> Option<BendPoint> {
+/// Our own properties with every point: `position,value,vibrato;…`.
+fn own_points(properties: &Properties<'_>, name: &str) -> Vec<BendPoint> {
+    properties.text(name, "Points").unwrap_or_default().split(';').filter_map(own_point).collect()
+}
+
+fn own_point(token: &str) -> Option<BendPoint> {
     let mut parts = token.trim().split(',');
     Some(BendPoint { position: parts.next()?.parse().ok()?, value: parts.next()?.parse().ok()?, vibrato: parts.next() == Some("1") })
 }
@@ -586,6 +589,35 @@ fn curve(get: impl Fn(&str) -> Option<i32>) -> Vec<BendPoint> {
         points.extend(first.into_iter().chain(second).map(|position| point(position, value)));
     }
     points.push(point(get("DestinationOffset").unwrap_or(100), get("DestinationValue").unwrap_or(0)));
+    points
+}
+
+/// Offsets go from 0 to 100, unlike the 0 to 60 of GP3 to GP5, and the bend stays at its last value.
+fn bend(properties: &Properties<'_>) -> Vec<BendPoint> {
+    if !properties.has("Bended") {
+        return Vec::new();
+    }
+    let own = own_points(properties, "GcBendPoints");
+    if !own.is_empty() {
+        return own;
+    }
+    let mut points = curve(|name| properties.rounded(&format!("Bend{name}")));
+    // Older GuitarCraft files have the points as the model has them. They are told by an origin offset written "0.0".
+    if properties.text("BendOriginOffset", "Float").is_some_and(|offset| offset.ends_with(".0")) {
+        return points;
+    }
+    if !properties.has("BendOriginValue") && !properties.has("BendDestinationValue") {
+        return Vec::new();
+    }
+    let Some(end) = points.pop() else { return points };
+    // A middle at or past the end is a default that is not part of the curve.
+    let mut first = true;
+    points.retain(|point| std::mem::take(&mut first) || point.position < end.position);
+    points.push(end);
+    // Without a point past 60 the positions would count as 0 to 60.
+    if points.iter().all(|point| point.position <= 60) {
+        points.push(BendPoint { position: 100, vibrato: false, ..end });
+    }
     points
 }
 
@@ -620,7 +652,7 @@ fn note_effects(el: &El, properties: &Properties<'_>, beat_tremolo: Option<Durat
     let slide_types = [SlideType::Shift, SlideType::Legato, SlideType::OutDown, SlideType::OutUp, SlideType::InBelow, SlideType::InAbove];
     let tremolo = properties.text("TremoloPicking", "NoteValue").map(|t| note_value(Some(&t)));
     NoteEffects {
-        bend_points: if properties.has("Bended") { curve(|name| properties.rounded(&format!("Bend{name}"))) } else { Vec::new() },
+        bend_points: bend(properties),
         slide_types: slide_types.into_iter().enumerate().filter(|(bit, _)| slides >> bit & 1 != 0).map(|(_, slide)| slide).collect(),
         harmonic: match properties.text("HarmonicType", "HType").as_deref() {
             Some("Natural") => Some(HarmonicType::Natural),
