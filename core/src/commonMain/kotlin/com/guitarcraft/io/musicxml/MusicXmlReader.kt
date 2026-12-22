@@ -101,6 +101,12 @@ class MusicXmlReader {
         var keySignature: Int = 0,
         var strings: List<Int> = emptyList(),
         var hasExplicitTuning: Boolean = false,
+        /** The strings of a part that does not tell its own. */
+        val defaultStrings: List<Int>,
+        /** Whether a note names its string or fret. */
+        var hasTab: Boolean = false,
+        /** Whether a note does not fit on the strings at its own pitch. */
+        var hasMisfit: Boolean = false,
         var capo: Int = 0,
         var isPercussion: Boolean,
         var transposeSemitones: Int = 0,
@@ -293,8 +299,17 @@ class MusicXmlReader {
         return result
     }
 
+    /** A part without a tuning or tab gets the first of our tunings that takes all its notes at their pitch. */
     private fun parsePart(trackIndex: Int, partEl: XmlElement, header: PartHeader): ParsedPart {
-        val state = PartState(isPercussion = header.isPercussion)
+        for (strings in listOf(DEFAULT_GUITAR_STRINGS, BASS_STRINGS)) {
+            val state = PartState(isPercussion = header.isPercussion, defaultStrings = strings)
+            val part = parsePart(trackIndex, partEl, header, state)
+            if (!state.hasMisfit || state.hasTab || state.hasExplicitTuning || state.isPercussion) return part
+        }
+        return parsePart(trackIndex, partEl, header, PartState(isPercussion = header.isPercussion, defaultStrings = WIDE_STRINGS))
+    }
+
+    private fun parsePart(trackIndex: Int, partEl: XmlElement, header: PartHeader, state: PartState): ParsedPart {
         val measureEls = partEl.children("measure")
         val bars = ArrayList<Bar>(measureEls.size)
         val metas = ArrayList<MeasureMeta>(measureEls.size)
@@ -308,7 +323,7 @@ class MusicXmlReader {
         val finalStrings = when {
             state.hasExplicitTuning -> state.strings
             state.isPercussion -> emptyList()
-            else -> DEFAULT_GUITAR_STRINGS
+            else -> state.defaultStrings
         }
 
         val track = Track(
@@ -834,7 +849,7 @@ class MusicXmlReader {
         val effectiveStrings = when {
             state.strings.isNotEmpty() -> state.strings
             state.isPercussion -> emptyList()
-            else -> DEFAULT_GUITAR_STRINGS
+            else -> state.defaultStrings
         }
 
         val explicitString = techEl?.childText("string")?.trim()?.toIntOrNull()
@@ -878,6 +893,9 @@ class MusicXmlReader {
         ) ?: return null
 
         state.lastUsedString = stringNumber
+        if (explicitString != null || explicitFret != null) state.hasTab = true
+        val open = effectiveStrings.getOrNull(stringNumber - 1)
+        if (soundingMidi != null && open != null && open + state.capo + fret != soundingMidi) state.hasMisfit = true
 
         val isTieStop = noteEl.children("tie").any { it.attr("type").equals("stop", ignoreCase = true) } ||
             notationsEl?.children("tied")?.any { it.attr("type").equals("stop", ignoreCase = true) } == true
@@ -1255,5 +1273,9 @@ class MusicXmlReader {
     companion object {
         private const val DEFAULT_MAX_FRET = 24
         private val DEFAULT_GUITAR_STRINGS = listOf(64, 59, 55, 50, 45, 40)
+        private val BASS_STRINGS = listOf(43, 38, 33, 28)
+
+        /** For parts that do not fit on a guitar or bass, such as a piano: keys 21 to 112, as for `.gp` files. */
+        private val WIDE_STRINGS = listOf(88, 76, 67, 59, 52, 45, 40, 33, 28, 21)
     }
 }

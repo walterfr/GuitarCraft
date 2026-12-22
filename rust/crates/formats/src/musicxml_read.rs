@@ -14,6 +14,9 @@ use crate::{Error, MAX_XML_BYTES, Result, ZIP_LIMITS, round};
 const MARKER_COLOR: i32 = 0x60A5FA;
 const MAX_FRET: i32 = 24;
 const DEFAULT_GUITAR_STRINGS: [i32; 6] = [64, 59, 55, 50, 45, 40];
+const BASS_STRINGS: [i32; 4] = [43, 38, 33, 28];
+/// For parts that do not fit on a guitar or bass, such as a piano: keys 21 to 112, as for `.gp` files.
+const WIDE_STRINGS: [i32; 10] = [88, 76, 67, 59, 52, 45, 40, 33, 28, 21];
 const MAX_VOICES: usize = 4;
 
 pub fn read_musicxml(bytes: &[u8]) -> Result<Score> {
@@ -124,6 +127,12 @@ struct PartState {
     key_signature: i32,
     strings: Vec<i32>,
     has_explicit_tuning: bool,
+    /// The strings of a part that does not tell its own.
+    default_strings: &'static [i32],
+    /// Whether a note names its string or fret.
+    has_tab: bool,
+    /// Whether a note does not fit on the strings at its own pitch.
+    has_misfit: bool,
     capo: i32,
     is_percussion: bool,
     transpose: i32,
@@ -265,7 +274,19 @@ fn part_list(part_list: Option<&El>) -> Vec<PartHeader> {
     out
 }
 
+/// A part without a tuning or tab gets the first of our tunings that takes all its notes at their pitch.
 fn parse_part(index: usize, part: &El, header: &PartHeader) -> ParsedPart {
+    for strings in [&DEFAULT_GUITAR_STRINGS[..], &BASS_STRINGS] {
+        let (parsed, fits) = parse_part_on(index, part, header, strings);
+        if fits {
+            return parsed;
+        }
+    }
+    parse_part_on(index, part, header, &WIDE_STRINGS).0
+}
+
+/// The part, and whether the default strings fit it (or do not matter).
+fn parse_part_on(index: usize, part: &El, header: &PartHeader, default_strings: &'static [i32]) -> (ParsedPart, bool) {
     let mut state = PartState {
         divisions: 1,
         time_signature: TimeSignature { numerator: 4, denominator: 4 },
@@ -273,6 +294,9 @@ fn parse_part(index: usize, part: &El, header: &PartHeader) -> ParsedPart {
         key_signature: 0,
         strings: Vec::new(),
         has_explicit_tuning: false,
+        default_strings,
+        has_tab: false,
+        has_misfit: false,
         capo: 0,
         is_percussion: header.is_percussion,
         transpose: 0,
@@ -291,9 +315,10 @@ fn parse_part(index: usize, part: &El, header: &PartHeader) -> ParsedPart {
     } else if state.is_percussion {
         Vec::new()
     } else {
-        DEFAULT_GUITAR_STRINGS.to_vec()
+        default_strings.to_vec()
     };
-    ParsedPart {
+    let fits = !state.has_misfit || state.has_tab || state.has_explicit_tuning || state.is_percussion;
+    let parsed = ParsedPart {
         track: Track {
             index: to_i32(index),
             name: header.name.clone(),
@@ -316,7 +341,8 @@ fn parse_part(index: usize, part: &El, header: &PartHeader) -> ParsedPart {
             tremolo: 0,
         },
         metas,
-    }
+    };
+    (parsed, fits)
 }
 
 /// One line per `<lyric number>`, from the bar of its first syllable; `begin`/`middle` syllables join with '-'.
@@ -849,7 +875,7 @@ fn note(el: &El, state: &mut PartState, dynamic: i32, used_strings: &[i32]) -> N
     } else if state.is_percussion {
         Vec::new()
     } else {
-        DEFAULT_GUITAR_STRINGS.to_vec()
+        state.default_strings.to_vec()
     };
     let pitch = el.child("pitch");
     let sounding = if let Some(p) = pitch {
@@ -866,7 +892,11 @@ fn note(el: &El, state: &mut PartState, dynamic: i32, used_strings: &[i32]) -> N
     let forced_accidental = forced_accidental(el, pitch, state);
     let place =
         Placement { strings: &strings, capo: state.capo, is_percussion: state.is_percussion, used: used_strings, last: state.last_used_string };
-    let (string, fret) = place.resolve(technical.and_then(|t| int(t, "string")), technical.and_then(|t| int(t, "fret")), sounding);
+    let (tab_string, tab_fret) = (technical.and_then(|t| int(t, "string")), technical.and_then(|t| int(t, "fret")));
+    let (string, fret) = place.resolve(tab_string, tab_fret, sounding);
+    state.has_tab |= tab_string.is_some() || tab_fret.is_some();
+    let open = usize::try_from(string - 1).ok().and_then(|i| strings.get(i));
+    state.has_misfit |= open.zip(sounding).is_some_and(|(open, sounding)| open.saturating_add(state.capo).saturating_add(fret) != sounding);
     state.last_used_string = Some(string);
 
     let stop = |t: &El| t.attr("type").is_some_and(|v| v.eq_ignore_ascii_case("stop"));

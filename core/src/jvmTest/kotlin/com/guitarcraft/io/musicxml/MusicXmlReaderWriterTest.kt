@@ -626,6 +626,22 @@ class MusicXmlReaderWriterTest {
     }
 
     @Test
+    fun aPartWithoutATuningKeepsItsPitches() {
+        fun track(vararg octaves: Int): Track {
+            val notes = octaves.joinToString("") { "<note><pitch><step>E</step><octave>$it</octave></pitch><duration>1</duration></note>" }
+            val part = "<part id=\"P1\"><measure><attributes><divisions>1</divisions></attributes>$notes</measure></part>"
+            val xml = "<score-partwise><part-list><score-part id=\"P1\"/></part-list>$part</score-partwise>"
+            return MusicXmlReader().read(xml.encodeToByteArray()).tracks.single()
+        }
+        for ((octaves, strings) in listOf(intArrayOf(2, 4) to 6, intArrayOf(1, 2) to 4, intArrayOf(1, 5) to 10)) {
+            val track = track(*octaves)
+            val pitches = track.bars[0].voices[0].beats.flatMap { it.notes }.map { track.strings[it.string - 1] + it.fret }
+            assertEquals(octaves.map { 12 * it + 16 }, pitches)
+            assertEquals(strings, track.strings.size)
+        }
+    }
+
+    @Test
     fun importsTwoStaffMusicXmlWithSharedVoiceNumbersSeparatedByBackup() {
         val xml = """
             <?xml version="1.0" encoding="utf-8"?>
