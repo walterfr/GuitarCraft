@@ -3,7 +3,7 @@
 use guitarcraft_edit::{ScoreCursor, ScoreEditor};
 use guitarcraft_model::{Bar, Beat, Score};
 use guitarcraft_playback::{MAX_SCALE, MIN_SCALE, TrackMixState};
-use guitarcraft_render::{PageSize, render, render_annotated};
+use guitarcraft_render::{PageSize, render};
 
 /// Output extensions [`export`] writes, lower case and without the dot.
 pub const EXPORT_EXTENSIONS: &[&str] = &["gp", "musicxml", "mid", "wav", "txt", "svg", "pdf", "png"];
@@ -88,7 +88,7 @@ pub fn export(score: &Score, extension: &str, options: &ExportOptions) -> Result
         "txt" => Ok(guitarcraft_export::write_ascii(score, options.track, 4).into_bytes()),
         "svg" => Ok(guitarcraft_export::write_svg(&page()).into_bytes()),
         "pdf" => Ok(guitarcraft_export::write_pdf(&page())),
-        "png" => guitarcraft_export::write_png(&render_annotated(score, options.track, options.standard_notation, options.page_size)),
+        "png" => guitarcraft_export::write_png(&page()),
         "mid" => Ok(guitarcraft_playback::write_midi(score)),
         "wav" => Ok(guitarcraft_playback::render_wav(score, guitarcraft_playback::DEFAULT_SAMPLE_RATE, &options.mix, options.tempo_scale)),
         other => Err(format!("Unsupported output extension '.{other}' (use .gp .musicxml .mid .wav .txt .svg .pdf .png)")),

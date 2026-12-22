@@ -11,6 +11,7 @@ import com.guitarcraft.model.Score
 import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
 import com.guitarcraft.model.Tuplet
+import com.guitarcraft.model.lyricSyllablesByBeat
 import kotlin.math.max
 
 /**
@@ -136,6 +137,7 @@ class ScoreLayoutEngine(
             )
         }
 
+        val lyrics = track.lyrics.take(LYRIC_LINES).map { lyricSyllablesByBeat(track, it) }
         val rawBars = track.bars.mapIndexed { barIndex, bar ->
             val masterBar = score.masterBars.getOrNull(bar.masterBarIndex)
                 ?: score.masterBars.getOrNull(barIndex)
@@ -156,6 +158,7 @@ class ScoreLayoutEngine(
                 useBassClef = useBassClef,
                 grandStaff = grandStaff,
                 octaveClef = octaveClef,
+                lyrics = lyrics,
             )
         }
 
@@ -196,6 +199,7 @@ class ScoreLayoutEngine(
         useBassClef: Boolean,
         grandStaff: Boolean,
         octaveClef: Boolean,
+        lyrics: List<Map<Pair<Int, Int>, String>>,
     ): RawBar {
         val beats = bar.voices.firstOrNull()?.beats.orEmpty()
         val extras = bar.voices.withIndex().drop(1).filter { (_, v) -> v.beats.any { !it.isRest && !it.isEmpty && it.notes.isNotEmpty() } }
@@ -232,7 +236,6 @@ class ScoreLayoutEngine(
         }
 
         val preferFlats = masterBar.keySignature < 0
-        var cursorX = baseLeftPad
         val beatLayouts = ArrayList<BeatLayout>(beats.size)
 
         fun noteLayouts(beat: Beat): List<NoteLayout> =
@@ -253,6 +256,14 @@ class ScoreLayoutEngine(
                 )
             }
 
+        // A key signature ends nearer to the notes than a barline, repeat dots or a time signature do.
+        val free = if (barIndex > 0 && hasKeyChange && !hasTimeChange && keyAccidentals > 0) 13.8f + keyAccidentals else 18f
+        val first = (listOf(beats) + extras.map { (_, voice) -> voice.beats }).mapNotNull { it.firstOrNull() }
+            .filter { !it.isRest && !it.isEmpty && it.notes.isNotEmpty() }
+            .map { BeatLayout(beatIndex = 0, beat = it, xInBar = 0f, width = 0f, ticks = 0, notes = noteLayouts(it)) }
+        val contentStart = baseLeftPad + leadRoom(first, free)
+        var cursorX = contentStart
+
         // Room the other voices need between two times: each beat's own width, by the part of it that falls there.
         fun roomNeeded(from: Long, to: Long): Float = extras.maxOfOrNull { (_, voice) ->
             var start = 0L
@@ -266,6 +277,25 @@ class ScoreLayoutEngine(
             sum
         } ?: 0f
 
+        val widths = FloatArray(beats.size)
+        var beatStart = 0L
+        for ((i, beat) in beats.withIndex()) {
+            val ticks = computeBeatTicks(beat)
+            widths[i] = max(computeBeatWidth(ticks), roomNeeded(beatStart, beatStart + ticks)) * widthScale
+            beatStart += ticks
+        }
+        // A syllable has the beats up to the next one, or to the end of the bar; its own beat makes up for what they lack.
+        for (line in lyrics) {
+            val sung = beats.indices.filter { (barIndex to it) in line }
+            for ((k, i) in sung.withIndex()) {
+                val next = sung.getOrNull(k + 1)
+                var room = if (next == null) rightPad else 0f
+                for (j in i until (next ?: beats.size)) room += widths[j]
+                val needed = lyricWidth(line.getValue(barIndex to i), MAX_BEAT_WIDTH)
+                if (needed > room) widths[i] += needed - room
+            }
+        }
+
         // Where voice 1 puts each time of the bar; the other voices are placed between these points.
         val anchorTicks = ArrayList<Long>(beats.size + 2)
         val anchorXs = ArrayList<Float>(beats.size + 2)
@@ -273,7 +303,7 @@ class ScoreLayoutEngine(
         for (i in beats.indices) {
             val beat = beats[i]
             val ticks = computeBeatTicks(beat)
-            val width = max(computeBeatWidth(ticks), roomNeeded(tick, tick + ticks)) * widthScale
+            val width = widths[i]
             anchorTicks.add(tick)
             anchorXs.add(cursorX)
             beatLayouts.add(
@@ -322,7 +352,7 @@ class ScoreLayoutEngine(
         return RawBar(
             barIndex = barIndex,
             masterBar = masterBar,
-            baseLeftPad = baseLeftPad,
+            baseLeftPad = contentStart,
             systemStartExtraPad = systemStartExtraPad,
             rightPad = rightPad,
             naturalWidth = naturalWidth,

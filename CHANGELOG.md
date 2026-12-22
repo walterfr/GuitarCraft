@@ -19,6 +19,8 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.3` mark the Rust app's pre-releases (work
 - **Rust `guitarcraft-cli`:** `dump-score`, `info`, `convert` (`.gp .musicxml .mid .wav .txt .svg .pdf .png`), `commands`, `edit`, `play`, `mcp` and `--version`.
 
 ### Changed
+- **SVG and PDF (Kotlin and Rust):** show lyrics under the tablature, grace notes, fingerings and the drum staff, as the Rust score view and PNG do.
+- **Score layout (Kotlin and Rust):** beats widen so that lyrics do not touch, and a bar starts farther right when grace notes, fingerings or several accidentals stand before its first notes.
 - **Score pages:** SVG, PDF, PNG and print (Kotlin and Rust) hold more music on a page, under a centred title. Staff lines are thin, each staff has its own barlines, and heads, stems, beams, clefs, time signatures, rests and accidentals are larger and drawn in proportion. Fret numbers are plain and stand in a break of their line, the rhythm shows under the tablature only when there is no staff above it, tuplets are marked on the staff, bends end above the tablature, and the marks over a system stand in rows that do not overlap. The Rust score view shows the same drawing.
 
 ### Fixed

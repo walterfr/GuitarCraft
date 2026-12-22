@@ -3,8 +3,11 @@
 //! Every float is computed in the same order as the Kotlin app does it, so both lay a score out to the same bits.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
-use guitarcraft_model::{Beat, Duration, ForcedAccidental, MasterBar, Note, Score, TimeSignature, Track, Tuplet, Voice};
+use guitarcraft_model::{Beat, Duration, ForcedAccidental, MasterBar, Note, Score, TimeSignature, Track, Tuplet, Voice, lyric_syllables_by_beat};
+
+use crate::room::{LYRIC_LINES, lead_room, lyric_width};
 
 pub const PPQ: i32 = 960;
 pub const WHOLE_TICKS: i32 = PPQ * 4;
@@ -141,7 +144,7 @@ pub fn layout_all<'a>(score: &'a Score, tracks: impl Iterator<Item = &'a Track>,
     let mut tracks: Vec<Vec<RawBar<'_>>> = contexts.iter().map(|ctx| raw_bars(score, ctx, count)).collect();
     for i in 0..count {
         let content = tracks.iter().map(|bars| bars[i].content()).fold(1.0, f32::max);
-        let Some(pads) = tracks.first().map(|bars| bars[i].pads()) else { break };
+        let pads = tracks.iter().map(|bars| bars[i].pads()).fold([0.0f32; 3], |a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])]);
         for bars in &mut tracks {
             bars[i].fit(pads, content);
         }
@@ -174,6 +177,8 @@ fn raw_bars<'a>(score: &'a Score, ctx: &BarContext<'a>, count: usize) -> Vec<Raw
 
 struct BarContext<'a> {
     track: &'a Track,
+    /// Per shown lyrics line: (bar, beat of voice 1) -> syllable.
+    lyrics: Vec<HashMap<(usize, usize), &'a str>>,
     use_bass_clef: bool,
     grand_staff: bool,
 }
@@ -181,7 +186,8 @@ struct BarContext<'a> {
 impl<'a> BarContext<'a> {
     fn of(track: &'a Track) -> Self {
         let grand_staff = track.grand_staff && !track.is_percussion;
-        Self { track, use_bass_clef: track.uses_bass_clef(), grand_staff }
+        let lyrics = track.lyrics.iter().take(LYRIC_LINES).map(|line| lyric_syllables_by_beat(track, line).into_iter().collect()).collect();
+        Self { track, lyrics, use_bass_clef: track.uses_bass_clef(), grand_staff }
     }
 
     fn octave_clef(&self) -> bool {
@@ -298,14 +304,24 @@ fn raw_bar<'a>(bar_index: usize, voices: &'a [Voice], mb: Cow<'a, MasterBar>, pr
             })
             .collect()
     };
-    let mut cursor = base_left_pad;
+    // A key signature ends nearer to the notes than a barline, repeat dots or a time signature do.
+    let free = if later && key_change && !time_change && key_accidentals > 0 { 13.8 + key_accidentals as f32 } else { 18.0 };
+    let first: Vec<BeatLayout<'a>> = std::iter::once(beats)
+        .chain(extras.iter().map(|(_, beats)| *beats))
+        .filter_map(<[Beat]>::first)
+        .filter(|b| !b.is_rest && !b.is_empty && !b.notes.is_empty())
+        .map(|beat| BeatLayout { beat_index: 0, beat, x_in_bar: 0.0, width: 0.0, ticks: 0, notes: note_layouts(beat) })
+        .collect();
+    raw.base_left_pad = base_left_pad + lead_room(&first, free);
+    let mut cursor = raw.base_left_pad;
+    let widths = beat_widths(bar_index, beats, &extras, (width_scale, right_pad), ctx);
     // Where voice 1 puts each time of the bar; the other voices are placed between these points.
     let mut anchors: Vec<(i64, f32)> = Vec::with_capacity(beats.len() + 2);
     let mut tick = 0i64;
     for (i, beat) in beats.iter().enumerate() {
         let ticks = beat_ticks(beat);
         let end = tick + i64::from(ticks);
-        let width = beat_width(ticks).max(room_needed(&extras, tick, end)) * width_scale;
+        let width = widths[i];
         anchors.push((tick, cursor));
         raw.beats.push(BeatLayout { beat_index: i, beat, x_in_bar: cursor, width, ticks, notes: note_layouts(beat) });
         cursor += width;
@@ -343,6 +359,40 @@ fn raw_bar<'a>(bar_index: usize, voices: &'a [Voice], mb: Cow<'a, MasterBar>, pr
     raw.tuplet_spans = tuplet_spans(beats);
     raw.natural_width = cursor + right_pad;
     raw
+}
+
+/// The width of each beat of voice 1. A syllable has the beats up to the next one, or to the end of the bar; its own beat
+/// makes up for what they lack.
+fn beat_widths(
+    bar_index: usize,
+    beats: &[Beat],
+    extras: &[(usize, &[Beat])],
+    (width_scale, right_pad): (f32, f32),
+    ctx: &BarContext<'_>,
+) -> Vec<f32> {
+    let mut start = 0i64;
+    let mut widths: Vec<f32> = beats
+        .iter()
+        .map(|beat| {
+            let ticks = beat_ticks(beat);
+            let from = start;
+            start += i64::from(ticks);
+            beat_width(ticks).max(room_needed(extras, from, start)) * width_scale
+        })
+        .collect();
+    for line in &ctx.lyrics {
+        let sung: Vec<(usize, &str)> = (0..beats.len()).filter_map(|i| Some((i, *line.get(&(bar_index, i))?))).collect();
+        for (k, &(i, syllable)) in sung.iter().enumerate() {
+            let next = sung.get(k + 1).map(|(next, _)| *next);
+            let spare = if next.is_none() { right_pad } else { 0.0 };
+            let room = widths[i..next.unwrap_or(beats.len())].iter().fold(spare, |room, width| room + width);
+            let needed = lyric_width(syllable, MAX_BEAT_WIDTH);
+            if needed > room {
+                widths[i] += needed - room;
+            }
+        }
+    }
+    widths
 }
 
 /// Room the `voices` need between two times: each beat's own width, by the part of it that falls there.

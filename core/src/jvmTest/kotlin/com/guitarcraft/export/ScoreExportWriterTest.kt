@@ -12,6 +12,7 @@ import com.guitarcraft.model.Duration
 import com.guitarcraft.model.GraceNote
 import com.guitarcraft.model.HarmonicType
 import com.guitarcraft.model.LeftHandFinger
+import com.guitarcraft.model.LyricLine
 import com.guitarcraft.model.Marker
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Note
@@ -128,6 +129,36 @@ class ScoreExportWriterTest {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(ByteArrayInputStream(svgBytes))
         assertEquals("svg", doc.documentElement.tagName)
+    }
+
+    private fun svgTexts(track: Track): List<String> {
+        val score = Score(masterBars = listOf(MasterBar(index = 0)), tracks = listOf(track))
+        return Regex("<text [^>]*>([^<]*)</text>").findAll(ScoreSvgWriter().write(score).decodeToString()).map { it.groupValues[1] }.toList()
+    }
+
+    @Test
+    fun svgShowsLyricsGraceNotesAndFingeringsOnlyWhereTheScoreHasThem() {
+        val cues = NoteEffects(graceNote = GraceNote(fret = 17), leftFinger = LeftHandFinger.RING, rightFinger = RightHandFinger.M)
+        fun track(effects: NoteEffects, lyrics: List<LyricLine>) = Track(
+            index = 0, name = "Guitar", isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            bars = listOf(Bar(0, listOf(Voice(listOf(Beat(notes = listOf(Note(string = 2, fret = 5, effects = effects)))))))),
+            lyrics = lyrics,
+        )
+        val shown = listOf("17", "3", "m", "sol")
+        assertTrue(svgTexts(track(cues, listOf(LyricLine(0, "sol")))).containsAll(shown))
+        assertTrue(svgTexts(track(NoteEffects(), emptyList())).none { it in shown })
+    }
+
+    @Test
+    fun svgDrawsDrumsOnAStaffOfTheirOwnWithTheHeadsOfTheKit() {
+        fun heads(vararg keys: Int): Int {
+            val beat = Beat(notes = keys.mapIndexed { i, key -> Note(string = i + 1, fret = key) })
+            val track = Track(index = 0, name = "Kit", isPercussion = true, strings = List(6) { 0 }, bars = listOf(Bar(0, listOf(Voice(listOf(beat))))))
+            return Regex("<ellipse").findAll(ScoreSvgWriter().write(Score(masterBars = listOf(MasterBar(index = 0)), tracks = listOf(track))).decodeToString()).count()
+        }
+        assertEquals(2, heads(36, 38), "kick and snare have oval heads")
+        assertEquals(1, heads(36, 42), "a hi-hat has a cross")
     }
 
     @Test

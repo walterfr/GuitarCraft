@@ -3,10 +3,9 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 mod page;
-mod text;
 
-pub use page::{COLOR_TEXT, PAGE_SCALE, note_head, render, render_annotated, render_screen};
-pub use text::{estimate_text_width, take_utf16};
+pub use guitarcraft_notation::{estimate_text_width, take_utf16};
+pub use page::{COLOR_TEXT, PAGE_SCALE, note_head, render, render_screen};
 
 /// Print page sizes in points (72 to the inch).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -364,14 +363,13 @@ mod tests {
     }
 
     #[test]
-    fn drums_get_a_staff_with_their_own_heads_on_screen_only() {
+    fn drums_get_a_staff_with_their_own_heads() {
         let score = band();
         let drums = score.tracks.iter().position(|t| t.is_percussion).unwrap();
         let count = |doc: &Document, pick: fn(&Op) -> bool| doc.pages.iter().flatten().filter(|op| pick(op)).count();
         let oval = |op: &Op| matches!(op, Op::Oval { .. });
-        assert!(count(&render_annotated(&score, drums, true, PageSize::A4), oval) > 0, "kicks and snares");
-        assert_eq!(count(&render_annotated(&score, drums, false, PageSize::A4), oval), 0);
-        assert_eq!(count(&render(&score, drums, true, PageSize::A4), oval), 0, "render stays the Kotlin vector drawing");
+        assert!(count(&render(&score, drums, true, PageSize::A4), oval) > 0, "kicks and snares");
+        assert_eq!(count(&render(&score, drums, false, PageSize::A4), oval), 0);
     }
 
     fn texts(doc: &Document) -> Vec<(String, f32)> {
@@ -395,7 +393,7 @@ mod tests {
         first.effects.left_finger = Some(LeftHandFinger::Ring);
         first.effects.right_finger = Some(RightHandFinger::M);
 
-        let with = render_annotated(&score, track, true, PageSize::A4);
+        let with = render(&score, track, true, PageSize::A4);
         let with_texts = texts(&with);
         let pages = render_screen(
             &score,
@@ -412,11 +410,7 @@ mod tests {
 
         let mut bare = score.clone();
         bare.tracks[track].lyrics.clear();
-        let without = texts(&render_annotated(&bare, track, true, PageSize::A4));
-        assert!(
-            !texts(&render(&score, track, true, PageSize::A4)).iter().any(|(t, _)| t == "17" || t.starts_with("sol")),
-            "render stays the Kotlin vector drawing"
-        );
+        let without = texts(&render(&bare, track, true, PageSize::A4));
         assert!(!without.iter().any(|(t, _)| t.starts_with("sol")));
         assert!(without.iter().any(|(t, _)| t == "17"), "cues stay without lyrics");
     }
@@ -481,7 +475,7 @@ mod tests {
         });
         let (x, y) = name.unwrap();
         assert!(y < bar.top && bar.beats[0].x - 4.0 <= x && x <= bar.beats[0].x + bar.beats[0].width, "the name sits over the beat");
-        let plain = texts(&render_annotated(&score, 0, true, PageSize::A4));
+        let plain = texts(&render(&score, 0, true, PageSize::A4));
         assert!(plain.iter().any(|(t, _)| t == "Am"), "the other drawings keep the chord as text");
     }
 }

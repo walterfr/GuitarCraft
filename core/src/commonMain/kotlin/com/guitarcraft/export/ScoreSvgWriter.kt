@@ -1,15 +1,31 @@
 package com.guitarcraft.export
 
+import com.guitarcraft.layout.ACCIDENTAL_COLUMN
 import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
+import com.guitarcraft.layout.HEAD_HALF
+import com.guitarcraft.layout.LYRIC_FONT
+import com.guitarcraft.layout.LYRIC_LINES
+import com.guitarcraft.layout.LYRIC_MAX_CHARS
 import com.guitarcraft.layout.NoteLayout
+import com.guitarcraft.layout.PercussionMap
+import com.guitarcraft.layout.PercussionNoteHead
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.layout.TAB_FONT
 import com.guitarcraft.layout.TupletSpan
 import com.guitarcraft.layout.VoiceLayout
+import com.guitarcraft.layout.WHOLE_HEAD_HALF
+import com.guitarcraft.layout.accidentalColumns
+import com.guitarcraft.layout.drawnStep
 import com.guitarcraft.layout.dynamicMarks
+import com.guitarcraft.layout.estimateTextWidth
 import com.guitarcraft.layout.onStaff
+import com.guitarcraft.layout.sortedNotes
+import com.guitarcraft.layout.step
+import com.guitarcraft.layout.tabNoteLabel
+import com.guitarcraft.layout.takeWhole
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
@@ -19,6 +35,7 @@ import com.guitarcraft.model.Score
 import com.guitarcraft.model.SlideType
 import com.guitarcraft.model.TimeSignature
 import com.guitarcraft.model.Track
+import com.guitarcraft.model.lyricSyllablesByBeat
 import com.guitarcraft.theory.MusicTheory
 import kotlin.math.PI
 import kotlin.math.abs
@@ -492,30 +509,6 @@ internal fun formatCoord(value: Float): String {
     }
 }
 
-internal fun estimateTextWidth(text: String, fontSize: Float, bold: Boolean = false): Float {
-    if (text.isEmpty()) return 0f
-    var units = 0f
-    var i = 0
-    while (i < text.length) {
-        val ch = text[i]
-        if (ch.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
-            units += 0.72f
-            i += 2
-            continue
-        }
-        units += when (ch) {
-            ' ', '.', ',', '\'', '`', '|', ':', ';', '!', 'i', 'l', 'I' -> 0.28f
-            '(', ')', '[', ']', 'f', 'j', 'r', 't', '-', '/' -> 0.35f
-            'M', 'W', 'm', 'w', '@' -> 0.82f
-            in '0'..'9' -> 0.556f
-            in 'A'..'Z' -> if (bold) 0.70f else 0.67f
-            else -> if (bold) 0.56f else 0.53f
-        }
-        i++
-    }
-    return units * fontSize
-}
-
 /** How far above the notes each row of marks over a system stands, from the nearest up, and the [height] of them all. */
 internal data class MarkRows(
     val text: Float,
@@ -560,6 +553,8 @@ internal data class ScoreVectorDocument(
     val grandStaff: Boolean = false,
     /** Dynamic marks by (bar index, beat index) of voice 1. */
     val dynamicMarks: Map<Pair<Int, Int>, String> = emptyMap(),
+    /** The syllables of each shown lyrics line by (bar index, beat index) of voice 1. */
+    val lyrics: List<Map<Pair<Int, Int>, String>> = emptyList(),
 )
 
 /** A voice as one staff draws it. */
@@ -629,13 +624,15 @@ internal object ScoreVectorRenderer {
     private const val TAB_CLEAR = 4f
     private const val GRAND_STAFF_GAP = 25.6f
     private const val TAB_LINE_SPACING = STAFF_SPACE * 1.5f
-    private const val TAB_FONT = 11f
 
     /** How far over the top tablature line bends end. */
     private const val BEND_TOP = STAFF_SPACE * 3f
     private const val BEND_LABEL_ROW = 6.5f
 
-    /** Room under the tablature, and how far under it dynamic marks stand: the tablature alone has the rhythm there. */
+    /** From the right-hand fingers of one voice to those of the next over the tablature. */
+    private const val FINGER_ROW = 6.5f
+
+    /** Room under the tablature, and how far under it dynamic marks and lyrics start: the tablature alone has the rhythm there. */
     private const val BELOW_SPACE = 14f
     private const val BELOW_SPACE_TAB_ONLY = 34f
 
@@ -656,10 +653,6 @@ internal object ScoreVectorRenderer {
     private const val HEAD_RY = 2.9f
     private const val HEAD_ANGLE = -20f
 
-    /** Half the width of a head, as tilted, and of a whole note's. */
-    private const val HEAD_HALF = 4.1f
-    private const val WHOLE_HEAD_HALF = 5.4f
-
     /** How far the second of two heads a step apart stands right of the first: in a chord, and between two voices. */
     private const val HEAD_NUDGE = 7.4f
     private const val VOICE_SHIFT = 8.6f
@@ -679,10 +672,6 @@ internal object ScoreVectorRenderer {
     /** From the outermost note, stem or beam to a tuplet bracket. */
     private const val TUPLET_GAP = 6f
 
-    /** Accidentals nearer than this many steps stand in columns, so far apart. */
-    private const val ACCIDENTAL_STEPS = 4
-    private const val ACCIDENTAL_COLUMN = 7.4f
-
     private val TREBLE_CLEF = listOf(
         floatArrayOf(1.3f, 1.32f, -0.45f, 0.62f, -0.3f, 0.7f, 0.82f, 1.5f, 0.84f),
         floatArrayOf(2f, 1.5f, 0.84f, 2.85f, 0.84f, 2.8f, -0.95f, 1.5f, -0.95f),
@@ -699,6 +688,10 @@ internal object ScoreVectorRenderer {
 
     /** How much taller a system with dynamic marks is. */
     private const val DYNAMICS_ROW = 10f
+
+    /** From one lyrics line to the next, and the smallest size a syllable without room is shrunk to. */
+    private const val LYRIC_ROW = 12f
+    private const val LYRIC_MIN_FONT = 5.5f
 
     private const val FOOTER_BOTTOM_PAD = 50f
 
@@ -720,7 +713,6 @@ internal object ScoreVectorRenderer {
         val track = score.tracks.getOrNull(trackIndex) ?: score.tracks.firstOrNull()
         val title = score.title.trim().ifEmpty { "Untitled Score" }
         val artist = score.artist.trim()
-        val showStandard = includeStandardNotation && (track == null || !track.isPercussion)
         val tabStringCount = if (track != null && track.strings.isNotEmpty()) track.strings.size else 6
 
         val trackInfoLine = if (track == null) {
@@ -738,33 +730,35 @@ internal object ScoreVectorRenderer {
             null
         }
 
-        val grandStaff = showStandard && scoreLayout?.grandStaff == true
+        val grandStaff = includeStandardNotation && scoreLayout?.grandStaff == true
         val marks = track?.let { dynamicMarks(it) }.orEmpty()
+        val lyrics = track?.let { t -> t.lyrics.take(LYRIC_LINES).map { lyricSyllablesByBeat(t, it) } }.orEmpty()
         val systems = scoreLayout?.systems.orEmpty()
         val firstPageStartY = infoBaseline(artist) + 12f
         val nextPageStartY = 52f
         val maxContentY = pageSize.heightPt / PAGE_SCALE - FOOTER_BOTTOM_PAD
 
         val pages = mutableListOf<ScorePagePlan>()
-        if (systems.isEmpty()) {
+        if (scoreLayout == null || systems.isEmpty()) {
             pages.add(ScorePagePlan(emptyList()))
         } else {
             var currentSystems = mutableListOf<PlacedSystem>()
             var cursorY = firstPageStartY
             val tabHeight = (tabStringCount - 1) * TAB_LINE_SPACING
             val notationBlock = when {
-                !showStandard -> 0f
+                !includeStandardNotation -> 0f
                 grandStaff -> 2 * NOTATION_HEIGHT + GRAND_STAFF_GAP + NOTATION_TO_TAB_GAP
                 else -> NOTATION_HEIGHT + NOTATION_TO_TAB_GAP
             }
 
             for (sys in systems) {
-                val (rise, drop) = notesReach(sys.bars, showStandard, grandStaff)
+                val (rise, drop) = notesReach(sys.bars, scoreLayout, includeStandardNotation, grandStaff)
                 val rows = markRows(sys.bars)
                 val aboveSpace = rows.height + rise
-                val belowSpace = if (showStandard) BELOW_SPACE else BELOW_SPACE_TAB_ONLY
+                val belowSpace = if (includeStandardNotation) BELOW_SPACE else BELOW_SPACE_TAB_ONLY
                 val hasDynamics = sys.bars.any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in marks } }
-                val sysHeight = aboveSpace + notationBlock + tabHeight + belowSpace + (if (hasDynamics) DYNAMICS_ROW else 0f) + drop
+                val rowsBelow = (if (hasDynamics) DYNAMICS_ROW else 0f) + lyrics.size * LYRIC_ROW
+                val sysHeight = aboveSpace + notationBlock + tabHeight + belowSpace + rowsBelow + drop
 
                 if (currentSystems.isNotEmpty() && cursorY + sysHeight > maxContentY) {
                     pages.add(ScorePagePlan(currentSystems))
@@ -808,10 +802,11 @@ internal object ScoreVectorRenderer {
             track = track,
             scoreLayout = scoreLayout,
             tabStringCount = tabStringCount,
-            showStandardNotation = showStandard,
+            showStandardNotation = includeStandardNotation,
             pages = pages,
             grandStaff = grandStaff,
             dynamicMarks = marks,
+            lyrics = lyrics,
         )
     }
 
@@ -820,7 +815,7 @@ internal object ScoreVectorRenderer {
      * line past what the tablature leaves free: they are drawn with the top line at 0, at a scale of 1, and their outermost
      * ink is taken.
      */
-    private fun notesReach(bars: List<BarLayout>, showStandard: Boolean, grandStaff: Boolean): Pair<Float, Float> {
+    private fun notesReach(bars: List<BarLayout>, layout: ScoreLayout, showStandard: Boolean, grandStaff: Boolean): Pair<Float, Float> {
         if (!showStandard) return (bars.maxOfOrNull { tabReach(it) } ?: MARKS_FREE) - MARKS_FREE to 0f
         var rise = 0f
         var drop = 0f
@@ -828,23 +823,29 @@ internal object ScoreVectorRenderer {
         val notationBottom = (if (grandStaff) bassTop else 0f) + NOTATION_HEIGHT
         for (bar in bars) {
             val ink = InkExtent()
-            drawStandardNotationBar(ink, if (grandStaff) bar.onStaff(bass = false) else bar, 0f, 1f, 4f * NOTATION_STEP, grandStaff)
-            if (grandStaff) drawStandardNotationBar(ink, bar.onStaff(bass = true), 0f, 1f, bassTop + 4f * NOTATION_STEP, true)
+            drawStandardNotationBar(ink, if (grandStaff) bar.onStaff(bass = false) else bar, 0f, 1f, 4f * NOTATION_STEP, grandStaff, layout)
+            if (grandStaff) drawStandardNotationBar(ink, bar.onStaff(bass = true), 0f, 1f, bassTop + 4f * NOTATION_STEP, true, layout)
             rise = max(rise, -ink.top - MARKS_FREE)
             drop = max(drop, ink.bottom - notationBottom + tabReach(bar) + TAB_CLEAR - NOTATION_TO_TAB_GAP)
         }
         return rise to drop
     }
 
-    /** How far fret numbers, hammer-ons and bends reach above the top tablature line. */
-    private fun tabReach(bar: BarLayout): Float = bar.voices().flatMap { it.beats }.maxOfOrNull { bl ->
-        val bends = bl.notes.mapNotNull { bendLabel(it.note) }.distinct().size
-        when {
-            bends > 0 -> BEND_TOP + 6f + (bends - 1) * BEND_LABEL_ROW
-            bl.notes.any { it.note.string == 1 && it.note.effects.hammerOnPullOff } -> 13f
-            else -> 4f
-        }
-    } ?: 4f
+    /** How far fret numbers, hammer-ons, bends and right-hand fingers reach above the top tablature line. */
+    private fun tabReach(bar: BarLayout): Float {
+        val fingerRows = bar.voices().count { voice -> voice.beats.any { it.hasRightFinger() } }
+        return bar.voices().flatMap { it.beats }.maxOfOrNull { bl ->
+            val bends = bl.notes.mapNotNull { bendLabel(it.note) }.distinct().size
+            when {
+                bends > 0 -> BEND_TOP + 6f + (bends - 1) * BEND_LABEL_ROW
+                bl.notes.any { it.note.string == 1 && it.note.effects.hammerOnPullOff } -> 13f
+                bl.hasRightFinger() -> fingerRows * FINGER_ROW + 4.5f
+                else -> 4f
+            }
+        } ?: 4f
+    }
+
+    private fun BeatLayout.hasRightFinger(): Boolean = notes.any { it.note.effects.rightFinger != null }
 
     /** Stacks the rows of marks above the staff that [bars] have. */
     private fun markRows(bars: List<BarLayout>): MarkRows {
@@ -982,6 +983,8 @@ internal object ScoreVectorRenderer {
             tabBottom = tabBottom,
         )
 
+        val hasDynamics = sys.bars.any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in doc.dynamicMarks } }
+        val belowY = tabBottom + (if (showStd) BELOW_SPACE else BELOW_SPACE_TAB_ONLY)
         val allMasterBars = doc.score.masterBars
         for ((idxInSys, bar) in sys.bars.withIndex()) {
             val barX = MARGIN_X + bar.x * sys.xScale
@@ -995,6 +998,7 @@ internal object ScoreVectorRenderer {
                 prevMasterBar = prevMasterBar,
                 isFirstInSystem = idxInSys == 0,
                 showStandardNotation = showStd,
+                isPercussion = scoreLayout.isPercussion,
                 useBassClef = scoreLayout.useBassClef,
                 xScale = sys.xScale,
                 barX = barX,
@@ -1027,10 +1031,10 @@ internal object ScoreVectorRenderer {
 
             if (showStd) {
                 if (bassTop == null) {
-                    drawStandardNotationBar(canvas, bar, barX, sys.xScale, notationMid, grandStaff = false)
+                    drawStandardNotationBar(canvas, bar, barX, sys.xScale, notationMid, grandStaff = false, layout = scoreLayout)
                 } else {
-                    drawStandardNotationBar(canvas, bar.onStaff(bass = false), barX, sys.xScale, notationMid, grandStaff = true)
-                    drawStandardNotationBar(canvas, bar.onStaff(bass = true), barX, sys.xScale, bassTop + 4f * NOTATION_STEP, grandStaff = true)
+                    drawStandardNotationBar(canvas, bar.onStaff(bass = false), barX, sys.xScale, notationMid, grandStaff = true, layout = scoreLayout)
+                    drawStandardNotationBar(canvas, bar.onStaff(bass = true), barX, sys.xScale, bassTop + 4f * NOTATION_STEP, grandStaff = true, layout = scoreLayout)
                 }
             }
 
@@ -1051,7 +1055,31 @@ internal object ScoreVectorRenderer {
             for (bl in bar.beats) {
                 val mark = doc.dynamicMarks[bar.barIndex to bl.beatIndex] ?: continue
                 val x = barX + bl.xInBar * sys.xScale + 4.5f * sys.xScale
-                canvas.drawText(x, tabBottom + (if (showStd) BELOW_SPACE else BELOW_SPACE_TAB_ONLY), mark, 8f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
+                canvas.drawText(x, belowY, mark, 8f, bold = true, color = COLOR_TEXT, anchor = TextAnchor.CENTER)
+            }
+            drawLyricsBar(canvas, doc, bar, barX, sys.xScale, if (hasDynamics) tabBottom + DYNAMICS_ROW else tabBottom)
+        }
+    }
+
+    /** The syllables of [bar] under [bottom], the end of its tablature and dynamic marks; one that would run into the next is shrunk, then cut. */
+    private fun drawLyricsBar(canvas: ScoreCanvas, doc: ScoreVectorDocument, bar: BarLayout, barX: Float, xScale: Float, bottom: Float) {
+        val belowSpace = if (doc.showStandardNotation) BELOW_SPACE else BELOW_SPACE_TAB_ONLY
+        for ((row, line) in doc.lyrics.withIndex()) {
+            val y = bottom + belowSpace + row * LYRIC_ROW
+            val sung = bar.beats.mapNotNull { bl -> line[bar.barIndex to bl.beatIndex]?.let { barX + bl.xInBar * xScale to it } }
+            val barEnd = barX + bar.width * xScale
+            for ((i, beat) in sung.withIndex()) {
+                val (x, syllable) = beat
+                val room = max((sung.getOrNull(i + 1)?.first ?: barEnd) - x - 1f, 4f)
+                var text = syllable.takeWhole(LYRIC_MAX_CHARS)
+                val width = estimateTextWidth(text, LYRIC_FONT)
+                val size = if (width > room) max(LYRIC_FONT * room / width, LYRIC_MIN_FONT) else LYRIC_FONT
+                while (text.length > 1 && estimateTextWidth(text, size) > room) {
+                    val shorter = text.takeWhole(text.length - 1)
+                    if (shorter.isEmpty()) break
+                    text = shorter
+                }
+                canvas.drawText(x, y, text, size, color = COLOR_TEXT)
             }
         }
     }
@@ -1069,7 +1097,9 @@ internal object ScoreVectorRenderer {
     ) {
         if (showStandardNotation) {
             val clefX = MARGIN_X + 3.8f * xScale
-            if (scoreLayout.useBassClef) {
+            if (scoreLayout.isPercussion) {
+                drawPercussionClef(canvas, clefX, notationMid)
+            } else if (scoreLayout.useBassClef) {
                 drawBassClef(canvas, clefX, notationMid)
             } else {
                 drawTrebleClef(canvas, clefX, notationMid)
@@ -1077,7 +1107,7 @@ internal object ScoreVectorRenderer {
             if (scoreLayout.octaveClef) drawOctaveSign(canvas, clefX, notationMid, scoreLayout.useBassClef)
             if (bassMid != null) drawBassClef(canvas, clefX, bassMid)
 
-            if (firstBar != null && firstBar.masterBar.keySignature != 0) {
+            if (firstBar != null && firstBar.masterBar.keySignature != 0 && !scoreLayout.isPercussion) {
                 for ((mid, bass) in listOfNotNull(notationMid to scoreLayout.useBassClef, bassMid?.let { it to true })) {
                     drawKeySignature(
                         canvas = canvas,
@@ -1139,6 +1169,12 @@ internal object ScoreVectorRenderer {
         canvas.drawCircle(x + 2.9f, fLineY, 2.3f, fillColor = COLOR_TEXT)
         canvas.drawCircle(x + 16.2f, fLineY - NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
         canvas.drawCircle(x + 16.2f, fLineY + NOTATION_STEP, 1.3f, fillColor = COLOR_TEXT)
+    }
+
+    private fun drawPercussionClef(canvas: ScoreCanvas, x: Float, notationMid: Float) {
+        for (barX in listOf(x + 5f, x + 10.5f)) {
+            canvas.drawRect(barX, notationMid - STAFF_SPACE, 3f, 2f * STAFF_SPACE, fillColor = COLOR_TEXT)
+        }
     }
 
     /** A sharp (1), flat (-1) or natural (2) centred on [x], its note's line or space at [y]. */
@@ -1208,6 +1244,7 @@ internal object ScoreVectorRenderer {
         prevMasterBar: MasterBar?,
         isFirstInSystem: Boolean,
         showStandardNotation: Boolean,
+        isPercussion: Boolean,
         useBassClef: Boolean,
         xScale: Float,
         barX: Float,
@@ -1298,7 +1335,8 @@ internal object ScoreVectorRenderer {
 
         val tsChanged = bar.masterBar.showsTimeSignatureAfter(prevMasterBar)
         val keyChanged = prevMasterBar != null && prevMasterBar.keySignature != bar.masterBar.keySignature
-        val keyAccCount = abs(bar.masterBar.keySignature).coerceAtMost(7)
+        // A drum staff has no key signature.
+        val keyAccCount = if (showStandardNotation && isPercussion) 0 else abs(bar.masterBar.keySignature).coerceAtMost(7)
 
         // After the dots of a repeat.
         val signaturesX = if (bar.masterBar.isRepeatStart) 15f else 5f
@@ -1451,6 +1489,7 @@ internal object ScoreVectorRenderer {
         xScale: Float,
         notationMid: Float,
         grandStaff: Boolean,
+        layout: ScoreLayout,
     ) {
         val voices = bar.voices().filter { it.voiceIndex == 0 || it.plays() }
         val shared = voices.size > 1
@@ -1470,30 +1509,8 @@ internal object ScoreVectorRenderer {
                 },
                 accidentalColumns = voice.beats.map { bl -> accidentalColumns(lowerVoices.filter { startTogether(it, bl, xScale) } + bl) },
             )
-            drawStaffVoice(canvas, drawn, notationMid)
+            drawStaffVoice(canvas, drawn, notationMid, bar.masterBar.keySignature < 0, layout)
         }
-    }
-
-    private fun BeatLayout.sortedNotes(): List<NoteLayout> = notes.sortedBy { it.stavePitch.staffStep }
-
-    private val NoteLayout.drawnStep: Int get() = stavePitch.staffStep.coerceIn(-22, 22)
-
-    /**
-     * The columns, from the heads to the left, of the accidentals of the last of [beats], which start together, from its lowest
-     * note up: for each the first one with room beside the accidentals placed before it.
-     */
-    private fun accidentalColumns(beats: List<BeatLayout>): List<Int> {
-        val columns = mutableListOf<MutableList<Int>>()
-        return beats.map { bl ->
-            bl.sortedNotes().map { nl ->
-                if (nl.stavePitch.accidental == 0) return@map 0
-                val free = columns.indexOfFirst { taken -> taken.none { abs(it - nl.drawnStep) in 1 until ACCIDENTAL_STEPS } }
-                val column = if (free >= 0) free else columns.size
-                if (free < 0) columns.add(mutableListOf())
-                columns[column].add(nl.drawnStep)
-                column
-            }
-        }.last()
     }
 
     /**
@@ -1506,7 +1523,7 @@ internal object ScoreVectorRenderer {
         val steps = voices.filter { it !== voice }.flatMap { other ->
             val starts = other.beats.starts()
             other.beats.filter { it.plays() && starts[it.beatIndex] < to && starts[it.beatIndex] + it.ticks > from }
-        }.flatMap { it.notes }.map { it.stavePitch.staffStep }
+        }.flatMap { it.notes }.map { it.step }
         val upper = voice.voiceIndex % 2 == 0
         val clear = 2 + restHalfHeight(rest.beat.duration)
         val step = if (upper) maxOf(4, steps.maxOfOrNull { it + clear } ?: 4) else minOf(-4, steps.minOfOrNull { it - clear } ?: -4)
@@ -1525,15 +1542,17 @@ internal object ScoreVectorRenderer {
     /** Whether heads of the two beats touch: a step apart, or on the same step and not alike. */
     private fun headsClash(a: BeatLayout, b: BeatLayout): Boolean = a.notes.any { na ->
         b.notes.any { nb ->
-            when (abs(na.stavePitch.staffStep - nb.stavePitch.staffStep)) {
-                0 -> a.isHollow != b.isHollow || a.beat.dotCount != b.beat.dotCount || na.note.isDead != nb.note.isDead
+            when (abs(na.step - nb.step)) {
+                0 -> a.isHollow != b.isHollow || a.beat.dotCount != b.beat.dotCount || na.note.isDead != nb.note.isDead || na.drumHead != nb.drumHead
                 1 -> true
                 else -> false
             }
         }
     }
 
-    private fun drawStaffVoice(canvas: ScoreCanvas, voice: StaffVoice, notationMid: Float) {
+    private val NoteLayout.drumHead: PercussionNoteHead? get() = if (isPercussion) PercussionMap.pieceForMidi(midiPitch).noteHead else null
+
+    private fun drawStaffVoice(canvas: ScoreCanvas, voice: StaffVoice, notationMid: Float, preferFlats: Boolean, layout: ScoreLayout) {
         val beamedBeatIndices = HashSet<Int>()
         for (group in voice.beamGroups) {
             // a group drawn with <2 notated beats (grand staff split) keeps plain stems/flags
@@ -1556,7 +1575,7 @@ internal object ScoreVectorRenderer {
             }
             if (beat.isEmpty || bl.notes.isEmpty()) continue
 
-            drawStaffHeads(canvas, voice, bl, notationMid)
+            drawStaffHeads(canvas, voice, bl, notationMid, preferFlats, layout)
             if (bl.beatIndex !in beamedBeatIndices && beat.duration != Duration.WHOLE) {
                 val (yMin, yMax) = headRange(bl, notationMid)
                 val stemUp = voice.stemUp(listOf(bl))
@@ -1595,8 +1614,8 @@ internal object ScoreVectorRenderer {
     private fun headRange(bl: BeatLayout, notationMid: Float): Pair<Float, Float> =
         notationMid - bl.notes.maxOf { it.drawnStep } * NOTATION_STEP to notationMid - bl.notes.minOf { it.drawnStep } * NOTATION_STEP
 
-    /** Ledger lines, accidentals, heads and dots of a beat. */
-    private fun drawStaffHeads(canvas: ScoreCanvas, voice: StaffVoice, bl: BeatLayout, notationMid: Float) {
+    /** Ledger lines, accidentals, heads, dots and grace notes of a beat. */
+    private fun drawStaffHeads(canvas: ScoreCanvas, voice: StaffVoice, bl: BeatLayout, notationMid: Float, preferFlats: Boolean, layout: ScoreLayout) {
         val duration = bl.beat.duration
         val cx = voice.headX(bl)
         val notes = bl.sortedNotes()
@@ -1613,6 +1632,10 @@ internal object ScoreVectorRenderer {
             canvas.drawLine(cx - headHalf - LEDGER_OVERHANG, ly, rightEdge + LEDGER_OVERHANG, ly, COLOR_BARLINE, LEDGER_LINE)
         }
 
+        // Grace notes stand left of every accidental of the beat.
+        val lastColumn = notes.indices.filter { notes[it].stavePitch.accidental != 0 }.maxOfOrNull { voice.accidentalColumns[bl.beatIndex][it] }
+        val graceX = voice.centers[bl.beatIndex] - headHalf - (if (lastColumn == null) 4.5f else 11.6f + lastColumn * ACCIDENTAL_COLUMN)
+
         for ((i, nl) in notes.withIndex()) {
             val step = nl.drawnStep
             val nx = if (nudges[i]) cx + HEAD_NUDGE else cx
@@ -1622,16 +1645,19 @@ internal object ScoreVectorRenderer {
             val accidentalX = voice.centers[bl.beatIndex] - headHalf - 4.6f - voice.accidentalColumns[bl.beatIndex][i] * ACCIDENTAL_COLUMN
             drawAccidental(canvas, nl.stavePitch.accidental, accidentalX, ny, noteColor)
 
+            val grace = nl.note.effects.graceNote
+            if (grace != null && !nl.isPercussion) {
+                val midi = nl.midiPitch - nl.note.fret + grace.fret + (if (layout.octaveClef) 12 else 0)
+                val graceStep = ScoreLayoutEngine.midiToStavePitch(midi, layout.useBassClef || nl.onBassStaff, preferFlats).staffStep.coerceIn(-22, 22)
+                drawGraceHead(canvas, graceX, notationMid - graceStep * NOTATION_STEP, nx, ny)
+            }
+
             if (nl.note.isDead) {
                 val r = 3.2f
                 canvas.drawLine(nx - r, ny - r, nx + r, ny + r, noteColor, 1.1f)
                 canvas.drawLine(nx - r, ny + r, nx + r, ny - r, noteColor, 1.1f)
             } else {
-                when (duration) {
-                    Duration.WHOLE -> canvas.drawTiltedOval(nx, ny, 4.7f, 2.4f, 0f, COLOR_BG, noteColor, 1.4f)
-                    Duration.HALF -> canvas.drawTiltedOval(nx, ny, HEAD_RX - 0.6f, HEAD_RY - 0.6f, HEAD_ANGLE, COLOR_BG, noteColor, 1.2f)
-                    else -> canvas.drawTiltedOval(nx, ny, HEAD_RX, HEAD_RY, HEAD_ANGLE, noteColor)
-                }
+                drawNoteHead(canvas, nl.drumHead ?: PercussionNoteHead.NORMAL, nx, ny, duration, noteColor)
             }
 
             for (dotIdx in 0 until bl.beat.dotCount) {
@@ -1641,6 +1667,59 @@ internal object ScoreVectorRenderer {
         }
         val (yMin, yMax) = headRange(bl, notationMid)
         voice.reach[bl.beatIndex] = yMin - NOTATION_STEP to yMax + NOTATION_STEP
+    }
+
+    /** A notehead centred on ([cx], [cy]), in any of the shapes of a drum staff. */
+    private fun drawNoteHead(canvas: ScoreCanvas, head: PercussionNoteHead, cx: Float, cy: Float, duration: Duration, color: Int) {
+        val hollow = duration == Duration.WHOLE || duration == Duration.HALF
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float, width: Float) = canvas.drawLine(cx + x1, cy + y1, cx + x2, cy + y2, color, width)
+        fun cross(r: Float) {
+            line(-r, -r, r, r, 1.2f)
+            line(-r, r, r, -r, 1.2f)
+        }
+
+        // Outline through [points]; filled, also rows from the left to the right edge, [half] wide either side.
+        fun polygon(points: List<Pair<Float, Float>>, ry: Float, half: (Float) -> Float) {
+            for ((i, a) in points.withIndex()) {
+                val b = points[(i + 1) % points.size]
+                line(a.first, a.second, b.first, b.second, 0.9f)
+            }
+            if (hollow) return
+            for (i in -2..2) {
+                val y = i * ry / 3f
+                line(-half(y), y, half(y), y, 1.3f)
+            }
+        }
+        when (head) {
+            PercussionNoteHead.NORMAL -> when (duration) {
+                Duration.WHOLE -> canvas.drawTiltedOval(cx, cy, 4.7f, 2.4f, 0f, COLOR_BG, color, 1.4f)
+                Duration.HALF -> canvas.drawTiltedOval(cx, cy, HEAD_RX - 0.6f, HEAD_RY - 0.6f, HEAD_ANGLE, COLOR_BG, color, 1.2f)
+                else -> canvas.drawTiltedOval(cx, cy, HEAD_RX, HEAD_RY, HEAD_ANGLE, color)
+            }
+            PercussionNoteHead.CROSS -> cross(3.1f)
+            PercussionNoteHead.CIRCLE_CROSS -> {
+                cross(2.4f)
+                canvas.drawCircle(cx, cy, 4.1f, fillColor = null, strokeColor = color, strokeWidth = 0.9f)
+            }
+            PercussionNoteHead.DIAMOND -> {
+                val rx = 4.1f
+                val ry = 3.2f
+                polygon(listOf(0f to -ry, rx to 0f, 0f to ry, -rx to 0f), ry) { y -> rx * (1f - abs(y) / ry) }
+            }
+            PercussionNoteHead.TRIANGLE -> {
+                val rx = 4.1f
+                val ry = 3f
+                polygon(listOf(0f to -ry, rx to ry, -rx to ry), ry) { y -> rx * (y + ry) / (2f * ry) }
+            }
+        }
+    }
+
+    /** A small notehead with a stem, flag and slur to the main note at ([nx], [ny]). */
+    private fun drawGraceHead(canvas: ScoreCanvas, gx: Float, gy: Float, nx: Float, ny: Float) {
+        canvas.drawTiltedOval(gx, gy, 2.6f, 1.8f, HEAD_ANGLE, COLOR_ACCENT)
+        canvas.drawLine(gx + 2.3f, gy, gx + 2.3f, gy - 12f, COLOR_ACCENT, 0.7f)
+        canvas.drawLine(gx, gy - 5.5f, gx + 5f, gy - 10f, COLOR_ACCENT, 0.7f)
+        canvas.drawQuadCurve(gx, gy + 3f, (gx + nx) / 2f, max(gy, ny) + 7f, nx - 2f, ny + 4f, COLOR_ACCENT, 0.65f)
     }
 
     /** The number and bracket of each tuplet, on the side its stems point to. */
@@ -1667,7 +1746,7 @@ internal object ScoreVectorRenderer {
             .mapNotNull { voice.beats.getOrNull(it) }
             .filter { it.notes.isNotEmpty() && !it.beat.isRest }
 
-    private fun averageStep(beats: List<BeatLayout>): Float = beats.flatMap { it.notes }.map { it.stavePitch.staffStep }.average().toFloat()
+    private fun averageStep(beats: List<BeatLayout>): Float = beats.flatMap { it.notes }.map { it.step }.average().toFloat()
 
     private fun StaffVoice.stemUp(beats: List<BeatLayout>): Boolean = stemUp ?: (averageStep(beats) < 0f)
 
@@ -1795,11 +1874,7 @@ internal object ScoreVectorRenderer {
                 } else if (!bl.plays()) {
                     continue
                 }
-                if (showStandardNotation && bl.beat.isRest) {
-                    drawTabMarks(canvas, bl, barOriginX + bl.xInBar * xScale, xScale, staffTop)
-                    continue
-                }
-                drawTabBeat(canvas, voice.voiceIndex, bl, systemBars, idxInSys, xScale, stringCount, staffTop, tabTop, tabBottom)
+                drawTabBeat(canvas, voice.voiceIndex, bl, systemBars, idxInSys, xScale, stringCount, showStandardNotation, staffTop, tabTop, tabBottom)
                 if (voice.voiceIndex == rhythm?.voiceIndex && bl.plays()) {
                     drawTabStem(canvas, voice, bl, barOriginX + bl.xInBar * xScale + 4.5f * xScale, tabBottom)
                 }
@@ -1839,6 +1914,14 @@ internal object ScoreVectorRenderer {
         }
     }
 
+    /** The right-hand fingers of a beat over the tablature, above those of lower voices at the same time. */
+    private fun drawRightFingers(canvas: ScoreCanvas, bar: BarLayout, voiceIndex: Int, bl: BeatLayout, centerX: Float, xScale: Float, tabTop: Float) {
+        val symbols = bl.notes.mapNotNull { it.note.effects.rightFinger?.symbol }.distinct()
+        if (symbols.isEmpty()) return
+        val row = lowerBeats(bar, voiceIndex, bl, xScale).count { it.hasRightFinger() }
+        canvas.drawText(centerX, tabTop - 6f - row * FINGER_ROW, symbols.joinToString(""), 6.2f, bold = true, color = COLOR_ACCENT, anchor = TextAnchor.CENTER)
+    }
+
     /** Palm mute and vibrato over a beat. */
     private fun drawTabMarks(canvas: ScoreCanvas, bl: BeatLayout, beatX: Float, xScale: Float, staffTop: Float) {
         val hasPalmMute = bl.notes.any { it.note.effects.palmMute }
@@ -1859,6 +1942,7 @@ internal object ScoreVectorRenderer {
         idxInSys: Int,
         xScale: Float,
         stringCount: Int,
+        showStandardNotation: Boolean,
         staffTop: Float,
         tabTop: Float,
         tabBottom: Float,
@@ -1869,9 +1953,11 @@ internal object ScoreVectorRenderer {
         val beatX = barOriginX + bl.xInBar * xScale
         val beatCenterX = beatX + 4.5f * xScale
 
+        drawRightFingers(canvas, bar, voiceIndex, bl, beatCenterX, xScale, tabTop)
         drawTabMarks(canvas, bl, beatX, xScale, staffTop)
 
         if (beat.isRest) {
+            if (showStandardNotation) return
             // The numbers another voice plays at that time would run into the rest.
             if (bar.extraVoices.any { v -> v.beats.any { it.plays() && startTogether(it, bl, xScale) } }) return
             val tabMid = (tabTop + tabBottom) / 2f
@@ -1893,7 +1979,7 @@ internal object ScoreVectorRenderer {
             val note = nl.note
             if (note.string !in 1..stringCount) continue
             val ny = tabTop + (note.string - 1) * TAB_LINE_SPACING
-            val label = formatTabNoteLabel(note)
+            val label = tabNoteLabel(note)
             val labelW = estimateTextWidth(label, TAB_FONT)
             val noteHalf = labelW / 2f + 1.5f
             val maskW = labelW + 3.8f
@@ -1917,6 +2003,24 @@ internal object ScoreVectorRenderer {
                     color = noteColor,
                     anchor = TextAnchor.CENTER,
                 )
+            }
+
+            var leftEdge = noteCenterX - maskW / 2f
+            note.effects.graceNote?.let { grace ->
+                val text = grace.fret.toString()
+                val w = estimateTextWidth(text, 7.5f, bold = true)
+                val gx = leftEdge - w / 2f - 0.5f
+                canvas.drawRect(gx - w / 2f - 1f, ny - 1f, w + 2f, 2f, fillColor = COLOR_BG)
+                canvas.drawText(gx, ny + 2.7f, text, 7.5f, bold = true, color = COLOR_ACCENT, anchor = TextAnchor.CENTER)
+                if (grace.isHopo) {
+                    canvas.drawQuadCurve(gx, ny - 3.8f, (gx + noteCenterX) / 2f, ny - 8f, noteCenterX - 1f, ny - 4.6f, COLOR_ACCENT, 0.85f)
+                } else if (grace.isSlide) {
+                    canvas.drawLine(gx + w / 2f + 0.3f, ny + 1.5f, leftEdge + 1.7f, ny - 1.5f, COLOR_ARTICULATION, 0.85f)
+                }
+                leftEdge = gx - w / 2f - 1.5f
+            }
+            note.effects.leftFinger?.let { finger ->
+                canvas.drawText(leftEdge - 0.5f, ny - 1.8f, finger.symbol, 6.5f, bold = true, color = COLOR_MUTED, anchor = TextAnchor.RIGHT)
             }
 
             val noteRightX = noteCenterX + noteHalf
@@ -2114,10 +2218,13 @@ internal object ScoreVectorRenderer {
         }
     }
 
+    /** The beats lower voices play when [bl] of voice [voiceIndex] starts. */
+    private fun lowerBeats(bar: BarLayout, voiceIndex: Int, bl: BeatLayout, xScale: Float): List<BeatLayout> =
+        bar.voices().filter { it.voiceIndex < voiceIndex }.flatMap { it.beats }.filter { it.plays() && startTogether(it, bl, xScale) }
+
     /** The note a lower voice has on [string] when [bl] of voice [voiceIndex] starts. */
     private fun lowerVoiceNote(bar: BarLayout, voiceIndex: Int, bl: BeatLayout, string: Int, xScale: Float): Note? =
-        bar.voices().filter { it.voiceIndex < voiceIndex }.flatMap { it.beats }
-            .filter { it.plays() && startTogether(it, bl, xScale) }
+        lowerBeats(bar, voiceIndex, bl, xScale)
             .firstNotNullOfOrNull { lower -> lower.notes.firstOrNull { it.note.string == string }?.note }
 
     /** How far the number of [note] stands right of its beat to clear a lower voice's on the same string. */
@@ -2128,7 +2235,7 @@ internal object ScoreVectorRenderer {
     }
 
     /** From the middle of a fret number to where lines and curves beside it start. */
-    private fun noteHalfWidth(note: Note): Float = estimateTextWidth(formatTabNoteLabel(note), TAB_FONT) / 2f + 1.5f
+    private fun noteHalfWidth(note: Note): Float = estimateTextWidth(tabNoteLabel(note), TAB_FONT) / 2f + 1.5f
 
     /** The note on [stringNumber] in the beat of the same voice before or after this one, in this bar or the next one over. */
     private fun findAdjacentBeatNote(
@@ -2153,13 +2260,6 @@ internal object ScoreVectorRenderer {
             return matching to (MARGIN_X + (adjBar.x + adjBeat.xInBar) * xScale + 4.5f * xScale + tabShift(adjBar, voiceIndex, adjBeat, matching, xScale))
         }
         return null
-    }
-
-    private fun formatTabNoteLabel(note: Note): String = when {
-        note.isDead -> "x"
-        note.isGhost -> "(${note.fret})"
-        note.effects.harmonic != null -> "<${note.fret}>"
-        else -> note.fret.toString()
     }
 
     private fun bendLabel(note: Note): String? = note.effects.bendPoints.maxOfOrNull { it.value }?.let { formatBendValue(it) }

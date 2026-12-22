@@ -285,7 +285,7 @@ No third-party score files are checked in (`fixtures/` holds only a README and c
 | `gpx_band.gpx` | GPX BCFZ | 4 | 15 | Drums + Bass + bends/slides/ties/tuplets | same |
 | `gpx_band_uncompressed.gpx` | GPX BCFS | 3 | 12 | raw BCFS path | same |
 
-Hand-written samples live in `fixtures/formats/` (JSON tab, MusicXML; `json_voices.json` has voices 1 to 4 and dynamics). `fixtures/dumps/` holds reference JSON, notation layouts and export hashes for every fixture and sample; `ScoreDumpTest` fails when they are stale, and `GUITARCRAFT_WRITE_DUMPS=1` set while running `:core:jvmTest` regenerates them (review the diff). The Rust tests compare against the same files.
+Hand-written samples live in `fixtures/formats/` (JSON tab, MusicXML; `json_voices.json` has voices 1 to 4 and dynamics, `musicxml_crowded.musicxml` crowded lyrics and grace notes). `fixtures/dumps/` holds reference JSON, notation layouts and export hashes for every fixture and sample; `ScoreDumpTest` fails when they are stale, and `GUITARCRAFT_WRITE_DUMPS=1` set while running `:core:jvmTest` regenerates them (review the diff). The Rust tests compare against the same files.
 
 Why generated: the Craft clean-room standard asks for test media made in code; a third-party file may only be committed with a known open licence. Earlier real-song tabs were removed from the tree (they remain in git history).
 
@@ -308,13 +308,13 @@ Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCR
 - [x] **Milestone 8 (`v2.0.0`):** Wave 3 GP8-parity features (`BarDirection`, `BeatAutomation`, `WhammyBarEditorDialog`, `MultirestGrouper`, `BeatSelection`, Focus/Horizontal modes, `BackingWaveformBar`, `DesktopScorePrinter`) + Gradle `9.9.3`, AGP `9.5.3`, Kotlin `2.5.0`, Compose `1.13.0`, `compileSdk 37.2`, `:androidApp`.
 - [x] **Milestone 9 (`v2.1.0`):** Wave 4 GPIF `.gp` persistence, `ScoreAsciiWriter`, `ScorePngExporter`, `GraceNote` + fingerings, `GraceNoteDialog`, `SectionNavigatorDialog`, custom tuplets, optional Android Release signing.
 - [x] **Milestone 10 (`v2.2.0`):** Grand staff, lyrics, free time/anacrusis/barlines, free tuning editor, fret optimizer, per-track fx, EN/pt-BR UI, CLI MCP server, icon & responsive layout, generated fixtures.
-- [x] **Since `v2.3.0` (unreleased):** `dump-score` + reference dumps, voices 2 to 4 and dynamics drawn on screen, SVG, PDF, PNG and print (`.txt` tab shows voices 1 to 4, the lowest voice on a shared string), drum pads that stack, melodic channel-9 `.gp` fix.
+- [x] **Since `v2.3.0` (unreleased):** `dump-score` + reference dumps, voices 2 to 4 and dynamics drawn on screen, SVG, PDF, PNG and print, lyrics, grace notes, fingerings and drum staff in SVG and PDF (`.txt` tab shows voices 1 to 4, the lowest voice on a shared string), drum pads that stack, melodic channel-9 `.gp` fix.
 
 #### Rust Rewrite (`rust/`, see `docs/rust-migration-plan.md`)
 - [x] **Phases 0–4:** workspace/xtask/lints; byte-identical `testkit`, `gp-format`, `formats`; `notation`, `render`, `export` (SVG, PDF, PNG, TXT, MIDI, WAV); `edit`, `engine` (99 commands) and `guitarcraft-cli`; `playback`, `audio-out`, `tuner`.
 - [~] **Phase 5 (desktop UI), in progress:** score view (multi-track, focus, horizontal, drum staff, chord diagrams, multi-bar rests, loop highlight, drag selection), editing palette, inspector with custom tunings, docks, dialogs, command palette, printing, drag and drop, `F11`, EN/pt-BR, `egui_kittest` tests; voices 2 to 4 and dynamics drawn.
 - [~] **Phase 6 (packaging):** Windows MSI/ZIP, Linux and macOS scripts, `release.yml`, `craft-update` check; tags `v2.4.0-alpha.1` to `v2.4.0-alpha.3`. No signing.
-- [ ] **Open:** Bravura loaded but not drawn (`storytold/craft-fonts#84`); SVG/PDF without lyrics, grace notes, fingerings and drum staff; code signing; Narrator audit; macOS/Linux checks; `craft-i18n` TSV migration; new-app RFC in `craft-contrib`; Android stays on the Kotlin app (`docs/CLAUDE_HANDOFF.md`).
+- [ ] **Open:** Bravura loaded but not drawn (`storytold/craft-fonts#84`); code signing; Narrator audit; macOS/Linux checks; `craft-i18n` TSV migration; new-app RFC in `craft-contrib`; Android stays on the Kotlin app (`docs/CLAUDE_HANDOFF.md`).
 
 ---
 

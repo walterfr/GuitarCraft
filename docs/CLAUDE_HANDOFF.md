@@ -32,6 +32,7 @@ State of the repository on 2026-12-17, so a fresh session can resume. History is
 ## 4. Map
 
 - **Formats:** import `.gp3 .gp4 .gp5 .gpx .gp .musicxml/.xml/.mxl .json` (`ScoreLoader`); export `.gp .musicxml .mid .pdf .svg .png .txt .wav` and native print on desktop. Both stacks; the Rust CLI converts with `convert`.
+- **Pages (SVG, PDF; both apps, byte for byte):** `ScoreSvgWriter.kt` and `crates/render/src/page.rs` draw the first two lyrics lines, grace notes, fingerings and the drum staff; the Rust screen, PNG and print use the same drawing.
 - **Voices and dynamics:** voices 2 to 4 are laid out on voice 1's time grid, stems up for voices 1 and 3 and down for 2 and 4; dynamics (`ppp` to `fff`) show under the staff where they change (`layout/Dynamics.kt`, `crates/notation/src/dynamics.rs`). The `.txt` tab export (`ScoreAsciiWriter`, `export/ascii.rs`) merges voices 1 to 4 into one set of columns, the lowest voice winning a shared string.
 - **Fixtures:** generated in code (`core/src/jvmTest/.../fixtures/`, `rust/crates/testkit/`); hand-written samples in `fixtures/formats/` (`json_voices.json` is the voices and dynamics sample); dumps in `fixtures/dumps/`.
 - **Kotlin shortcuts** (`App.kt`): `F2` palette, `Ctrl+E` command palette, `F4` bar check, `F5`/`F6` inspector, `F8` tracks (track bar with the mix; also in the Rust app), `F9` fretboard, `F11` full screen, `Ctrl+P` print, `Ctrl+G` grace note, `Ctrl+L` lyrics, `Alt+Left/Right` section jump, `Space` play.
@@ -61,7 +62,6 @@ $env:GUITARCRAFT_CORPUS_DIR = "path\to\corpus"; .\gradlew.bat :core:jvmTest
 
 **Rust (`docs/rust-migration-plan.md` section 9):**
 - Bravura is loaded from `CRAFT_FONTS_DIR` but not drawn: waits on `storytold/craft-fonts#84`.
-- SVG and PDF (both apps) draw no lyrics, grace notes, fingerings or drum staff.
 - Code signing, Narrator and keyboard audit, macOS and Linux checks, `craft-i18n` TSV migration, new-app RFC in `craft-contrib`.
 
 **Kotlin and Android:**
