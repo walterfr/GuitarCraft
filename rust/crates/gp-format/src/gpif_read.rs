@@ -274,9 +274,9 @@ fn directions(el: &El) -> Vec<BarDirection> {
         ("Jump", "dacoda" | "dadoppiacoda" | "tocoda") => Some(BarDirection::ToCoda),
         ("Jump", "dacapo") => Some(BarDirection::Dc),
         ("Jump", "dacapoalfine") => Some(BarDirection::DcAlFine),
-        ("Jump", "dalsegno") => Some(BarDirection::Ds),
-        ("Jump", "dalsegnoalcoda") => Some(BarDirection::DsAlCoda),
-        ("Jump", "dalsegnoalfine") => Some(BarDirection::DsAlFine),
+        ("Jump", "dalsegno" | "dasegno") => Some(BarDirection::Ds),
+        ("Jump", "dalsegnoalcoda" | "dasegnoalcoda") => Some(BarDirection::DsAlCoda),
+        ("Jump", "dalsegnoalfine" | "dasegnoalfine") => Some(BarDirection::DsAlFine),
         _ => None,
     };
     let mut out: Vec<BarDirection> = Vec::new();
@@ -323,7 +323,7 @@ fn track_meta((i, el): (usize, &El)) -> TrackMeta {
     strings.reverse();
 
     let mut chords = HashMap::new();
-    for name in ["DiagramCollection", "ChordCollection"] {
+    for name in ["DiagramWorkingSet", "ChordWorkingSet", "DiagramCollection", "ChordCollection"] {
         let items = properties.get(name).and_then(|el| el.child("Items"));
         for item in items.into_iter().flat_map(|el| el.children("Item")) {
             let name = item.attr("name").map(str::to_owned).or_else(|| text(item, "Name")).unwrap_or_default();

@@ -99,6 +99,21 @@ fn directions_come_back_targets_first_in_file_order() {
     assert_eq!(saved.master_bars[0].directions, [BarDirection::Fine, BarDirection::Segno, BarDirection::Dc]);
 }
 
+#[test]
+fn both_jump_spellings_and_chord_working_sets_are_read() {
+    let jumps = vec![BarDirection::Ds, BarDirection::DsAlCoda, BarDirection::DsAlFine];
+    let chord = Beat { chord_name: Some("Em".into()), ..beat(Note::default()) };
+    let bars = vec![Bar { master_bar_index: 0, voices: vec![Voice { beats: vec![chord] }] }];
+    let mut score = one_track(Track { strings: vec![64, 59], bars, ..Track::default() }, 1);
+    score.master_bars[0].directions = jumps.clone();
+    let gpif = write_gpif(&score);
+    for set in ["ChordCollection", "DiagramWorkingSet", "ChordWorkingSet"] {
+        let read = read_gpif(gpif.replace("ChordCollection", set).replace("DalSegno", "DaSegno").as_bytes()).unwrap();
+        assert_eq!(read.master_bars[0].directions, jumps);
+        assert_eq!(read.tracks[0].bars[0].voices[0].beats[0].chord_name.as_deref(), Some("Em"), "{set}");
+    }
+}
+
 fn one_track(track: Track, master_bars: i32) -> Score {
     Score {
         tempo: 120,

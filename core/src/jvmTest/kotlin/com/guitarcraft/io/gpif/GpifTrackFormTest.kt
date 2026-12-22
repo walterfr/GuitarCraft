@@ -65,6 +65,43 @@ class GpifTrackFormTest {
         }
     }
 
+    /** As in a .gpx of Guitar Pro 6: the text in the track, before its properties, and each syllable in its beat. */
+    @Test
+    fun lyricsAreInTheTrackAndInTheBeats() {
+        fun beat(vararg frets: Int) = Beat(isRest = frets.isEmpty(), notes = frets.map { Note(string = 1, fret = it) })
+        val bars = listOf(
+            Bar(0, listOf(Voice(listOf(beat(1), beat(), beat(2))), Voice(listOf(beat(3))))),
+            Bar(1, listOf(Voice(listOf(beat(4))))),
+        )
+        val lyrics = listOf(LyricLine(0, "o-ver <now>"), LyricLine(1, "two"))
+        val track = Track(0, "Voice", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), lyrics = lyrics, bars = bars)
+        val score = Score(masterBars = listOf(MasterBar(0), MasterBar(1)), tracks = listOf(track))
+        val root = xml(score)
+        val syllables = root.child("Beats")!!.children("Beat").map { beat -> beat.child("Lyrics")?.children("Line")?.map { it.text } }
+        assertEquals(
+            listOf(listOf("o-", "", "", "", ""), null, listOf("ver", "", "", "", ""), null, listOf("<now>", "two", "", "", "")),
+            syllables,
+        )
+        val order = root.child("Tracks")!!.child("Track")!!.children.map { it.name }
+        assertTrue(order.indexOf("Lyrics") < order.indexOf("Properties"), "$order")
+        assertEquals(lyrics, saved(score).tracks[0].lyrics)
+    }
+
+    @Test
+    fun readsBothJumpSpellingsAndChordWorkingSets() {
+        val chord = Beat(chordName = "Em", notes = listOf(Note(string = 1, fret = 0)))
+        val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = listOf(Bar(0, listOf(Voice(listOf(chord))))))
+        val jumps = setOf(BarDirection.DS, BarDirection.DS_AL_CODA, BarDirection.DS_AL_FINE)
+        val written = GpifWriter().write(Score(masterBars = listOf(MasterBar(0, directions = jumps)), tracks = listOf(track))).decodeToString()
+        for (set in listOf("ChordCollection", "DiagramWorkingSet", "ChordWorkingSet")) {
+            for (jump in listOf("DalSegno", "DaSegno")) {
+                val score = GpifReader().read(written.replace("ChordCollection", set).replace("DalSegno", jump).encodeToByteArray())
+                assertEquals(jumps, score.masterBars[0].directions)
+                assertEquals("Em", score.tracks[0].bars[0].voices[0].beats[0].chordName, set)
+            }
+        }
+    }
+
     @Test
     fun tracksHaveTheFormGuitarProOpens() {
         val root = xml(ScoreLoader().read(GeneratedFixtures.bytes(GeneratedFixtures.BAND_GP5_V510)))

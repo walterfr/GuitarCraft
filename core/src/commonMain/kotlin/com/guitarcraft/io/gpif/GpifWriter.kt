@@ -22,6 +22,11 @@ class GpifWriter {
         val hopoDestinations = HashSet<NoteAt>()
     }
 
+    private companion object {
+        /** Files of Guitar Pro have this many lyrics lines in every track and beat with lyrics, empty ones too. */
+        const val LYRIC_LINES = 5
+    }
+
     fun write(score: Score): ByteArray {
         val sb = StringBuilder(8192)
         sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
@@ -39,6 +44,7 @@ class GpifWriter {
         val rhythms = LinkedHashMap<RhythmKey, Int>()
 
         val trackLinks = score.tracks.map { linkNotes(score, it) }
+        val trackSyllables = score.tracks.map { track -> track.lyrics.map { lyricSyllablesByBeat(track, it) } }
         var nextBarId = 0
         var nextVoiceId = 0
         var nextBeatId = 0
@@ -93,7 +99,8 @@ class GpifWriter {
                                 emptyList()
                             }
 
-                            appendBeat(beatsSb, beatId, beat, rhythmId, noteIds, chordIds)
+                            val syllables = if (voiceIdx == 0) trackSyllables[tIdx].map { it[mbIdx to beatIdx] } else emptyList()
+                            appendBeat(beatsSb, beatId, beat, rhythmId, noteIds, chordIds, syllables)
                         }
                         voicesSb.append("    <Voice id=\"").append(voiceId).append("\"><Beats>")
                             .append(beatIds.joinToString(" ")).append("</Beats></Voice>\n")
@@ -277,6 +284,17 @@ class GpifWriter {
                 .append("</Program><Port>0</Port><PrimaryChannel>").append((track.channel - 1).coerceIn(0, 15))
                 .append("</PrimaryChannel><SecondaryChannel>").append((track.effectChannel - 1).coerceIn(0, 15))
                 .append("</SecondaryChannel></GeneralMidi>\n")
+            // "Dispatched": the beats have the syllables too (appendBeat).
+            if (track.lyrics.isNotEmpty()) {
+                sb.append("      <Lyrics dispatched=\"true\">\n")
+                for (line in track.lyrics + List((LYRIC_LINES - track.lyrics.size).coerceAtLeast(0)) { LyricLine(0, "") }) {
+                    sb.append("        <Line>\n")
+                    appendTag(sb, "          ", "Text", line.text)
+                    sb.append("          <Offset>").append(line.startBar).append("</Offset>\n")
+                    sb.append("        </Line>\n")
+                }
+                sb.append("      </Lyrics>\n")
+            }
             // Guitar Pro 8 crashes on a drum track with a tuning: the strings go to GcTuning, and the rest only if it says something.
             val drums = track.isPercussion
             val tuning = track.strings.reversed().joinToString(" ")
@@ -302,16 +320,6 @@ class GpifWriter {
                 sb.append("        </Items></Property>\n")
             }
             if (hasProperties) sb.append("      </Properties>\n")
-            if (track.lyrics.isNotEmpty()) {
-                sb.append("      <Lyrics dispatched=\"true\">\n")
-                for (line in track.lyrics) {
-                    sb.append("        <Line>\n")
-                    appendTag(sb, "          ", "Text", line.text)
-                    sb.append("          <Offset>").append(line.startBar).append("</Offset>\n")
-                    sb.append("        </Line>\n")
-                }
-                sb.append("      </Lyrics>\n")
-            }
             if (!track.fx.isBypass) {
                 val fx = track.fx
                 // GuitarCraft-specific; other GPIF consumers are expected to ignore unknown elements.
@@ -393,6 +401,7 @@ class GpifWriter {
         rhythmId: Int,
         noteIds: List<Int>,
         chordIds: Map<String, Int>,
+        syllables: List<String?>,
     ) {
         sb.append("    <Beat id=\"").append(beatId).append("\">\n")
         sb.append("      <Dynamic>").append(dynamicName(beat.dynamic).uppercase()).append("</Dynamic>\n")
@@ -484,6 +493,13 @@ class GpifWriter {
         sb.append("      <Rhythm ref=\"").append(rhythmId).append("\" />\n")
         if (noteIds.isNotEmpty()) {
             sb.append("      <Notes>").append(noteIds.joinToString(" ")).append("</Notes>\n")
+        }
+        if (syllables.any { it != null }) {
+            sb.append("      <Lyrics>\n")
+            for (i in 0 until maxOf(LYRIC_LINES, syllables.size)) {
+                appendTag(sb, "        ", "Line", syllables.getOrNull(i).orEmpty())
+            }
+            sb.append("      </Lyrics>\n")
         }
         sb.append("    </Beat>\n")
     }
