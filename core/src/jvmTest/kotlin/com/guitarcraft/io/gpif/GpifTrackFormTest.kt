@@ -208,6 +208,61 @@ class GpifTrackFormTest {
     }
 
     @Test
+    fun aGrandStaffHasABarForEachStaffAndComesBackAsOneTrack() {
+        fun beat(vararg notes: Note) = Beat(isRest = notes.isEmpty(), notes = notes.toList())
+        // Open strings with the capo: 78, 66, 54, 42.
+        val hammer = Note(3, 5, effects = NoteEffects(hammerOnPullOff = true, graceNote = GraceNote(fret = 4)))
+        val both = beat(Note(4, 0), Note(1, 1), Note(3, 2)).copy(text = "both", chordName = "Em", automation = BeatAutomation(tempoBpm = 90))
+        val crossing = Voice(listOf(both, beat(hammer), beat(Note(3, 7), Note(1, 0, isTied = true)), beat()))
+        val low = Voice(listOf(beat(Note(4, 3)), beat(Note(4, 3, isTied = true)).copy(text = "low")))
+        val high = Voice(listOf(beat(Note(2, 0))))
+        val piano = Track(
+            1, "Piano", isPercussion = false, strings = listOf(76, 64, 52, 40), capo = 2, grandStaff = true, lyrics = listOf(LyricLine(0, "one two three four")),
+            bars = listOf(Bar(0, listOf(crossing, low, high)), Bar(1, listOf(low)), Bar(2, listOf(Voice(listOf(beat())))), Bar(3)),
+        )
+        fun single(index: Int, vararg strings: Int) =
+            Track(index, "T$index", isPercussion = false, strings = strings.toList(), bars = List(4) { Bar(it, listOf(high)) })
+        val tracks = listOf(single(0, 64, 59, 55, 50, 45, 40), piano, single(2, 43, 38, 33, 28))
+        val score = Score(masterBars = List(4) { MasterBar(it) }, tracks = tracks, midiChannels = List(3) { MidiChannel(0, 100, 64, 0, 0, 0, 0) })
+        assertEquals(score, saved(score))
+
+        val root = xml(score)
+        val bars = root.child("Bars")!!.children.associateBy { it.attr("id") }
+        for (master in root.child("MasterBars")!!.children) {
+            assertEquals(listOf("G2", "G2", "F4", "F4"), master.childText("Bars")!!.split(' ').map { bars.getValue(it).childText("Clef") })
+        }
+        // Every note is on one staff: the grace note and the one after it, and the notes of the others.
+        val shown = root.child("Beats")!!.children.flatMap { it.childText("Notes")?.split(' ').orEmpty() }
+        assertEquals(root.child("Notes")!!.children.map { it.attr("id")!! }.toSet(), shown.toSet())
+        assertEquals(shown.size, shown.toSet().size)
+        assertEquals(1, root.child("Beats")!!.children.count { it.childText("FreeText") == "both" })
+        // What Guitar Pro saves has none of our elements: the voices of both staves.
+        val foreign = Regex("<Gc.*|<Property name=\"GraceNote\".*").replace(GpifWriter().write(score).decodeToString().replace(Regex("<GcVoices>.*?</GcVoices>"), ""), "")
+        val read = GpifReader().read(foreign.encodeToByteArray()).tracks
+        assertEquals(listOf(false, true, false), read.map { it.grandStaff })
+        fun sounding(t: Track, bar: Int) = t.bars[bar].voices.flatMap { it.beats }.flatMap { it.notes }.map { t.strings[it.string - 1] + t.capo + it.fret }.sorted()
+        assertEquals(sounding(piano, 0), sounding(read[1], 0))
+        assertEquals(tracks[2].bars, read[2].bars)
+    }
+
+    /** The bars of a file saved before its grand staff had two of them. */
+    @Test
+    fun aGrandStaffOfAnOlderFileHasOneBar() {
+        val note = "<Note id='0'><Properties><Property name='String'><String>0</String></Property><Property name='Fret'><Fret>3</Fret></Property></Properties></Note>"
+        val tuning = "<Properties><Property name='Tuning'><Pitches>40 64</Pitches></Property></Properties>"
+        val gpif = """
+            <GPIF><Tracks><Track id='0'><Instrument ref='e-gtr6'/>$tuning<GcGrandStaff/></Track><Track id='1'><Instrument ref='s-gtr6'/>$tuning</Track></Tracks>
+            <MasterBars><MasterBar><Time>4/4</Time><Bars>0 1</Bars></MasterBar></MasterBars>
+            <Bars><Bar id='0'><Voices>0</Voices></Bar><Bar id='1'><Voices>-1</Voices></Bar></Bars>
+            <Voices><Voice id='0'><Beats>0</Beats></Voice></Voices><Beats><Beat id='0'><Notes>0</Notes></Beat></Beats><Notes>$note</Notes></GPIF>
+        """
+        val (piano, guitar) = GpifReader().read(gpif.encodeToByteArray()).tracks
+        assertTrue(piano.grandStaff && !guitar.grandStaff)
+        assertEquals(listOf(Note(2, 3)), piano.bars[0].voices.single().beats.single().notes)
+        assertEquals(emptyList(), guitar.bars[0].voices)
+    }
+
+    @Test
     fun chordsHaveADiagram() {
         fun beat(name: String, vararg frets: Int?) =
             Beat(chordName = name, notes = frets.withIndex().mapNotNull { (i, fret) -> fret?.let { Note(6 - i, it) } })

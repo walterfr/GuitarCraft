@@ -28,7 +28,8 @@ class GpifReader {
         val masterAutomations = parseMasterTrackAutomations(masterTrackEl, tempo)
         val propertyAutomationPositions = HashSet<Pair<Int, Int>>()
 
-        val tracksMeta = parseTracksMeta(root.child("Tracks"))
+        val masterBarEls = root.child("MasterBars")?.children("MasterBar").orEmpty()
+        val tracksMeta = withTwoStaves(parseTracksMeta(root.child("Tracks")), parseIntList(masterBarEls.firstOrNull()?.childText("Bars")).size)
         val barMap = indexById(root.child("Bars"), "Bar")
         val voiceMap = indexById(root.child("Voices"), "Voice")
         val beatMap = indexById(root.child("Beats"), "Beat")
@@ -39,7 +40,6 @@ class GpifReader {
         val trackSyllables = List(tracksMeta.size) { LinkedHashMap<Pair<Int, Int>, List<String>>() }
         val masterBars = mutableListOf<MasterBar>()
 
-        val masterBarEls = root.child("MasterBars")?.children("MasterBar").orEmpty()
         masterBarEls.forEachIndexed { mbIdx, mbEl ->
             val timeParts = mbEl.childText("Time").orEmpty().split('/')
             val timeSig = if (timeParts.size == 2) {
@@ -115,11 +115,13 @@ class GpifReader {
                 val meta = tracksMeta[tIdx]
                 // Staff-expanded ids: a 2-staff (piano) track owns two consecutive entries; staff 2's voices are
                 // appended to staff 1's (the grand-staff renderer splits notes onto the bass staff by pitch).
-                val staffBars = (0 until meta.staffCount).map { s ->
-                    val barId = barIds.getOrNull(barCursor + s)
+                val barEls = (0 until meta.staffCount).map { s -> barIds.getOrNull(barCursor + s)?.takeIf { it >= 0 }?.let { barMap[it] } }
+                // In our own files one of the two has the voices as they were.
+                val ownBarEl = barEls.firstOrNull { it?.child("GcVoices") != null }
+                val staffBars = (if (ownBarEl != null) listOf(ownBarEl) else barEls).mapIndexed { s, barEl ->
                     parseBar(
                         mbIdx = mbIdx,
-                        barEl = if (barId != null && barId >= 0) barMap[barId] else null,
+                        barEl = barEl,
                         meta = meta,
                         voiceMap = voiceMap,
                         beatMap = beatMap,
@@ -205,7 +207,16 @@ class GpifReader {
         val staffCount: Int,
         val program: Int,
         val chordMap: Map<String, String>,
+        /** A piano in the form of version 6, which does not tell how many bars it has. */
+        val isPiano: Boolean,
     )
+
+    /** Pianos have two staves if the master bars have a bar more for each of them. Older GuitarCraft files have one. */
+    private fun withTwoStaves(tracks: List<TrackMeta>, barCount: Int): List<TrackMeta> {
+        val pianos = tracks.count { it.isPiano }
+        if (pianos == 0 || barCount != tracks.sumOf { it.staffCount } + pianos) return tracks
+        return tracks.map { if (it.isPiano) it.copy(track = it.track.copy(grandStaff = true), staffCount = 2) else it }
+    }
 
     private fun parseInitialTempo(masterTrackEl: XmlElement?): Int {
         val automations = masterTrackEl?.child("Automations")?.children("Automation").orEmpty()
@@ -364,6 +375,7 @@ class GpifReader {
                 staffCount = staffCount,
                 program = program,
                 chordMap = chordMap,
+                isPiano = staves.isEmpty() && !isPercussion && (tEl.child("GcGrandStaff") != null || instRef.endsWith("-gs", ignoreCase = true)),
             )
         }
     }
@@ -389,7 +401,7 @@ class GpifReader {
         syllables: MutableMap<Pair<Int, Int>, List<String>>?,
     ): Bar {
         if (barEl == null) return Bar(masterBarIndex = mbIdx)
-        val voiceIds = parseIntList(barEl.childText("Voices")).filter { it >= 0 }.take(4)
+        val voiceIds = parseIntList(barEl.childText("GcVoices") ?: barEl.childText("Voices")).filter { it >= 0 }.take(4)
         val voices = voiceIds.mapIndexed { vIdx, vId ->
             val vEl = voiceMap[vId]
             val beatIds = parseIntList(vEl?.childText("Beats"))
@@ -508,7 +520,7 @@ class GpifReader {
         }
 
         val beatTremoloPicking = parseTremoloDuration(bEl.childText("Tremolo"))
-        val noteIds = parseIntList(bEl.childText("Notes"))
+        val noteIds = parseIntList(bEl.childText("GcNotes") ?: bEl.childText("Notes"))
         val stringCount = meta.track.strings.size
         val notes = noteIds.mapNotNull { nId ->
             noteMap[nId]?.let { parseNote(it, stringCount, dynamic, beatTremoloPicking) }
@@ -607,23 +619,24 @@ class GpifReader {
         beatTremoloPicking: Duration?,
     ): Note {
         val props = collectProperties(nEl.child("Properties"))
-        val gcDrum = nEl.child("GcDrum")
+        // The string and the drum key or fret of our own files.
+        val gcPosition = nEl.child("GcDrum") ?: nEl.child("GcFret")
         val gpifString = props["String"]?.childText("String")?.toIntOrNull() ?: 0
         // Wind and keyboard notes have a pitch in place of a string and fret: the octave from MIDI key 0 and the step in it.
         val octave = props["Octave"]?.childText("Number")?.toIntOrNull()
         val step = props["Tone"]?.childText("Step")?.toIntOrNull()
-        val pitch = if (octave != null && step != null && gcDrum == null && listOf("String", "Fret", "Element").none { it in props }) {
+        val pitch = if (octave != null && step != null && gcPosition == null && listOf("String", "Fret", "Element").none { it in props }) {
             (octave.coerceIn(0, 10) * 12 + step.coerceIn(0, 11)).coerceAtMost(127)
         } else {
             null
         }
-        val stringNumber = if (pitch != null) GpifPitches.PITCH_ONLY else gcDrum?.attr("string")?.toIntOrNull()?.coerceIn(1, if (stringCount > 0) stringCount else Int.MAX_VALUE)
+        val stringNumber = if (pitch != null) GpifPitches.PITCH_ONLY else gcPosition?.attr("string")?.toIntOrNull()?.coerceIn(1, if (stringCount > 0) stringCount else Int.MAX_VALUE)
             ?: if (stringCount > 0) {
                 (stringCount - gpifString).coerceIn(1, stringCount)
             } else {
                 gpifString + 1
             }
-        val fret = gcDrum?.attr("key")?.toIntOrNull()
+        val fret = (gcPosition?.attr("key") ?: gcPosition?.attr("fret"))?.toIntOrNull()
             ?: props["Fret"]?.childText("Fret")?.toIntOrNull()
             ?: props["Element"]?.childText("Element")?.toIntOrNull()?.let { element ->
                 GpifDrums.keyOf(element, props["Variation"]?.childText("Variation")?.toIntOrNull() ?: 0)

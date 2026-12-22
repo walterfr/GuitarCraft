@@ -34,6 +34,8 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
     let automations: Vec<_> = master_track.and_then(|el| el.child("Automations")).into_iter().flat_map(|el| el.children("Automation")).collect();
     let tempo = initial_tempo(&automations);
     let metas: Vec<_> = root.child("Tracks").into_iter().flat_map(|el| el.children("Track")).enumerate().map(track_meta).collect();
+    let first_bars = root.child("MasterBars").and_then(|el| el.child("MasterBar")).and_then(|el| text(el, "Bars"));
+    let metas = with_two_staves(metas, int_list(first_bars.as_deref()).len());
     let mut reader = Reader {
         bars: Index::new(&root, "Bars", "Bar"),
         voices: Index::new(&root, "Voices", "Voice"),
@@ -58,8 +60,11 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
             // The bars of a two-staff (piano) track follow each other: they become the voices of one bar.
             // ponytail: voices past the fourth are dropped.
             let mut voices = Vec::new();
-            for staff in 0..meta.staff_count {
-                voices.extend(reader.bar(i, ids.next(), meta, (staff == 0).then_some(&mut *sung))?);
+            let staves: Vec<_> = (0..meta.staff_count).map(|_| ids.next()).collect();
+            // In our own files one of the two has the voices as they were.
+            let own = staves.iter().find(|id| reader.has_own_voices(**id));
+            for (staff, id) in own.map_or(&staves[..], std::slice::from_ref).iter().enumerate() {
+                voices.extend(reader.bar(i, *id, meta, (staff == 0).then_some(&mut *sung))?);
             }
             voices.truncate(MAX_VOICES);
             track.bars.push(Bar { master_bar_index: int(i), voices });
@@ -303,6 +308,20 @@ struct TrackMeta {
     program: i32,
     /// Chord id → name.
     chords: HashMap<String, String>,
+    /// A piano in the form of version 6, which does not tell how many bars it has.
+    is_piano: bool,
+}
+
+/// Pianos have two staves if the master bars have a bar more for each of them. Older GuitarCraft files have one.
+fn with_two_staves(mut tracks: Vec<TrackMeta>, bar_count: usize) -> Vec<TrackMeta> {
+    let pianos = tracks.iter().filter(|meta| meta.is_piano).count();
+    if bar_count == tracks.iter().map(|meta| meta.staff_count).sum::<usize>() + pianos {
+        for meta in tracks.iter_mut().filter(|meta| meta.is_piano) {
+            meta.staff_count = 2;
+            meta.track.grand_staff = true;
+        }
+    }
+    tracks
 }
 
 fn track_meta((i, el): (usize, &El)) -> TrackMeta {
@@ -359,7 +378,8 @@ fn track_meta((i, el): (usize, &El)) -> TrackMeta {
         grand_staff: el.child("GcGrandStaff").is_some() || staff_count == 2 && !is_percussion,
         ..Track::default()
     };
-    TrackMeta { track, staff_count, program: midi.and_then(|el| number(el, "Program")).unwrap_or(25), chords }
+    let is_piano = staves.is_empty() && !is_percussion && (track.grand_staff || instrument.ends_with("-gs"));
+    TrackMeta { track, staff_count, is_piano, program: midi.and_then(|el| number(el, "Program")).unwrap_or(25), chords }
 }
 
 fn track_lyrics(el: &El) -> LyricLine {
@@ -431,12 +451,16 @@ impl<'a> Reader<'a> {
         Ok(Some(el))
     }
 
+    fn has_own_voices(&self, bar: Option<i32>) -> bool {
+        bar.and_then(|id| self.bars.0.get(&id)).is_some_and(|(el, _)| el.child("GcVoices").is_some())
+    }
+
     /// Puts the syllables of the first voice in `sung`.
     fn bar(&mut self, bar: usize, id: Option<i32>, meta: &TrackMeta, mut sung: Option<&mut Sung>) -> Result<Vec<Voice>> {
         self.charge(64)?;
         let Some(el) = id.map(|id| self.look_up(|r| &r.bars, id)).transpose()?.flatten() else { return Ok(Vec::new()) };
         let mut voices = Vec::new();
-        for id in int_list(text(el, "Voices").as_deref()).into_iter().filter(|id| *id >= 0).take(MAX_VOICES) {
+        for id in int_list(text(el, "GcVoices").or_else(|| text(el, "Voices")).as_deref()).into_iter().filter(|id| *id >= 0).take(MAX_VOICES) {
             let mut beats = Vec::new();
             let mut sung = sung.take();
             if let Some(el) = self.look_up(|r| &r.voices, id)? {
@@ -472,7 +496,7 @@ impl<'a> Reader<'a> {
         let dynamic = dynamic_value(text(el, "Dynamic").as_deref());
         let tremolo_picking = text(el, "Tremolo").and_then(|t| tremolo_duration(&t));
         let mut notes = Vec::new();
-        for id in int_list(text(el, "Notes").as_deref()) {
+        for id in int_list(text(el, "GcNotes").or_else(|| text(el, "Notes")).as_deref()) {
             if let Some(el) = self.look_up(|r| &r.notes, id)? {
                 notes.push(note(el, meta.track.strings.len(), dynamic, tremolo_picking));
             }
@@ -637,13 +661,19 @@ fn note(el: &El, string_count: usize, dynamic: i32, beat_tremolo: Option<Duratio
     let from_lowest = properties.int("String", "String").unwrap_or(0);
     let strings = int(string_count);
     let string = if strings > 0 { strings.saturating_sub(from_lowest).clamp(1, strings) } else { from_lowest.saturating_add(1) };
-    let drum = el.child("GcDrum");
+    // The string and the drum key or fret of our own files.
+    let own = el.child("GcDrum").or_else(|| el.child("GcFret"));
     let drum_key = || Some(gpif_drums::key_of(properties.int("Element", "Element")?, properties.int("Variation", "Variation").unwrap_or(0)));
-    let pitch = pitch_only(&properties).filter(|_| drum.is_none());
+    let pitch = pitch_only(&properties).filter(|_| own.is_none());
     let string = if pitch.is_some() { gpif_pitches::PITCH_ONLY } else { string };
     Note {
-        string: drum.and_then(|el| attr(el, "string")).map_or(string, |n: i32| n.clamp(1, if strings > 0 { strings } else { i32::MAX })),
-        fret: drum.and_then(|el| attr(el, "key")).or_else(|| properties.int("Fret", "Fret")).or_else(drum_key).or(pitch).unwrap_or(0),
+        string: own.and_then(|el| attr(el, "string")).map_or(string, |n: i32| n.clamp(1, if strings > 0 { strings } else { i32::MAX })),
+        fret: own
+            .and_then(|el| attr(el, "key").or_else(|| attr(el, "fret")))
+            .or_else(|| properties.int("Fret", "Fret"))
+            .or_else(drum_key)
+            .or(pitch)
+            .unwrap_or(0),
         is_tied: is_true(el.child_attr("Tie", "destination")),
         is_dead: properties.has("Muted"),
         is_ghost: el.child("AntiAccent").is_some(),

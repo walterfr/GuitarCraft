@@ -252,6 +252,82 @@ fn syllables_of_the_beats_win_over_the_text_of_the_track() {
     assert_eq!(read(&[before, rest.split_once("</Lyrics>").unwrap().1].concat()), lyrics);
 }
 
+/// The Kotlin test looks at the XML.
+#[test]
+fn a_grand_staff_has_a_bar_for_each_staff_and_comes_back_as_one_track() {
+    let chord = |notes: &[(i32, i32)]| Beat {
+        is_rest: notes.is_empty(),
+        notes: notes.iter().map(|&(string, fret)| Note { string, fret, ..Note::default() }).collect(),
+        ..Beat::default()
+    };
+    // Open strings with the capo: 78, 66, 54, 42.
+    let tempo = BeatAutomation { tempo_bpm: Some(90), ..BeatAutomation::default() };
+    let both = Beat { text: Some("both".into()), chord_name: Some("Em".into()), automation: Some(tempo), ..chord(&[(4, 0), (1, 1), (3, 2)]) };
+    let mut hammer = chord(&[(3, 5)]);
+    hammer.notes[0].effects.hammer_on_pull_off = true;
+    hammer.notes[0].effects.grace_note = Some(GraceNote { fret: 4, ..GraceNote::default() });
+    let mut tied = chord(&[(3, 7), (1, 0)]);
+    tied.notes[1].is_tied = true;
+    let crossing = Voice { beats: vec![both, hammer, tied, chord(&[])] };
+    let low = Voice { beats: vec![chord(&[(4, 3)]), Beat { text: Some("low".into()), ..chord(&[(4, 3)]) }] };
+    let high = Voice { beats: vec![chord(&[(2, 0)])] };
+    let bar = |master_bar_index, voices: &[&Voice]| Bar { master_bar_index, voices: voices.iter().map(|voice| (*voice).clone()).collect() };
+    let lyrics = vec![LyricLine { start_bar: 0, text: "one two three four".into() }];
+    let piano = Track {
+        strings: vec![76, 64, 52, 40],
+        capo: 2,
+        grand_staff: true,
+        lyrics,
+        bars: vec![bar(0, &[&crossing, &low, &high]), bar(1, &[&low]), bar(2, &[&Voice { beats: vec![chord(&[])] }]), bar(3, &[])],
+        ..Track::default()
+    };
+    let mut score = one_track(piano, 4);
+    for (at, strings) in [(0, vec![64, 59, 55]), (2, vec![43, 38, 33, 28])] {
+        score.tracks.insert(at, Track { strings, bars: (0..4).map(|i| bar(i, &[&high])).collect(), ..Track::default() });
+        score.midi_channels.push(score.midi_channels[0]);
+    }
+    for (index, track) in (0..).zip(&mut score.tracks) {
+        track.index = index;
+    }
+    let gpif = write_gpif(&score);
+    assert!(read_gpif(gpif.as_bytes()).unwrap() == score);
+
+    // What Guitar Pro saves has none of our elements: the voices of both staves.
+    let mut foreign = String::new();
+    for line in gpif.lines().filter(|line| !line.contains("\"GraceNote\"")) {
+        foreign += line.split("<Gc").next().unwrap();
+        foreign += if line.contains("<GcVoices>") { "</Bar>" } else { "" };
+    }
+    let read = read_gpif(foreign.as_bytes()).unwrap().tracks;
+    assert_eq!(read.iter().map(|track| track.grand_staff).collect::<Vec<_>>(), [false, true, false]);
+    let sounding = |track: &Track| {
+        let notes = track.bars[0].voices.iter().flat_map(|voice| &voice.beats).flat_map(|beat| &beat.notes);
+        let mut pitches: Vec<_> = notes.map(|n| track.strings[usize::try_from(n.string - 1).unwrap()] + track.capo + n.fret).collect();
+        pitches.sort_unstable();
+        pitches
+    };
+    assert_eq!(sounding(&read[1]), sounding(&score.tracks[1]));
+    assert!(read[2].bars == score.tracks[2].bars);
+}
+
+/// As GuitarCraft saved a grand staff before it had two bars.
+#[test]
+fn a_grand_staff_of_an_older_file_has_one_bar() {
+    let tuning = "<Properties><Property name='Tuning'><Pitches>40 64</Pitches></Property></Properties>";
+    let tracks =
+        format!("<Track id='0'><Instrument ref='e-gtr6'/>{tuning}<GcGrandStaff/></Track><Track id='1'><Instrument ref='s-gtr6'/>{tuning}</Track>");
+    let body = "<MasterBars><MasterBar><Time>4/4</Time><Bars>0 1</Bars></MasterBar></MasterBars>
+        <Bars><Bar id='0'><Voices>0</Voices></Bar><Bar id='1'><Voices>-1</Voices></Bar></Bars>
+        <Voices><Voice id='0'><Beats>0</Beats></Voice></Voices><Beats><Beat id='0'><Notes>0</Notes></Beat></Beats>
+        <Notes><Note id='0'><Properties><Property name='String'><String>0</String></Property>
+          <Property name='Fret'><Fret>3</Fret></Property></Properties></Note></Notes>";
+    let score = read_gpif(&gpif(&tracks, body)).unwrap();
+    let [piano, guitar] = &score.tracks[..] else { panic!("two tracks") };
+    assert!(piano.grand_staff && !guitar.grand_staff && guitar.bars[0].voices.is_empty());
+    let [voice] = &piano.bars[0].voices[..] else { panic!("one voice") };
+    assert_eq!((voice.beats[0].notes[0].string, voice.beats[0].notes[0].fret), (2, 3));
+}
+
 /// Our score marks a dynamic where it changes, from f on. The Kotlin test looks at the bytes.
 #[test]
 fn a_stylesheet_shows_dynamics_where_our_score_does() {
