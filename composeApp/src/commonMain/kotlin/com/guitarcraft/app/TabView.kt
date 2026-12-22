@@ -289,6 +289,7 @@ fun TabView(
             fontFamily = FontFamily.Monospace,
         )
     }
+    val lyricStyle = remember(metaStyle) { metaStyle.copy(color = palette.text, fontFamily = FontFamily.SansSerif) }
     val markerStyle = remember(lightPaperTheme, zoom) {
         TextStyle(
             color = palette.accent,
@@ -323,6 +324,7 @@ fun TabView(
 
     val noteCache = remember(textMeasurer, noteStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, noteStyle) }
     val metaCache = remember(textMeasurer, metaStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, metaStyle) }
+    val lyricCache = remember(textMeasurer, lyricStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, lyricStyle) }
     val markerCache = remember(textMeasurer, markerStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, markerStyle) }
     val smallCache = remember(textMeasurer, smallStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, smallStyle) }
     val cueCache = remember(textMeasurer, cueStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, cueStyle) }
@@ -1053,7 +1055,7 @@ fun TabView(
                                 )
                                 drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom + (if (showStandardNotation) 16f else 42.5f) * dp, strip.dynamics, dp, dynamicsCache, smuflCache != null)
                                 if (isActiveTrack) {
-                                    drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, palette, metaCache)
+                                    drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, lyricCache)
                                 }
                             }
                         } finally {
@@ -1331,7 +1333,7 @@ fun TabView(
                                 cueCache = cueCache,
                             )
                             drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom + (if (showStandardNotation) 16f else 42.5f) * dp, dynamics, dp, dynamicsCache, smuflCache != null)
-                            drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, palette, metaCache)
+                            drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, lyricCache)
                         }
                     }
                 }
@@ -2480,13 +2482,12 @@ private fun DrawScope.drawLyricsBar(
     y: Float,
     lyricMaps: List<Map<Pair<Int, Int>, String>>,
     dp: Float,
-    palette: TabPalette,
     cache: TextCache,
 ) {
     for ((line, map) in lyricMaps.withIndex()) {
         for (bl in bar.beats) {
             val syllable = map[bar.barIndex to bl.beatIndex] ?: continue
-            drawText(cache.measure(syllable), topLeft = Offset(barOriginX + bl.xInBar * dp, y + line * LYRIC_ROW_DP * dp), color = palette.text)
+            drawText(cache.measure(syllable), topLeft = Offset(barOriginX + bl.xInBar * dp, y + line * LYRIC_ROW_DP * dp))
         }
     }
 }
