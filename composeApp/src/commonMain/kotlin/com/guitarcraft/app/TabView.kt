@@ -80,7 +80,6 @@ import com.guitarcraft.layout.dynamicMarks
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.GraceNote
-import com.guitarcraft.model.lyricSyllablesByBeat
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.showsTimeSignatureAfter
 import com.guitarcraft.model.showsTimeSignatureAfter
@@ -272,7 +271,7 @@ fun TabView(
     }
 
     val dynamics = remember(track) { dynamicMarks(track) }
-    val lyricMaps = remember(track) { track.lyrics.take(2).map { lyricSyllablesByBeat(track, it) } }
+    val lyricMaps = remember(track) { track.drawnLyrics() }
 
     val noteStyle = remember(lightPaperTheme, zoom, density) {
         TextStyle(
@@ -2504,7 +2503,7 @@ private fun DrawScope.drawStandardRest(
 private const val LYRIC_TOP_DP = 10f
 private const val LYRIC_ROW_DP = 12f
 
-/** Draws lyric syllables under the TAB of one bar. ponytail: first 2 lines only (fits the space below the staff), no collision avoidance. */
+/** Draws lyric syllables under the TAB of one bar. ponytail: no collision avoidance. */
 private fun DrawScope.drawLyricsBar(
     bar: BarLayout,
     barOriginX: Float,

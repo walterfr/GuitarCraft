@@ -32,6 +32,7 @@ import com.guitarcraft.app.adjacentBeat
 import com.guitarcraft.app.bends
 import com.guitarcraft.app.fretBaseline
 import com.guitarcraft.app.dotShift
+import com.guitarcraft.app.drawnLyrics
 import com.guitarcraft.app.haveDynamics
 import com.guitarcraft.app.leftPad
 import com.guitarcraft.app.mapBeats
@@ -212,6 +213,8 @@ internal data class PngScoreDocument(
     val grandStaff: Boolean = false,
     /** Dynamic marks by bar index and beat index of voice 1. */
     val dynamics: Map<Pair<Int, Int>, String> = emptyMap(),
+    /** Syllables of each lyric line by bar index and beat index of voice 1. */
+    val lyrics: List<Map<Pair<Int, Int>, String>> = emptyList(),
 )
 
 internal object ScorePngRenderer {
@@ -250,6 +253,8 @@ internal object ScorePngRenderer {
     private const val ACCIDENTAL_WIDTH = 6f
     private const val GRAND_STAFF_GAP = 16f
     private const val BELOW_SPACE = 20f
+    private const val LYRIC_FONT = 8.5f
+    private const val LYRIC_ROW = 11f
 
     fun prepareDocument(
         score: Score,
@@ -260,6 +265,7 @@ internal object ScorePngRenderer {
     ): PngScoreDocument {
         val track = score.tracks.getOrNull(trackIndex) ?: score.tracks.firstOrNull()
         val dynamics = track?.let { dynamicMarks(it) }.orEmpty()
+        val lyrics = track?.drawnLyrics().orEmpty()
         val title = score.title.trim().ifEmpty { "Untitled Score" }
         val artist = score.artist.trim()
         val album = score.album.trim()
@@ -319,7 +325,7 @@ internal object ScorePngRenderer {
                 else -> 22f
             }
             val sysHeight = aboveSpace + notationBlock + drop + tabHeight + BELOW_SPACE + (if (includeStandardNotation) 0f else RHYTHM_ROW) +
-                (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
+                (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f) + lyrics.size * LYRIC_ROW
             val xScale = if (sys.width > contentWidth && sys.width > 0f) {
                 contentWidth / sys.width
             } else {
@@ -363,6 +369,7 @@ internal object ScorePngRenderer {
             systems = placedSystems,
             grandStaff = grandStaff,
             dynamics = dynamics,
+            lyrics = lyrics,
         )
     }
 
@@ -552,6 +559,13 @@ internal object ScorePngRenderer {
                     tabBottom = tabBottom,
                     dynamics = doc.dynamics,
                 )
+                val lyricsBaseline = tabBottom + 15f + (if (showStd) 0f else RHYTHM_ROW) + (if (sys.bars.haveDynamics(doc.dynamics)) DYNAMICS_ROW else 0f)
+                for ((line, syllables) in doc.lyrics.withIndex()) {
+                    for (bl in bar.beats) {
+                        val syllable = syllables[bar.barIndex to bl.beatIndex] ?: continue
+                        canvas.drawText(barX + bl.xInBar * sys.xScale, lyricsBaseline + line * LYRIC_ROW, syllable, LYRIC_FONT, color = COLOR_TEXT)
+                    }
+                }
             }
         }
     }

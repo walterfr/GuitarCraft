@@ -12,6 +12,8 @@ import com.guitarcraft.layout.onStaff
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Note
+import com.guitarcraft.model.Track
+import com.guitarcraft.model.lyricSyllablesByBeat
 import com.guitarcraft.model.showsTimeSignatureAfter
 import kotlin.math.abs
 import kotlin.math.max
@@ -450,6 +452,9 @@ internal fun BeatLayout.bends(): Map<Note, Int> {
         if (amount in amounts) -1 else amounts.size.also { amounts.add(amount) }
     }
 }
+
+/** The syllables of each lyric line that is drawn, by bar index and beat index of voice 1. ponytail: the first 2 lines only. */
+internal fun Track.drawnLyrics(): List<Map<Pair<Int, Int>, String>> = lyrics.take(2).map { lyricSyllablesByBeat(this, it) }
 
 internal fun List<BarLayout>.haveDynamics(marks: Map<Pair<Int, Int>, String>): Boolean =
     any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in marks } }
