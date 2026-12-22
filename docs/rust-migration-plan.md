@@ -110,7 +110,7 @@ The biggest structural gain: today the score is drawn five times (screen, SVG, P
 | `audio/ScoreSequencer.kt`, `TrackMixState.kt`, `PlaybackFeatures.kt`, `TrackFxProcessor.kt`, `WavAudioRenderer.kt`, `WavWaveformAnalyzer.kt`, `ScoreAudioPlayer.*`, `BackingTrackPlayer.*` | `playback` (+ `export` for WAV) | one synth path for desktop and offline render; `craft-sf2` samples |
 | `audio/MidiWriter.kt` | `export` | `craft-midi` |
 | `tools/PitchDetector.kt`, `AudioToolsEngine.*` | `tuner` (+ metronome in `playback`) | cpal input |
-| `app/App.kt`, `ui/*`, `tools/ToolsPanel.kt`, `app/MixerPanel.kt` | `ui-egui` | craft-ui components; menus/shortcuts from `engine` commands |
+| `app/App.kt`, `ui/*`, `tools/ToolsPanel.kt` | `ui-egui` | craft-ui components; menus/shortcuts from `engine` commands |
 | `i18n/*` | `storytold/craft-i18n` `locales/*/guitarcraft.tsv` | English keys already; pt-BR table converts to TSV |
 | `app/AppPreferences*.kt` | `craft-settings` | recent files, SoundFont path, paper theme, language, custom tunings |
 | `app/SmuflFont*.kt`, `ui/StudioIcons.kt` | `ui-egui` + craft-fonts Bravura | icons redrawn as vector paths or craft-ui icons |

@@ -175,7 +175,7 @@ GuitarCraft/
 │   ├── build.gradle.kts
 │   └── src/
 │       ├── commonMain/kotlin/com/guitarcraft/
-│       │   ├── app/                     # App, AppPreferences, MixerPanel, SmuflFont, TabView
+│       │   ├── app/                     # App, AppPreferences, SmuflFont, TabView
 │       │   ├── ui/                      # EditingPalettePanel, InspectorPanel, FretboardPanel, PianoKeyboardPanel, DrumKitPanel,
 │       │   │                            #   CommandPaletteDialog, BarCheckDialog, ScaleFinderDialog, StudioIcons, ChordLibraryDialog,
 │       │   │                            #   BendCurveEditorDialog, WhammyBarEditorDialog, BeatAutomationDialog, GraceNoteDialog,
