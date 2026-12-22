@@ -289,8 +289,6 @@ pub struct LyricLine {
     pub text: String,
 }
 
-/// Splits lyrics text into syllables: on ASCII white space (a no-break space joins), and after each '-' (the hyphen is
-/// kept: the word goes on).
 /// Kotlin's `Char.isWhitespace`, which text fields follow: Unicode White_Space without U+0085, plus U+001C..U+001F.
 pub fn is_text_space(c: char) -> bool {
     (c.is_whitespace() && c != '\u{85}') || ('\u{1C}'..='\u{1F}').contains(&c)
@@ -301,34 +299,61 @@ pub fn trim_text(s: &str) -> &str {
     s.trim_matches(is_text_space)
 }
 
+/// Splits lyrics text into syllables, one for each beat. A blank and a run of line breaks end a syllable (a no-break
+/// space does not), so each further blank makes an empty one: a beat without a syllable. A syllable also ends after each
+/// '-' (the hyphen is kept: the word goes on).
 pub fn lyric_syllables(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
-    for mut word in text.split([' ', '\t', '\n', '\x0B', '\x0C', '\r']).filter(|w| !w.is_empty()) {
-        while !word.is_empty() {
-            let end = word.find('-').map_or(word.len(), |i| i + 1);
-            out.push(&word[..end]);
-            word = &word[end..];
+    let mut rest = Some(text);
+    while let Some(text) = rest {
+        let end = text.find([' ', '\t', '\n', '\x0B', '\x0C', '\r']).unwrap_or(text.len());
+        let (word, after) = text.split_at(end);
+        rest = match after.trim_start_matches(['\r', '\n']) {
+            "" if after.is_empty() => None,
+            next if next.len() < after.len() => Some(next),
+            next => next.get(1..),
+        };
+        out.extend(word.split_inclusive('-'));
+        if word.is_empty() {
+            out.push("");
         }
     }
+    out.truncate(out.iter().rposition(|s| !s.is_empty()).map_or(0, |last| last + 1));
     out
+}
+
+/// The text that [`lyric_syllables`] splits into these syllables; white space inside one becomes a no-break space.
+pub fn lyric_text(syllables: &[&str]) -> String {
+    let mut out = String::new();
+    for (i, syllable) in syllables.iter().enumerate() {
+        out.push_str(&syllable.split_ascii_whitespace().collect::<Vec<_>>().join("\u{a0}"));
+        if !syllable.ends_with('-') || syllables.get(i + 1).is_none_or(|next| next.is_empty()) {
+            out.push(' ');
+        }
+    }
+    out.truncate(out.trim_end_matches(' ').len());
+    out
+}
+
+fn sung_beats(track: &Track, start_bar: i32) -> impl Iterator<Item = (usize, usize)> {
+    let bars = track.bars.iter().enumerate().skip(usize::try_from(start_bar).unwrap_or(0));
+    bars.flat_map(|(bar_index, bar)| {
+        let beats = bar.voices.first().into_iter().flat_map(|voice| voice.beats.iter().enumerate());
+        beats.filter(|(_, beat)| !beat.is_rest && !beat.is_empty && !beat.notes.is_empty()).map(move |(beat_index, _)| (bar_index, beat_index))
+    })
 }
 
 /// (bar, beat of voice 1) -> syllable: syllables go to successive played beats from `line.start_bar`.
 pub fn lyric_syllables_by_beat<'a>(track: &Track, line: &'a LyricLine) -> Vec<((usize, usize), &'a str)> {
-    let mut syllables = lyric_syllables(&line.text).into_iter();
-    let mut out = Vec::new();
-    let start = usize::try_from(line.start_bar).unwrap_or(0);
-    for (bar_index, bar) in track.bars.iter().enumerate().skip(start) {
-        let Some(voice) = bar.voices.first() else { continue };
-        for (beat_index, beat) in voice.beats.iter().enumerate() {
-            if beat.is_rest || beat.is_empty || beat.notes.is_empty() {
-                continue;
-            }
-            let Some(syllable) = syllables.next() else { return out };
-            out.push(((bar_index, beat_index), syllable));
-        }
-    }
-    out
+    sung_beats(track, line.start_bar).zip(lyric_syllables(&line.text)).filter(|(_, syllable)| !syllable.is_empty()).collect()
+}
+
+/// The line that puts these syllables on these beats: the inverse of [`lyric_syllables_by_beat`].
+pub fn lyric_line(track: &Track, by_beat: &[((usize, usize), &str)]) -> LyricLine {
+    let start_bar = by_beat.iter().map(|((bar, _), _)| *bar).min().and_then(|bar| i32::try_from(bar).ok()).unwrap_or(0);
+    let by_beat: std::collections::HashMap<_, _> = by_beat.iter().copied().collect();
+    let syllables: Vec<&str> = sung_beats(track, start_bar).map(|at| by_beat.get(&at).copied().unwrap_or_default()).collect();
+    LyricLine { start_bar, text: lyric_text(&syllables) }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

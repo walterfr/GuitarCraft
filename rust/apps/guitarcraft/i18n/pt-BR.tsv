@@ -395,7 +395,7 @@
 	MIDI note number	Número da nota MIDI
 	MIDI velocity	Velocity MIDI
 	Notes played	Notas tocadas
-	One bar:text per line (bar is 1-based). Empty clears all lyrics	Um compasso:texto por linha (o compasso começa em 1). Vazio apaga toda a letra
+	One bar:text per line (bar is 1-based); each extra space skips a note. Empty clears all lyrics	Um compasso:texto por linha (o compasso começa em 1); cada espaço a mais pula uma nota. Vazio apaga toda a letra
 	Semitones to move, negative is down	Semitons a mover, negativo desce
 	Slide type, none removes it	Tipo de slide, nenhum remove
 	Stroke direction	Direção da palhetada
@@ -726,7 +726,7 @@
 	Joined by	Ligada por
 	Nothing	Nada
 	Hammer-on or pull-off	Hammer-on ou pull-off
-	Track: {track}. Syllables separated by spaces or hyphens, one per note (rests are skipped), from the bar given.	Faixa: {track}. Sílabas separadas por espaços ou hífens, uma por nota (as pausas são ignoradas), a partir do compasso indicado.
+	Track: {track}. Syllables separated by spaces or hyphens, one per note (rests are skipped), from the bar given. Each extra space skips a note.	Faixa: {track}. Sílabas separadas por espaços ou hífens, uma por nota (as pausas são ignoradas), a partir do compasso indicado. Cada espaço a mais pula uma nota.
 	Bar of line {n}	Compasso da linha {n}
 	Line {n}	Linha {n}
 	Add line	Adicionar linha

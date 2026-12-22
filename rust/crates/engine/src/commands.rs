@@ -4,7 +4,8 @@
 //! Text-valued lists use small syntaxes, validated before anything changes:
 //! - bend and tremolo-bar `points`: `position:value` pairs separated by commas, e.g. `0:0,50:100,100:100` (empty clears);
 //! - `strings`: MIDI pitches from the highest string to the lowest, separated by commas, e.g. `64,59,55,50,45,40`;
-//! - lyrics `lines`: one `bar:text` per line (newline separated, `bar` is 1-based); empty text clears all lyrics.
+//! - lyrics `lines`: one `bar:text` per line (newline separated, `bar` is 1-based); empty text clears all lyrics. One
+//!   space may follow the colon; each further space, there and between syllables, skips a note.
 
 use std::ops::RangeInclusive;
 
@@ -307,7 +308,13 @@ static COMMANDS: &[Command] = &[
         ],
     ),
     cmd("track.set_grand_staff", "Grand staff", "Track", "", &[flag("on", true, "Treble and bass staves")]),
-    cmd("track.set_lyrics", "Lyrics", "Track", "", &[text("lines", true, "One bar:text per line (bar is 1-based). Empty clears all lyrics")]),
+    cmd(
+        "track.set_lyrics",
+        "Lyrics",
+        "Track",
+        "",
+        &[text("lines", true, "One bar:text per line (bar is 1-based); each extra space skips a note. Empty clears all lyrics")],
+    ),
     cmd("track.transpose", "Transpose track", "Tools", "", &[P_SEMITONES, P_TRACK]),
     cmd("track.optimize_fingering", "Optimize fingering", "Track", "", &[flag("selection_only", false, "Only the selected bars. Default: false")]),
     // bars
@@ -597,7 +604,7 @@ fn parse_lyrics(text: &str) -> Result<Vec<LyricLine>, String> {
         .map(|line| {
             let (bar, lyric) = line.split_once(':').ok_or_else(|| format!("Bad lyrics line '{line}': use bar:text"))?;
             let bar = bar.trim().parse::<i32>().ok().filter(|b| *b >= 1).ok_or_else(|| format!("Bad bar number in '{line}'"))?;
-            Ok(LyricLine { start_bar: bar - 1, text: lyric.trim().to_owned() })
+            Ok(LyricLine { start_bar: bar - 1, text: lyric.strip_prefix(' ').unwrap_or(lyric).trim_end().to_owned() })
         })
         .collect()
 }

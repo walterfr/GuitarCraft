@@ -38,7 +38,7 @@ impl Body for Lyrics {
     fn ui(&mut self, ui: &mut Ui, _: &mut Vec<Action>) {
         ui.set_min_width(460.0);
         ui.label(tr_fmt(
-            "Track: {track}. Syllables separated by spaces or hyphens, one per note (rests are skipped), from the bar given.",
+            "Track: {track}. Syllables separated by spaces or hyphens, one per note (rests are skipped), from the bar given. Each extra space skips a note.",
             &[("track", &self.track)],
         ));
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
@@ -61,8 +61,9 @@ impl Body for Lyrics {
         if picked != 0 {
             return Vec::new();
         }
-        // One `bar:text` per line: a line break cannot be typed in a single-line field, so none can leak in.
-        let lines: Vec<String> = self.lines.iter().filter(|(_, t)| !t.trim().is_empty()).map(|(b, t)| format!("{b}:{}", t.trim())).collect();
+        // One `bar:text` per line. The line breaks of a file's lyrics separate syllables like one space.
+        let one_line = |t: &str| t.trim_end().split(['\r', '\n']).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
+        let lines: Vec<String> = self.lines.iter().filter(|(_, t)| !t.trim().is_empty()).map(|(b, t)| format!("{b}: {}", one_line(t))).collect();
         vec![Action::Run("track.set_lyrics", json!({ "lines": lines.join("\n") }))]
     }
 }

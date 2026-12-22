@@ -2,8 +2,8 @@ use std::path::Path;
 
 use guitarcraft_gp_format::{Error, read_gp, read_gpif, read_gpx, write_gp, write_gpif};
 use guitarcraft_model::{
-    Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BendPoint, Duration, ForcedAccidental, GraceNote, LeftHandFinger, MasterBar, MidiChannel,
-    Note, NoteEffects, RightHandFinger, Score, SlideType, Track, TrackFx, TripletFeel, Voice, dump_score,
+    Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BendPoint, Duration, ForcedAccidental, GraceNote, LeftHandFinger, LyricLine, MasterBar,
+    MidiChannel, Note, NoteEffects, RightHandFinger, Score, SlideType, Track, TrackFx, TripletFeel, Voice, dump_score,
 };
 use guitarcraft_testkit::{bcfs, bcfz, fixtures, gpx_fixtures};
 
@@ -112,6 +112,20 @@ fn both_jump_spellings_and_chord_working_sets_are_read() {
         assert_eq!(read.master_bars[0].directions, jumps);
         assert_eq!(read.tracks[0].bars[0].voices[0].beats[0].chord_name.as_deref(), Some("Em"), "{set}");
     }
+}
+
+#[test]
+fn syllables_of_the_beats_win_over_the_text_of_the_track() {
+    let line = |start_bar, text: &str| LyricLine { start_bar, text: text.into() };
+    let bar = |master_bar_index| Bar { master_bar_index, voices: vec![Voice { beats: vec![beat(Note::default()); 2] }] };
+    let lyrics = vec![line(1, "one  two"), line(0, " o  ver")];
+    let track = Track { strings: vec![64], bars: (0..3).map(bar).collect(), lyrics: lyrics.clone(), ..Track::default() };
+    let gpif = write_gpif(&one_track(track, 3));
+    let read = |gpif: &str| read_gpif(gpif.as_bytes()).unwrap().tracks[0].lyrics.clone();
+    assert_eq!(read(&gpif), lyrics);
+    assert_eq!(read(&gpif.replace("one  two", "one two")), lyrics);
+    let (before, rest) = gpif.split_once("<Lyrics dispatched").unwrap();
+    assert_eq!(read(&[before, rest.split_once("</Lyrics>").unwrap().1].concat()), lyrics);
 }
 
 fn one_track(track: Track, master_bars: i32) -> Score {

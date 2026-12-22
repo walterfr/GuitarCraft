@@ -7,7 +7,7 @@ use craft_xml::{El, Limits, Node, Options, UnknownEntity};
 use guitarcraft_model::{
     Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BeatEffects, BendPoint, BrushDirection, Duration, ForcedAccidental, GraceNote,
     HarmonicType, LeftHandFinger, LyricLine, Marker, MasterBar, MidiChannel, Note, NoteEffects, PickStroke, RightHandFinger, Score, SlideType,
-    TimeSignature, Track, TrackFx, TripletFeel, Tuplet, Voice,
+    TimeSignature, Track, TrackFx, TripletFeel, Tuplet, Voice, lyric_line, lyric_syllables_by_beat,
 };
 
 use crate::{Error, MAX_GPIF_BYTES, Result, gpif_drums};
@@ -19,6 +19,8 @@ const MAX_VOICES: usize = 4;
 const REFERENCE_BUDGET: usize = 256 << 20;
 
 type Position = (usize, usize);
+/// The lyrics lines of each beat of the first voice.
+type Sung = BTreeMap<Position, Vec<String>>;
 
 pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
     let limits = Limits { max_input: MAX_GPIF_BYTES, max_nodes: 8_000_000, max_attrs_total: 8_000_000, ..Limits::DEFAULT };
@@ -43,6 +45,7 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
     };
 
     let mut tracks: Vec<_> = metas.iter().map(|meta| meta.track.clone()).collect();
+    let mut sung = vec![Sung::new(); tracks.len()];
     let mut master_bars = Vec::new();
     for (i, el) in root.child("MasterBars").into_iter().flat_map(|el| el.children("MasterBar")).enumerate() {
         let mut master = master_bar(i, el);
@@ -51,16 +54,19 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
         master_bars.push(master);
 
         let mut ids = int_list(text(el, "Bars").as_deref()).into_iter();
-        for (track, meta) in tracks.iter_mut().zip(&metas) {
+        for ((track, meta), sung) in tracks.iter_mut().zip(&metas).zip(&mut sung) {
             // The bars of a two-staff (piano) track follow each other: they become the voices of one bar.
             // ponytail: voices past the fourth are dropped.
             let mut voices = Vec::new();
-            for _ in 0..meta.staff_count {
-                voices.extend(reader.bar(i, ids.next(), meta)?);
+            for staff in 0..meta.staff_count {
+                voices.extend(reader.bar(i, ids.next(), meta, (staff == 0).then_some(&mut *sung))?);
             }
             voices.truncate(MAX_VOICES);
             track.bars.push(Bar { master_bar_index: int(i), voices });
         }
+    }
+    for (track, sung) in tracks.iter_mut().zip(&sung) {
+        track.lyrics = lyrics_on_beats(track, sung);
     }
     if let Some(track) = tracks.first_mut() {
         apply_automations(track, &master_automations(&automations, tempo), &reader.own_automation);
@@ -347,7 +353,7 @@ fn track_meta((i, el): (usize, &El)) -> TrackMeta {
             [r, g, b, ..] => (r & 0xFF) << 16 | (g & 0xFF) << 8 | b & 0xFF,
             _ => 0,
         },
-        lyrics: el.child("Lyrics").into_iter().flat_map(|el| el.children("Line")).map(lyric_line).filter(|l| !l.text.is_empty()).collect(),
+        lyrics: el.child("Lyrics").into_iter().flat_map(|el| el.children("Line")).map(track_lyrics).collect(),
         fx: el.child("GcTrackFx").map(track_fx).unwrap_or_default(),
         grand_staff: el.child("GcGrandStaff").is_some() || staff_count == 2 && !is_percussion,
         ..Track::default()
@@ -355,8 +361,22 @@ fn track_meta((i, el): (usize, &El)) -> TrackMeta {
     TrackMeta { track, staff_count, program: midi.and_then(|el| number(el, "Program")).unwrap_or(25), chords }
 }
 
-fn lyric_line(el: &El) -> LyricLine {
-    LyricLine { start_bar: number(el, "Offset").unwrap_or(0).max(0), text: text(el, "Text").unwrap_or_default() }
+fn track_lyrics(el: &El) -> LyricLine {
+    // White space before the first syllable skips beats.
+    let text = el.child("Text").map(|el| el.text().trim_end().to_owned()).unwrap_or_default();
+    LyricLine { start_bar: number(el, "Offset").unwrap_or(0).max(0), text }
+}
+
+/// The lyrics lines of the track, where the beats hold other syllables than the text gives them, made from the beats.
+fn lyrics_on_beats(track: &Track, sung: &Sung) -> Vec<LyricLine> {
+    let count = sung.values().map(Vec::len).max().unwrap_or(0).max(track.lyrics.len());
+    let empty = LyricLine { start_bar: 0, text: String::new() };
+    let lines = (0..count).map(|i| {
+        let line = track.lyrics.get(i).unwrap_or(&empty);
+        let sung: Vec<_> = sung.iter().filter_map(|(at, lines)| Some((*at, lines.get(i)?.as_str()))).filter(|(_, s)| !s.is_empty()).collect();
+        if sung.is_empty() || sung == lyric_syllables_by_beat(track, line) { line.clone() } else { lyric_line(track, &sung) }
+    });
+    lines.filter(|line| !line.text.trim().is_empty()).collect()
 }
 
 fn track_fx(el: &El) -> TrackFx {
@@ -410,12 +430,14 @@ impl<'a> Reader<'a> {
         Ok(Some(el))
     }
 
-    fn bar(&mut self, bar: usize, id: Option<i32>, meta: &TrackMeta) -> Result<Vec<Voice>> {
+    /// Puts the syllables of the first voice in `sung`.
+    fn bar(&mut self, bar: usize, id: Option<i32>, meta: &TrackMeta, mut sung: Option<&mut Sung>) -> Result<Vec<Voice>> {
         self.charge(64)?;
         let Some(el) = id.map(|id| self.look_up(|r| &r.bars, id)).transpose()?.flatten() else { return Ok(Vec::new()) };
         let mut voices = Vec::new();
         for id in int_list(text(el, "Voices").as_deref()).into_iter().filter(|id| *id >= 0).take(MAX_VOICES) {
             let mut beats = Vec::new();
+            let mut sung = sung.take();
             if let Some(el) = self.look_up(|r| &r.voices, id)? {
                 let mut graces = Vec::new();
                 for id in int_list(text(el, "Beats").as_deref()) {
@@ -424,6 +446,9 @@ impl<'a> Reader<'a> {
                     if let Some(kind) = text(el, "GraceNotes") {
                         graces = grace_beat(&beat, kind.eq_ignore_ascii_case("OnBeat"));
                     } else {
+                        if let (Some(sung), Some(lyrics)) = (&mut sung, el.child("Lyrics")) {
+                            sung.insert((bar, beats.len()), lyrics.children("Line").map(|el| el.text().trim().to_owned()).collect());
+                        }
                         add_grace_notes(&mut beat, std::mem::take(&mut graces));
                         beats.push(beat);
                     }

@@ -36,6 +36,7 @@ class GpifReader {
         val rhythmMap = indexById(root.child("Rhythms"), "Rhythm")
 
         val trackBars = List(tracksMeta.size) { mutableListOf<Bar>() }
+        val trackSyllables = List(tracksMeta.size) { LinkedHashMap<Pair<Int, Int>, List<String>>() }
         val masterBars = mutableListOf<MasterBar>()
 
         val masterBarEls = root.child("MasterBars")?.children("MasterBar").orEmpty()
@@ -125,6 +126,7 @@ class GpifReader {
                         noteMap = noteMap,
                         rhythmMap = rhythmMap,
                         propertyAutomationPositions = propertyAutomationPositions,
+                        syllables = trackSyllables[tIdx].takeIf { s == 0 },
                     )
                 }
                 barCursor += meta.staffCount
@@ -161,7 +163,8 @@ class GpifReader {
         }
 
         val tracks = tracksMeta.mapIndexed { idx, meta ->
-            meta.track.copy(bars = trackBars[idx])
+            val track = meta.track.copy(bars = trackBars[idx])
+            track.copy(lyrics = lyricsOnBeats(track, trackSyllables[idx]))
         }
         val midiChannels = tracksMeta.map { meta ->
             MidiChannel(
@@ -351,8 +354,7 @@ class GpifReader {
                     effectChannel = channel("SecondaryChannel")?.plus(firstChannel) ?: 2,
                     colorRgb = colorRgb,
                     lyrics = tEl.child("Lyrics")?.children("Line").orEmpty()
-                        .map { LyricLine(it.childText("Offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0, it.childText("Text").orEmpty()) }
-                        .filter { it.text.isNotBlank() },
+                        .map { LyricLine(it.childText("Offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0, it.child("Text")?.rawText.orEmpty().trimEnd()) },
                     fx = tEl.child("GcTrackFx")?.let { f ->
                         fun v(n: String) = f.attr(n)?.toFloatOrNull() ?: 0f
                         TrackFx(v("low"), v("mid"), v("high"), v("drive"), v("reverb"))
@@ -366,6 +368,15 @@ class GpifReader {
         }
     }
 
+    /** The lyrics lines of the track, where the beats hold other syllables than the text gives them, made from the beats. */
+    private fun lyricsOnBeats(track: Track, syllables: Map<Pair<Int, Int>, List<String>>): List<LyricLine> =
+        List(maxOf(track.lyrics.size, syllables.values.maxOfOrNull { it.size } ?: 0)) { i ->
+            val line = track.lyrics.getOrNull(i) ?: LyricLine(0, "")
+            val sung = syllables.mapValues { (_, lines) -> lines.getOrNull(i).orEmpty() }.filterValues { it.isNotEmpty() }
+            if (sung.isEmpty() || sung == lyricSyllablesByBeat(track, line)) line else lyricLine(track, sung)
+        }.filter { it.text.isNotBlank() }
+
+    /** Puts the syllables of the first voice in [syllables], by beat and lyrics line. */
     private fun parseBar(
         mbIdx: Int,
         barEl: XmlElement?,
@@ -375,10 +386,11 @@ class GpifReader {
         noteMap: Map<Int, XmlElement>,
         rhythmMap: Map<Int, XmlElement>,
         propertyAutomationPositions: MutableSet<Pair<Int, Int>>,
+        syllables: MutableMap<Pair<Int, Int>, List<String>>?,
     ): Bar {
         if (barEl == null) return Bar(masterBarIndex = mbIdx)
         val voiceIds = parseIntList(barEl.childText("Voices")).filter { it >= 0 }.take(4)
-        val voices = voiceIds.map { vId ->
+        val voices = voiceIds.mapIndexed { vIdx, vId ->
             val vEl = voiceMap[vId]
             val beatIds = parseIntList(vEl?.childText("Beats"))
             val beats = ArrayList<Beat>(beatIds.size)
@@ -400,6 +412,8 @@ class GpifReader {
                     val onBeat = graceEl.text.equals("OnBeat", ignoreCase = true)
                     graces = beat.notes.map { it.string to GraceNote(it.fret, beat.duration, onBeat, isHopo = it.effects.hammerOnPullOff) }
                 } else {
+                    val lyrics = bEl.child("Lyrics")
+                    if (vIdx == 0 && lyrics != null) syllables?.put(mbIdx to beats.size, lyrics.children("Line").map { it.text })
                     beats.add(withGraceNotes(beat, graces))
                     graces = emptyList()
                 }

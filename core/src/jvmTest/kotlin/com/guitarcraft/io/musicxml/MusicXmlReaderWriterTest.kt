@@ -463,7 +463,7 @@ class MusicXmlReaderWriterTest {
             Bar(0, listOf(Voice(listOf(beat(0), rest, beat(2), beat(3))))),
             Bar(1, listOf(Voice(listOf(beat(0), beat(1), beat(2), beat(3))))),
         )
-        val lyrics = listOf(LyricLine(0, "Hel-lo-o world"), LyricLine(1, "la la"))
+        val lyrics = listOf(LyricLine(0, "Hel-lo-o world"), LyricLine(1, "la la"), LyricLine(0, "  a-  b"))
         val score = Score(
             title = "ly",
             masterBars = listOf(MasterBar(0), MasterBar(1)),

@@ -85,6 +85,19 @@ class GpifTrackFormTest {
         val order = root.child("Tracks")!!.child("Track")!!.children.map { it.name }
         assertTrue(order.indexOf("Lyrics") < order.indexOf("Properties"), "$order")
         assertEquals(lyrics, saved(score).tracks[0].lyrics)
+        val skipping = track.copy(lyrics = listOf(LyricLine(0, " o  ver"), LyricLine(0, "a-  b")))
+        assertEquals(skipping.lyrics, saved(score.copy(tracks = listOf(skipping))).tracks[0].lyrics)
+    }
+
+    @Test
+    fun syllablesOfTheBeatsWinOverTheTextOfTheTrack() {
+        val bars = List(3) { Bar(it, listOf(Voice(List(2) { Beat(notes = listOf(Note(1, 0))) }))) }
+        val track = Track(0, "Voice", isPercussion = false, strings = listOf(64), lyrics = listOf(LyricLine(1, "one  two")), bars = bars)
+        val gpif = GpifWriter().write(Score(masterBars = List(3) { MasterBar(it) }, tracks = listOf(track))).decodeToString()
+        val withoutText = gpif.replace(Regex("<Lyrics dispatched.*?</Lyrics>", RegexOption.DOT_MATCHES_ALL), "")
+        for (text in listOf(gpif.replace("one  two", "one two"), withoutText)) {
+            assertEquals(track.lyrics, GpifReader().read(text.encodeToByteArray()).tracks[0].lyrics)
+        }
     }
 
     @Test
