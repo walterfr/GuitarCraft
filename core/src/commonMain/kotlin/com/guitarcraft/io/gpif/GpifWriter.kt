@@ -1,6 +1,9 @@
 package com.guitarcraft.io.gpif
 
+import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.layout.isBassStaffPitch
 import com.guitarcraft.model.*
+import com.guitarcraft.theory.MusicTheory
 
 /**
  * Clean-room GPIF XML writer producing UTF-8 `<GPIF>` documents compatible with [GpifReader]. Tracks have the older
@@ -54,19 +57,26 @@ class GpifWriter {
         for ((mbIdx, mb) in score.masterBars.withIndex()) {
             val barIdsForMb = ArrayList<Int>(score.tracks.size)
             for ((tIdx, track) in score.tracks.withIndex()) {
-                val bar = barAt(track, mbIdx)
-                val barId = nextBarId++
-                barIdsForMb.add(barId)
-
-                val voiceIds = ArrayList<Int>(4)
-                if (bar != null) {
-                    val chordIds = trackChordIds[tIdx]
-                    for ((voiceIdx, voice) in bar.voices.take(4).withIndex()) {
+                val voices = barAt(track, mbIdx)?.voices.orEmpty().take(4)
+                val chordIds = trackChordIds[tIdx]
+                // A grand staff has a bar for each staff, one after the other. A voice with notes on both is in both, the first
+                // time with its texts, lyrics and automations. A note is written once.
+                val firstVoiceIds = HashMap<Int, Int>()
+                val beatNoteIds = HashMap<Pair<Int, Int>, List<Int>>()
+                for (bass in if (isGrandStaff(track)) listOf(false, true) else listOf(null)) {
+                    val barId = nextBarId++
+                    barIdsForMb.add(barId)
+                    val voiceIds = ArrayList<Int>(4)
+                    for (voiceIdx in voicesOnStaff(track, voices, bass)) {
                         val voiceId = nextVoiceId++
                         voiceIds.add(voiceId)
-                        val beatIds = ArrayList<Int>(voice.beats.size)
-                        for ((beatIdx, beat) in voice.beats.withIndex()) {
-                            val graced = if (beat.isRest) emptyList() else beat.notes.filter { it.effects.graceNote != null }
+                        val isFirst = voiceIdx !in firstVoiceIds
+                        if (isFirst) firstVoiceIds[voiceIdx] = voiceId
+                        val beats = voices[voiceIdx].beats
+                        val beatIds = ArrayList<Int>(beats.size)
+                        for ((beatIdx, beat) in beats.withIndex()) {
+                            val here = if (beat.isRest) emptyList() else beat.notes.indices.filter { isOnStaff(track, beat.notes[it], bass) }
+                            val graced = here.map { beat.notes[it] }.filter { it.effects.graceNote != null }
                             val grace = graced.firstOrNull()?.effects?.graceNote
                             if (grace != null) {
                                 val graceBeatId = nextBeatId++
@@ -87,30 +97,41 @@ class GpifWriter {
                                 RhythmKey(beat.duration, beat.dotCount, beat.tuplet),
                             ) { rhythms.size }
 
-                            val noteIds = if (!beat.isRest && beat.notes.isNotEmpty()) {
-                                val ids = ArrayList<Int>(beat.notes.size)
-                                for ((noteIdx, note) in beat.notes.withIndex()) {
-                                    val noteId = nextNoteId++
-                                    ids.add(noteId)
-                                    appendNote(notesSb, noteId, note, track, NoteAt(mbIdx, voiceIdx, beatIdx, noteIdx), trackLinks[tIdx])
+                            val allNoteIds = beatNoteIds.getOrPut(voiceIdx to beatIdx) {
+                                if (beat.isRest) return@getOrPut emptyList()
+                                beat.notes.mapIndexed { noteIdx, note ->
+                                    nextNoteId++.also { appendNote(notesSb, it, note, track, NoteAt(mbIdx, voiceIdx, beatIdx, noteIdx), trackLinks[tIdx]) }
                                 }
-                                ids
-                            } else {
-                                emptyList()
                             }
-
-                            val syllables = if (voiceIdx == 0) trackSyllables[tIdx].map { it[mbIdx to beatIdx] } else emptyList()
-                            appendBeat(beatsSb, beatId, beat, rhythmId, noteIds, chordIds, syllables)
+                            val noteIds = here.map { allNoteIds[it] }
+                            if (isFirst) {
+                                val syllables = if (voiceIdx == 0) trackSyllables[tIdx].map { it[mbIdx to beatIdx] } else emptyList()
+                                appendBeat(beatsSb, beatId, beat, rhythmId, noteIds, chordIds, syllables, allNoteIds)
+                            } else {
+                                val effects = if (here.isEmpty()) BeatEffects() else beat.effects
+                                val notesOnly = beat.copy(text = null, chordName = null, automation = null, effects = effects)
+                                appendBeat(beatsSb, beatId, notesOnly, rhythmId, noteIds, chordIds, emptyList(), noteIds)
+                            }
                         }
                         voicesSb.append("    <Voice id=\"").append(voiceId).append("\"><Beats>")
                             .append(beatIds.joinToString(" ")).append("</Beats></Voice>\n")
                     }
+                    while (voiceIds.size < 4) {
+                        voiceIds.add(-1)
+                    }
+                    val clef = when (bass) {
+                        null -> clefOf(track)
+                        true -> "F4"
+                        false -> "G2"
+                    }
+                    barsSb.append("    <Bar id=\"").append(barId).append("\"><Clef>").append(clef).append("</Clef><Voices>")
+                        .append(voiceIds.joinToString(" ")).append("</Voices>")
+                    if (bass == true && voices.isNotEmpty()) {
+                        // GuitarCraft-specific: the voices of the model, which our reader takes in place of those of the two bars.
+                        barsSb.append("<GcVoices>").append(voices.indices.joinToString(" ") { firstVoiceIds.getValue(it).toString() }).append("</GcVoices>")
+                    }
+                    barsSb.append("</Bar>\n")
                 }
-                while (voiceIds.size < 4) {
-                    voiceIds.add(-1)
-                }
-                barsSb.append("    <Bar id=\"").append(barId).append("\"><Clef>").append(clefOf(track)).append("</Clef><Voices>")
-                    .append(voiceIds.joinToString(" ")).append("</Voices></Bar>\n")
             }
 
             appendMasterBar(sb, mb, barIdsForMb)
@@ -130,6 +151,20 @@ class GpifWriter {
     private fun barAt(track: Track, masterBar: Int): Bar? =
         track.bars.getOrNull(masterBar)?.takeIf { it.masterBarIndex == masterBar }
             ?: track.bars.firstOrNull { it.masterBarIndex == masterBar }
+
+    private fun isGrandStaff(track: Track) = track.grandStaff && !track.isPercussion
+
+    /** [bass] tells the staff of a grand staff; without one every note is on the staff. */
+    private fun isOnStaff(track: Track, note: Note, bass: Boolean?) =
+        bass == null || isBassStaffPitch(ScoreLayoutEngine.computeMidiPitch(track, note)) == bass
+
+    /** The voices with notes there. Those without any notes are on the treble staff; a staff with no voice gets the first, as rests. */
+    private fun voicesOnStaff(track: Track, voices: List<Voice>, bass: Boolean?): List<Int> {
+        if (bass == null) return voices.indices.toList()
+        fun plays(voice: Voice, low: Boolean) = voice.beats.any { b -> !b.isRest && b.notes.any { isOnStaff(track, it, low) } }
+        val here = voices.indices.filter { plays(voices[it], bass) || (!bass && !plays(voices[it], true)) }
+        return here.ifEmpty { voices.indices.take(1) }
+    }
 
     private fun clefOf(track: Track): String = when {
         track.isPercussion -> "Neutral"
@@ -246,25 +281,25 @@ class GpifWriter {
         val trackChordIds = ArrayList<Map<String, Int>>(score.tracks.size)
         sb.append("  <Tracks>\n")
         for ((idx, track) in score.tracks.withIndex()) {
-            val chordIds = LinkedHashMap<String, Int>()
+            val chords = LinkedHashMap<String, Beat>()
             for (bar in track.bars) {
                 for (voice in bar.voices) {
                     for (beat in voice.beats) {
                         val chord = beat.chordName
-                        if (!chord.isNullOrBlank() && !chordIds.containsKey(chord)) {
-                            chordIds[chord] = chordIds.size
-                        }
+                        if (!chord.isNullOrBlank() && chord !in chords) chords[chord] = beat
                     }
                 }
             }
-            trackChordIds.add(chordIds)
+            trackChordIds.add(chords.keys.withIndex().associate { (id, name) -> name to id })
 
             val r = (track.colorRgb shr 16) and 0xFF
             val g = (track.colorRgb shr 8) and 0xFF
             val b = track.colorRgb and 0xFF
             val program = score.midiChannelOf(track, idx)?.instrument ?: 25
+            val grandStaff = isGrandStaff(track)
             val instrument = when {
                 track.isPercussion -> "drmkt"
+                grandStaff -> "a-piano-gs"
                 track.strings.size == 4 && track.useBassClef -> "e-bass4"
                 program in 24..25 -> "s-gtr6"
                 else -> "e-gtr6"
@@ -295,27 +330,37 @@ class GpifWriter {
                 }
                 sb.append("      </Lyrics>\n")
             }
-            // Guitar Pro 8 crashes on a drum track with a tuning: the strings go to GcTuning, and the rest only if it says something.
-            val drums = track.isPercussion
+            // Guitar Pro 8 crashes on a drum track with a tuning, and shows a grand staff without one: the strings go to
+            // GcTuning, and the rest only if it says something.
+            val noTuning = track.isPercussion || grandStaff
             val tuning = track.strings.reversed().joinToString(" ")
-            val hasProperties = !drums || track.capo != 0 || track.fretCount != 24 || chordIds.isNotEmpty()
+            val hasProperties = !noTuning || track.capo != 0 || track.fretCount != 24 || chords.isNotEmpty()
             if (hasProperties) sb.append("      <Properties>\n")
-            if (!drums) {
+            if (!noTuning) {
                 sb.append("        <Property name=\"Tuning\"><Pitches>").append(tuning).append("</Pitches></Property>\n")
             }
-            if (!drums || track.capo != 0) {
+            if (!noTuning || track.capo != 0) {
                 sb.append("        <Property name=\"CapoFret\"><Fret>").append(track.capo)
                     .append("</Fret></Property>\n")
             }
-            if (!drums || track.fretCount != 24) {
+            if (!noTuning || track.fretCount != 24) {
                 sb.append("        <Property name=\"FretCount\"><Number>").append(track.fretCount)
                     .append("</Number></Property>\n")
             }
-            if (chordIds.isNotEmpty()) {
-                sb.append("        <Property name=\"ChordCollection\"><Items>\n")
-                for ((chordName, chordId) in chordIds) {
-                    sb.append("          <Item id=\"").append(chordId)
-                        .append("\" name=\"").append(escapeXml(chordName)).append("\" />\n")
+            if (chords.isNotEmpty()) {
+                // The chord library of Guitar Pro 8 takes chords with a diagram. Tracks without strings have only names.
+                sb.append("        <Property name=\"").append(if (noTuning) "ChordCollection" else "DiagramWorkingSet").append("\"><Items>\n")
+                for ((chordId, chord) in chords.entries.withIndex()) {
+                    val (chordName, beat) = chord
+                    sb.append("          <Item id=\"").append(chordId).append("\" name=\"").append(escapeXml(chordName))
+                    val frets = if (noTuning) emptyList() else chordFrets(track, chordName, beat)
+                    if (frets.isEmpty()) {
+                        sb.append("\" />\n")
+                    } else {
+                        sb.append("\">")
+                        appendDiagram(sb, track, frets)
+                        sb.append("</Item>\n")
+                    }
                 }
                 sb.append("        </Items></Property>\n")
             }
@@ -327,12 +372,34 @@ class GpifWriter {
                     .append("\" high=\"").append(fx.highDb).append("\" drive=\"").append(fx.drive)
                     .append("\" reverb=\"").append(fx.reverb).append("\"/>\n")
             }
-            if (drums && tuning.isNotEmpty()) sb.append("      <GcTuning>").append(tuning).append("</GcTuning>\n")
+            if (noTuning && tuning.isNotEmpty()) sb.append("      <GcTuning>").append(tuning).append("</GcTuning>\n")
             if (track.grandStaff) sb.append("      <GcGrandStaff/>\n") // GuitarCraft-specific, ignored by other consumers
             sb.append("    </Track>\n")
         }
         sb.append("  </Tracks>\n")
         return trackChordIds
+    }
+
+    /** String (from 0, the lowest) and fret of the shape our score shows for the chord, else of the notes played with it. */
+    private fun chordFrets(track: Track, name: String, beat: Beat): List<Pair<Int, Int>> {
+        val count = track.strings.size
+        val shape = if (count == 6) MusicTheory.findChordDiagram(name) else null
+        if (shape != null) return shape.frets.withIndex().filter { it.value >= 0 }.map { it.index to it.value }
+        val played = beat.notes.filter { !beat.isRest && !it.isDead && it.string in 1..count && it.fret >= 0 }
+        return if (played.size < 2) emptyList() else played.map { count - it.string to it.fret }.sortedBy { it.first }
+    }
+
+    private fun appendDiagram(sb: StringBuilder, track: Track, frets: List<Pair<Int, Int>>) {
+        val pressed = frets.map { it.second }.filter { it > 0 }
+        val last = pressed.maxOrNull() ?: 0
+        // UNVERIFIED: that frets count from baseFret. Chords on the first five frets, with baseFret 0, are seen in Guitar Pro 8.
+        val base = if (last > 5) pressed.min() - 1 else 0
+        sb.append("<Diagram stringCount=\"").append(track.strings.size).append("\" fretCount=\"").append(maxOf(5, last - base))
+            .append("\" baseFret=\"").append(base).append("\">")
+        for ((string, fret) in frets) {
+            sb.append("<Fret string=\"").append(string).append("\" fret=\"").append(if (fret > 0) fret - base else 0).append("\" />")
+        }
+        sb.append("</Diagram>")
     }
 
     private fun appendMasterBar(sb: StringBuilder, mb: MasterBar, barIds: List<Int>) {
@@ -384,9 +451,9 @@ class GpifWriter {
                     BarDirection.DC -> sb.append("        <Jump>DaCapo</Jump>\n")
                     BarDirection.DC_AL_FINE -> sb.append("        <Jump>DaCapoAlFine</Jump>\n")
                     BarDirection.DC_AL_CODA -> sb.append("        <Jump>DaCapoAlCoda</Jump>\n")
-                    BarDirection.DS -> sb.append("        <Jump>DalSegno</Jump>\n")
-                    BarDirection.DS_AL_CODA -> sb.append("        <Jump>DalSegnoAlCoda</Jump>\n")
-                    BarDirection.DS_AL_FINE -> sb.append("        <Jump>DalSegnoAlFine</Jump>\n")
+                    BarDirection.DS -> sb.append("        <Jump>DaSegno</Jump>\n")
+                    BarDirection.DS_AL_CODA -> sb.append("        <Jump>DaSegnoAlCoda</Jump>\n")
+                    BarDirection.DS_AL_FINE -> sb.append("        <Jump>DaSegnoAlFine</Jump>\n")
                 }
             }
             sb.append("      </Directions>\n")
@@ -403,6 +470,7 @@ class GpifWriter {
         noteIds: List<Int>,
         chordIds: Map<String, Int>,
         syllables: List<String?>,
+        allNoteIds: List<Int>,
     ) {
         sb.append("    <Beat id=\"").append(beatId).append("\">\n")
         sb.append("      <Dynamic>").append(dynamicName(beat.dynamic).uppercase()).append("</Dynamic>\n")
@@ -491,6 +559,10 @@ class GpifWriter {
         if (noteIds.isNotEmpty()) {
             sb.append("      <Notes>").append(noteIds.joinToString(" ")).append("</Notes>\n")
         }
+        if (allNoteIds.size > noteIds.size) {
+            // GuitarCraft-specific: with the notes on the other staff.
+            sb.append("      <GcNotes>").append(allNoteIds.joinToString(" ")).append("</GcNotes>\n")
+        }
         if (syllables.any { it != null }) {
             sb.append("      <Lyrics>\n")
             for (i in 0 until maxOf(LYRIC_LINES, syllables.size)) {
@@ -501,16 +573,20 @@ class GpifWriter {
         sb.append("    </Beat>\n")
     }
 
-    /** Where a note is played: a drum sound, or a string and a fret. */
-    private fun appendPosition(sb: StringBuilder, string: Int, fret: Int, track: Track) {
+    /** Where a note is played: a drum sound, a string and a fret, or on a grand staff its pitch. */
+    private fun appendPosition(sb: StringBuilder, note: Note, track: Track) {
         if (track.isPercussion) {
-            val sound = GpifDrums.soundOf(fret)
+            val sound = GpifDrums.soundOf(note.fret)
             sb.append("        <Property name=\"Element\"><Element>").append(sound.element).append("</Element></Property>\n")
             sb.append("        <Property name=\"Variation\"><Variation>").append(sound.variation).append("</Variation></Property>\n")
+        } else if (track.grandStaff) {
+            val pitch = ScoreLayoutEngine.computeMidiPitch(track, note).coerceIn(0, 127)
+            sb.append("        <Property name=\"Tone\"><Step>").append(pitch % 12).append("</Step></Property>\n")
+            sb.append("        <Property name=\"Octave\"><Number>").append(pitch / 12).append("</Number></Property>\n")
         } else {
-            val gpifString = if (track.strings.isNotEmpty()) track.strings.size - string else string - 1
+            val gpifString = if (track.strings.isNotEmpty()) track.strings.size - note.string else note.string - 1
             sb.append("        <Property name=\"String\"><String>").append(gpifString).append("</String></Property>\n")
-            sb.append("        <Property name=\"Fret\"><Fret>").append(fret).append("</Fret></Property>\n")
+            sb.append("        <Property name=\"Fret\"><Fret>").append(note.fret).append("</Fret></Property>\n")
         }
     }
 
@@ -518,7 +594,7 @@ class GpifWriter {
     private fun appendGraceNote(sb: StringBuilder, noteId: Int, note: Note, track: Track) {
         val grace = note.effects.graceNote ?: return
         sb.append("    <Note id=\"").append(noteId).append("\">\n      <Properties>\n")
-        appendPosition(sb, note.string, grace.fret, track)
+        appendPosition(sb, note.copy(fret = grace.fret), track)
         sb.append("      </Properties>\n    </Note>\n")
     }
 
@@ -557,7 +633,7 @@ class GpifWriter {
 
         sb.append("    <Note id=\"").append(noteId).append("\">\n")
         sb.append("      <Properties>\n")
-        appendPosition(sb, note.string, note.fret, track)
+        appendPosition(sb, note, track)
         if (note.isDead) {
             sb.append("        <Property name=\"Muted\"><Enable /></Property>\n")
         }
@@ -589,7 +665,11 @@ class GpifWriter {
                 HarmonicType.PINCH -> "Pinch"
                 HarmonicType.SEMI -> "Semi"
             }
+            // Where the harmonic is touched: a natural one at its fret, the others an octave above the fretted note.
+            val hFret = if (fx.harmonic == HarmonicType.NATURAL) note.fret else 12
+            sb.append("        <Property name=\"Harmonic\"><Enable /></Property>\n")
             sb.append("        <Property name=\"HarmonicType\"><HType>").append(hType).append("</HType></Property>\n")
+            sb.append("        <Property name=\"HarmonicFret\"><HFret>").append(hFret).append("</HFret></Property>\n")
         }
         if (fx.trillFret != null) {
             sb.append("        <Property name=\"Trill\"><Fret>").append(fx.trillFret).append("</Fret></Property>\n")
@@ -612,6 +692,9 @@ class GpifWriter {
         if (track.isPercussion && (note.string != track.strings.size.coerceAtLeast(1) || !GpifDrums.hasSound(note.fret))) {
             // GuitarCraft-specific: what the reader does not get back from the element and variation.
             sb.append("      <GcDrum string=\"").append(note.string).append("\" key=\"").append(note.fret).append("\"/>\n")
+        }
+        if (isGrandStaff(track)) {
+            sb.append("      <GcFret string=\"").append(note.string).append("\" fret=\"").append(note.fret).append("\"/>\n")
         }
 
         // UNVERIFIED: <Note><Accidental> is GuitarCraft's own element; checked-in .gpx GPIF has no accidental spelling.

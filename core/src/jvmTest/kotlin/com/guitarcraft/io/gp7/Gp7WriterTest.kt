@@ -83,6 +83,18 @@ class Gp7WriterTest {
     }
 
     @Test
+    fun aStylesheetShowsDynamicsWhereOurScoreDoes() {
+        fun stylesheet(vararg dynamics: Int): ByteArray? {
+            val beats = dynamics.map { Beat(dynamic = it, notes = listOf(Note(1, 0, dynamic = it))) } + Beat(isRest = true, dynamic = 31)
+            val track = Track(0, "G", isPercussion = false, strings = listOf(64), bars = listOf(Bar(0, listOf(Voice(beats)))))
+            return readZipEntry(Gp7Writer().write(Score(masterBars = listOf(MasterBar(0)), tracks = listOf(track))), "Content/BinaryStylesheet")
+        }
+        assertEquals(null, stylesheet(95, 95))
+        val key = "StandardNotation/hideDynamics".encodeToByteArray()
+        assertContentEquals(byteArrayOf(0, 0, 0, 1, key.size.toByte()) + key + byteArrayOf(0, 0), stylesheet(95, 47))
+    }
+
+    @Test
     fun roundTripsGrandStaffFlag() {
         val base = buildRichSyntheticScore()
         val original = base.copy(tracks = base.tracks.mapIndexed { i, t -> if (i == 0) t.copy(grandStaff = true) else t })
