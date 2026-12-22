@@ -211,7 +211,7 @@ impl Canvas {
     fn draw_text(&mut self, origin: Pt, text: &str, font_size: f32, bold: bool, color: u32, anchor: Anchor) {
         // A digit or capital is about 0.72 of the font size tall.
         let cell = (font_size * 0.72 / 7.0).max(0.6);
-        let glyphs: Vec<[u8; 5]> = text.chars().map(glyph_5x7).collect();
+        let glyphs: Vec<_> = text.chars().map(marked_glyph).collect();
         let advance = cell * 6.0;
         let total_w = (glyphs.len() as f32) * advance - if glyphs.is_empty() { 0.0 } else { cell };
         let start_x = match anchor {
@@ -220,11 +220,13 @@ impl Canvas {
             Anchor::Right => origin.x - total_w,
         };
         let top_y = origin.y - cell * 7.0;
-        for (i, cols) in glyphs.iter().enumerate() {
+        for (i, (cols, mark)) in glyphs.iter().enumerate() {
             let gx = start_x + (i as f32) * advance;
-            self.draw_glyph(*cols, Pt { x: gx, y: top_y }, cell, color);
-            if bold {
-                self.draw_glyph(*cols, Pt { x: gx + (cell * 0.55).max(0.6), y: top_y }, cell, color);
+            for x in [Some(gx), bold.then(|| gx + (cell * 0.55).max(0.6))].into_iter().flatten() {
+                self.draw_glyph(*cols, Pt { x, y: top_y }, cell, color);
+                if let Some((mark, row)) = mark {
+                    self.draw_glyph(*mark, Pt { x, y: top_y + row * cell }, cell, color);
+                }
             }
         }
     }
@@ -351,6 +353,33 @@ fn sdf_ellipse(x: f32, y: f32, rx: f32, ry: f32) -> f32 {
     0.5 * (k0 * k0 - 1.0) / grad.max(1e-6)
 }
 
+/// Letters with a mark, the letters without it, and the mark: two rows, drawn over the letter.
+const MARKED: [(&str, &str, [u8; 5]); 5] = [
+    ("áéíóúýÁÉÍÓÚÝ", "aeiouyAEIOUY", [0, 0, 2, 1, 0]),
+    ("àèìòùÀÈÌÒÙ", "aeiouAEIOU", [0, 1, 2, 0, 0]),
+    ("âêîôûÂÊÎÔÛ", "aeiouAEIOU", [0, 2, 1, 2, 0]),
+    ("ãõñÃÕÑ", "aonAON", [2, 1, 1, 2, 1]),
+    ("äëïöüÿÄËÏÖÜ", "aeiouyAEIOU", [0, 1, 0, 1, 0]),
+];
+
+/// The glyph of a character, and the mark on or under it with the row where that starts.
+fn marked_glyph(ch: char) -> ([u8; 5], Option<([u8; 5], f32)>) {
+    if let 'ç' | 'Ç' = ch {
+        return (glyph_5x7(if ch == 'ç' { 'c' } else { 'C' }), Some(([0, 2, 3, 0, 0], 7.0)));
+    }
+    for (letters, bases, mark) in MARKED {
+        if let Some((_, base)) = letters.chars().zip(bases.chars()).find(|(letter, _)| *letter == ch) {
+            // One free row under the mark; a small letter starts at row 2, and an i loses its dot.
+            return if base.is_ascii_uppercase() {
+                (glyph_5x7(base), Some((mark, -3.0)))
+            } else {
+                (glyph_5x7(base).map(|col| col & !3), Some((mark, -1.0)))
+            };
+        }
+    }
+    (glyph_5x7(ch), None)
+}
+
 /// Minimal 5x7 column bitmap font (LSB = top row) for ASCII 0x20..=0x7E and common music symbols.
 fn glyph_5x7(ch: char) -> [u8; 5] {
     match ch {
@@ -360,6 +389,8 @@ fn glyph_5x7(ch: char) -> [u8; 5] {
         '\u{2013}' | '\u{2014}' => [0x08, 0x08, 0x08, 0x08, 0x08],
         '\u{00B7}' => [0x00, 0x00, 0x18, 0x18, 0x00],
         '\u{00B0}' => [0x00, 0x06, 0x09, 0x06, 0x00],
+        '\u{2018}' | '\u{2019}' => glyph_5x7('\''),
+        '\u{201C}' | '\u{201D}' => glyph_5x7('"'),
         c if (' '..='~').contains(&c) => ASCII_5X7[(c as usize) - 0x20],
         _ => [0x7F, 0x41, 0x41, 0x41, 0x7F],
     }
@@ -462,3 +493,19 @@ const ASCII_5X7: [[u8; 5]; 95] = [
     [0x00, 0x41, 0x36, 0x08, 0x00], // '}'
     [0x10, 0x08, 0x08, 0x10, 0x08], // '~'
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accented_letters_are_drawn_and_differ() {
+        let unknown = marked_glyph('\u{4E00}');
+        let mut seen = vec![unknown];
+        for ch in "aeioucnáàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÉÊÍÓÔÕÚÇÑ".chars() {
+            let glyph = marked_glyph(ch);
+            assert!(!seen.contains(&glyph), "{ch}");
+            seen.push(glyph);
+        }
+    }
+}
