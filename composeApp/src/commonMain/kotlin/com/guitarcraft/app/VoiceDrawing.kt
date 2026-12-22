@@ -9,9 +9,12 @@ import com.guitarcraft.layout.ScoreLayoutEngine
 import com.guitarcraft.layout.TupletSpan
 import com.guitarcraft.layout.VoiceLayout
 import com.guitarcraft.layout.onStaff
+import com.guitarcraft.model.Beat
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Note
+import com.guitarcraft.model.Track
+import com.guitarcraft.model.lyricSyllablesByBeat
 import com.guitarcraft.model.showsTimeSignatureAfter
 import kotlin.math.abs
 import kotlin.math.max
@@ -415,6 +418,85 @@ internal fun List<BarLayout>.notationRise(step: Float, grandStaff: Boolean): Flo
         (if (grandStaff) bar.onStaff(bass = false) else bar).staffVoices(grandStaff, headShift = 0f).reach(step).first - 4 * step
     }?.coerceAtLeast(0f) ?: 0f
 
+/**
+ * The lower edge of each row of marks over a system, as a distance above the notes, and the [height] of them all. A row
+ * takes room only if the system has such a mark, so marks of one beat never cross each other or the ending brackets.
+ */
+internal class MarkRows(
+    val palmMute: Float,
+    val vibrato: Float,
+    /** How often a repeat is played. */
+    val repeatCount: Float,
+    val fingers: Float,
+    val text: Float,
+    val tempo: Float,
+    val diagram: Float,
+    val ending: Float,
+    val marker: Float,
+    val directions: Float,
+    val height: Float,
+)
+
+/** Room that palm mutes leave free under them: for accidentals, and for the numbers on the top line of a tablature. */
+private const val MARKS_BOTTOM = 6f
+
+/** Room that bar numbers need under the texts. */
+private const val BAR_NUMBER_ROOM = 13f
+
+/**
+ * Stacks the marks of the bars of one system, for texts [line] high (names) and [smallLine] high (the others).
+ * [barMarks]: with the marks of the bars themselves, which only the first of several tracks has. Chords for which
+ * [hasDiagram] is true are drawn [diagramHeight] high. [rightFingers]: with a row for the fingers of the right hand.
+ */
+internal fun List<BarLayout>.markRows(
+    line: Float,
+    smallLine: Float,
+    barMarks: Boolean = true,
+    diagramHeight: Float = 0f,
+    rightFingers: Boolean = false,
+    hasDiagram: (Beat) -> Boolean = { false },
+): MarkRows {
+    val beats = flatMap { it.tabBeats() }.map { it.second }
+    val bars = if (barMarks) map { it.masterBar } else emptyList()
+    var y = MARKS_BOTTOM
+    fun row(height: Float, shown: Boolean): Float = y.also { if (shown) y += height + 1f }
+    val palmMute = row(smallLine, beats.any { it.hasPalmMute() })
+    val vibrato = row(VIBRATO_ROW, beats.any { it.hasVibrato() })
+    val repeatCount = row(smallLine, bars.any { it.repeatCount > 1 })
+    val fingers = row(smallLine, rightFingers && beats.any { b -> b.notes.any { it.note.effects.rightFinger != null } })
+    y = max(y, BAR_NUMBER_ROOM)
+    return MarkRows(
+        palmMute = palmMute,
+        vibrato = vibrato,
+        repeatCount = repeatCount,
+        fingers = fingers,
+        text = row(line, beats.any { it.beat.nameOrText(hasDiagram(it.beat)) != null }),
+        tempo = row(smallLine, beats.any { (it.beat.automation?.tempoBpm ?: 0) > 0 }),
+        diagram = row(diagramHeight, beats.any { hasDiagram(it.beat) }),
+        ending = row(smallLine + ENDING_TEXT_DROP, bars.any { it.alternateEndingMask != 0 }),
+        marker = row(line, bars.any { !it.marker?.title.isNullOrBlank() }),
+        directions = row(smallLine + 2f * DIRECTION_PAD, bars.any { it.directions.isNotEmpty() }),
+        height = y + 3f,
+    )
+}
+
+/** Height of a vibrato wave with its line. */
+internal const val VIBRATO_ROW = 4.5f
+
+/** From the line of an ending bracket down to its numbers, and from the edge of a direction's box to its text. */
+internal const val ENDING_TEXT_DROP = 1f
+internal const val DIRECTION_PAD = 1.5f
+
+internal fun BeatLayout.hasPalmMute(): Boolean = notes.any { it.note.effects.palmMute }
+
+internal fun BeatLayout.hasVibrato(): Boolean = beat.effects.vibrato || notes.any { it.note.effects.vibrato }
+
+/** What stands in the text row at this beat: the chord name or else the text; a diagram has the chord name itself. */
+internal fun Beat.nameOrText(hasDiagram: Boolean): String? {
+    val written = text?.takeIf { it.isNotBlank() }
+    return if (hasDiagram) written?.takeIf { it != chordName } else chordName?.takeIf { it.isNotBlank() } ?: written
+}
+
 private const val NUMBER_SPACE = 12f
 
 /** What the tablature of this bar needs free above its top line: for the numbers on it, and for bends, arcs and grace notes. */
@@ -450,6 +532,9 @@ internal fun BeatLayout.bends(): Map<Note, Int> {
         if (amount in amounts) -1 else amounts.size.also { amounts.add(amount) }
     }
 }
+
+/** The syllables of each lyric line that is drawn, by bar index and beat index of voice 1. ponytail: the first 2 lines only. */
+internal fun Track.drawnLyrics(): List<Map<Pair<Int, Int>, String>> = lyrics.take(2).map { lyricSyllablesByBeat(this, it) }
 
 internal fun List<BarLayout>.haveDynamics(marks: Map<Pair<Int, Int>, String>): Boolean =
     any { bar -> bar.beats.any { (bar.barIndex to it.beatIndex) in marks } }

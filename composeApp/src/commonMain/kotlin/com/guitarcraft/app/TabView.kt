@@ -80,7 +80,6 @@ import com.guitarcraft.layout.dynamicMarks
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.GraceNote
-import com.guitarcraft.model.lyricSyllablesByBeat
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.showsTimeSignatureAfter
 import com.guitarcraft.model.showsTimeSignatureAfter
@@ -158,6 +157,7 @@ private data class TrackStripInSystem(
     val bars: List<BarLayout>,
     val yOffsetInSystemDp: Float,
     val aboveSpaceDp: Float,
+    val rows: MarkRows,
     val tabHeightDp: Float,
     val stripHeightDp: Float,
     val dynamics: Map<Pair<Int, Int>, String>,
@@ -272,7 +272,7 @@ fun TabView(
     }
 
     val dynamics = remember(track) { dynamicMarks(track) }
-    val lyricMaps = remember(track) { track.lyrics.take(2).map { lyricSyllablesByBeat(track, it) } }
+    val lyricMaps = remember(track) { track.drawnLyrics() }
 
     val noteStyle = remember(lightPaperTheme, zoom, density) {
         TextStyle(
@@ -289,6 +289,7 @@ fun TabView(
             fontFamily = FontFamily.Monospace,
         )
     }
+    val lyricStyle = remember(metaStyle) { metaStyle.copy(color = palette.text, fontFamily = FontFamily.SansSerif) }
     val markerStyle = remember(lightPaperTheme, zoom) {
         TextStyle(
             color = palette.accent,
@@ -323,6 +324,7 @@ fun TabView(
 
     val noteCache = remember(textMeasurer, noteStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, noteStyle) }
     val metaCache = remember(textMeasurer, metaStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, metaStyle) }
+    val lyricCache = remember(textMeasurer, lyricStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, lyricStyle) }
     val markerCache = remember(textMeasurer, markerStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, markerStyle) }
     val smallCache = remember(textMeasurer, smallStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, smallStyle) }
     val cueCache = remember(textMeasurer, cueStyle, lightPaperTheme, zoom) { TextCache(textMeasurer, cueStyle) }
@@ -333,42 +335,21 @@ fun TabView(
     val notationToTabGapDp = NOTATION_TO_TAB
     val tabLineSpacingDp = 12f
 
-    val hasChordDiagramsOnTrack = remember(scoreLayout, chordDiagrams, showChordDiagrams) {
-        showChordDiagrams && chordDiagrams.isNotEmpty() && scoreLayout.systems.any { sys ->
-            sys.bars.any { b -> barHasChordDiagram(b, chordDiagrams) }
-        }
-    }
-    val hasDirectionsOrTempo = remember(score) {
-        score.masterBars.any { it.directions.isNotEmpty() } ||
-            score.tracks.any { t ->
-                t.bars.any { b -> b.voices.any { v -> v.beats.any { it.automation?.tempoBpm != null } } }
-            }
-    }
+    // Measured, so that the rows of marks stay apart in every font and at every font scale of the system.
+    val markLineDp = markerCache.measure("Ag").size.height / (density.density * zoom)
+    val smallMarkLineDp = smallCache.measure("Ag\u2669").size.height / (density.density * zoom)
 
     val trackLabelWidthDp = if (isMultiTrack) 76f else 0f
     val leftMarginDp = 16f + trackLabelWidthDp
     val rightMarginDp = 16f
-    val topMarginDp = when {
-        hasChordDiagramsOnTrack && hasDirectionsOrTempo -> 86f
-        hasChordDiagramsOnTrack -> 72f
-        hasDirectionsOrTempo -> 50f
-        else -> 40f
-    }
-    val aboveSpaceDp = when {
-        hasChordDiagramsOnTrack && hasDirectionsOrTempo -> 84f
-        hasChordDiagramsOnTrack -> 70f
-        hasDirectionsOrTempo -> 48f
-        else -> 38f
-    }
     val tabHeightDp = (scoreLayout.stringCount - 1) * tabLineSpacingDp
     // Lyrics sit below the rhythm and the dynamics, one 12dp row per shown line.
     val rhythmRowDp = if (showStandardNotation) 0f else RHYTHM_ROW
     val belowTabSpaceDp = 14f + rhythmRowDp + track.lyrics.take(2).size * LYRIC_ROW_DP
-    val systemStepDp = aboveSpaceDp +
+    val staffToSystemEndDp =
         (if (showStandardNotation) notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) + notationToTabGapDp else 0f) +
         tabHeightDp +
         belowTabSpaceDp
-    // Staff top of each system below the top margin, then the end of the last one.
     // How far each system's marks above the staff move up over notes that rise above it; its space above grows as much.
     val systemRisesDp = remember(scoreLayout, showStandardNotation) {
         scoreLayout.systems.map { if (showStandardNotation) max(0f, it.bars.notationRise(notationStepDp, scoreLayout.grandStaff) - 3f) else it.bars.tabRise() }
@@ -379,11 +360,15 @@ fun TabView(
             if (showStandardNotation) it.bars.tabDrop(notationStepDp, notationToTabGapDp, scoreLayout.grandStaff) else 0f
         }
     }
-    val systemTopsDp = remember(scoreLayout, dynamics, systemStepDp, systemRisesDp, systemDropsDp) {
-        scoreLayout.systems.withIndex().runningFold(systemRisesDp.firstOrNull() ?: 0f) { y, (i, sys) ->
-            y + systemStepDp + systemDropsDp[i] + (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f) + (systemRisesDp.getOrNull(i + 1) ?: 0f)
-        }
+    val systemMarkRows = remember(scoreLayout, chordDiagrams, markLineDp, smallMarkLineDp) {
+        scoreLayout.systems.map { it.bars.screenMarkRows(markLineDp, smallMarkLineDp, barMarks = true, chordDiagrams) }
     }
+    val systemAbovesDp = systemMarkRows.mapIndexed { i, rows -> max(MIN_ABOVE_SPACE_DP, rows.height) + systemRisesDp[i] }
+    // Where each system starts, then the end of the last one.
+    val systemStartsDp = scoreLayout.systems.withIndex().runningFold(2f) { y, (i, sys) ->
+        y + systemAbovesDp[i] + staffToSystemEndDp + systemDropsDp[i] + (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
+    }
+    val systemStaffTopsDp = systemAbovesDp.mapIndexed { i, above -> systemStartsDp[i] + above }
 
     val multiTrackSystems = remember(
         layoutScore,
@@ -393,7 +378,8 @@ fun TabView(
         showChordDiagrams,
         chordDiagrams,
         maxSystemWidth,
-        hasDirectionsOrTempo,
+        markLineDp,
+        smallMarkLineDp,
     ) {
         if (!isMultiTrack) {
             emptyList()
@@ -409,7 +395,8 @@ fun TabView(
                 tabLineSpacingDp = tabLineSpacingDp,
                 showChordDiagrams = showChordDiagrams,
                 chordDiagrams = chordDiagrams,
-                hasDirectionsOrTempo = hasDirectionsOrTempo,
+                markLineDp = markLineDp,
+                smallMarkLineDp = smallMarkLineDp,
             )
         }
     }
@@ -458,7 +445,7 @@ fun TabView(
         track,
         showStandardNotation,
         zoom,
-        hasChordDiagramsOnTrack,
+        systemStartsDp,
         horizontalLayout,
     ) {
         if (!autoScroll || effectiveActiveBarIndex == null) return@LaunchedEffect
@@ -483,11 +470,7 @@ fun TabView(
             val sys = scoreLayout.systems.firstOrNull { s ->
                 s.bars.any { it.barIndex == effectiveActiveBarIndex }
             } ?: return@LaunchedEffect
-            val topMarginPx = topMarginDp * dpPx
-            val aboveSpacePx = aboveSpaceDp * dpPx
-            val systemStepPx = (systemTopsDp[sys.systemIndex + 1] - systemTopsDp[sys.systemIndex]) * dpPx
-            val sysTopPx = (paddingPx + topMarginPx + systemTopsDp[sys.systemIndex] * dpPx - aboveSpacePx).coerceAtLeast(0f)
-            sysTopPx to (sysTopPx + systemStepPx)
+            (paddingPx + systemStartsDp[sys.systemIndex] * dpPx) to (paddingPx + systemStartsDp[sys.systemIndex + 1] * dpPx)
         }
 
         val viewTop = vScrollState.value.toFloat()
@@ -532,7 +515,7 @@ fun TabView(
     val totalHeightUnscaledDp = if (isMultiTrack) {
         (multiTrackSystems.lastOrNull()?.let { it.yOffsetDp + it.heightDp } ?: 120f) + 24f
     } else {
-        topMarginDp + max(systemStepDp, systemTopsDp.last()) + 24f
+        max(120f, systemStartsDp.last()) + 24f
     }
     val totalHeightDp = (totalHeightUnscaledDp * zoom).dp
 
@@ -609,12 +592,8 @@ fun TabView(
 
                 return CellHit(strip.track.index, bar.barIndex, beatIndex, string)
             } else {
-                val topMargin = topMarginDp * dp
-                val aboveSpace = aboveSpaceDp * dp
-
                 val system = scoreLayout.systems.firstOrNull { sys ->
-                    offset.y in (topMargin + systemTopsDp[sys.systemIndex] * dp - aboveSpace)..
-                        (topMargin + systemTopsDp[sys.systemIndex + 1] * dp - aboveSpace)
+                    offset.y in systemStartsDp[sys.systemIndex] * dp..systemStartsDp[sys.systemIndex + 1] * dp
                 } ?: return null
 
                 val bar = system.bars.firstOrNull { b ->
@@ -624,7 +603,7 @@ fun TabView(
 
                 val beatIndex = nearestBeat(track, bar, voice, offset.x, dp)
 
-                val staffTop = topMargin + systemTopsDp[system.systemIndex] * dp
+                val staffTop = systemStaffTopsDp[system.systemIndex] * dp
                 val tabTop = if (showStandardNotation) {
                     staffTop + notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) * dp + notationToTabGap +
                         systemDropsDp[system.systemIndex] * dp
@@ -665,7 +644,7 @@ fun TabView(
                 }
             } else {
                 for (sys in scoreLayout.systems) {
-                    val staffTop = (topMarginDp + systemTopsDp[sys.systemIndex]) * dp
+                    val staffTop = systemStaffTopsDp[sys.systemIndex] * dp
                     val tabTop = if (showStandardNotation) {
                         staffTop + (notationBlockHeightDp(notationHeightDp, scoreLayout.grandStaff) + notationToTabGapDp + systemDropsDp[sys.systemIndex]) * dp
                     } else {
@@ -683,7 +662,7 @@ fun TabView(
 
         // Not keyed on the track with several tracks shown: a drag that starts on another track makes it
         // current, and must go on.
-        val gestureLayout: Any = if (isMultiTrack) multiTrackSystems else scoreLayout to track
+        val gestureLayout: Any = if (isMultiTrack) multiTrackSystems else Triple(scoreLayout, track, systemStaffTopsDp)
         val canvasModifier = Modifier
             .width(totalWidthDp)
             .height(totalHeightDp)
@@ -695,7 +674,6 @@ fun TabView(
                         isMultiTrack,
                         showStandardNotation,
                         zoom,
-                        hasChordDiagramsOnTrack,
                         onCellTap,
                     ) {
                         detectTapGestures { offset ->
@@ -710,7 +688,6 @@ fun TabView(
                         isMultiTrack,
                         showStandardNotation,
                         zoom,
-                        hasChordDiagramsOnTrack,
                         onRangeStart,
                         onRangeExtend,
                     ) {
@@ -738,7 +715,6 @@ fun TabView(
                         isMultiTrack,
                         showStandardNotation,
                         zoom,
-                        hasChordDiagramsOnTrack,
                         onRangeStart,
                         onRangeExtend,
                     ) {
@@ -951,7 +927,6 @@ fun TabView(
                                 val barW = bar.width * dp
                                 val barEndX = barX + barW
                                 val prevMasterBar = if (bar.barIndex > 0) allMasterBars.getOrNull(bar.barIndex - 1) else null
-                                val hasDiagramInBar = showChordDiagrams && barHasChordDiagram(bar, chordDiagrams)
 
                                 drawBarHeader(
                                     bar = bar,
@@ -960,11 +935,11 @@ fun TabView(
                                     showStandardNotation = showStandardNotation,
                                     useBassClef = stripLayout.useBassClef,
                                     drawBarNumberAndMarkers = stripIdx == 0,
-                                    hasChordDiagramInBar = hasDiagramInBar,
                                     barX = barX,
                                     barEndX = barEndX,
                                     staffTop = staffTop,
                                     rise = strip.riseDp * dp,
+                                    rows = strip.rows,
                                     notationTop = notationTop,
                                     notationMid = notationMid,
                                     notationStep = notationStep,
@@ -1027,6 +1002,7 @@ fun TabView(
                                     barEndX = barEndX,
                                     staffTop = staffTop,
                                     rise = strip.riseDp * dp,
+                                    rows = strip.rows,
                                     notationMid = notationMid,
                                     notationStep = notationStep,
                                     tabTop = tabTop,
@@ -1061,6 +1037,7 @@ fun TabView(
                                     leftMargin = leftMargin,
                                     staffTop = staffTop,
                                     rise = strip.riseDp * dp,
+                                    rows = strip.rows,
                                     tabTop = tabTop,
                                     tabBottom = tabBottom,
                                     tabLineSpacing = tabLineSpacing,
@@ -1078,7 +1055,7 @@ fun TabView(
                                 )
                                 drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom + (if (showStandardNotation) 16f else 42.5f) * dp, strip.dynamics, dp, dynamicsCache, smuflCache != null)
                                 if (isActiveTrack) {
-                                    drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, palette, metaCache)
+                                    drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, lyricCache)
                                 }
                             }
                         } finally {
@@ -1090,11 +1067,10 @@ fun TabView(
                     }
                 }
             } else {
-                val topMargin = topMarginDp * dp
                 val tabHeight = tabHeightDp * dp
 
                 for (system in scoreLayout.systems) {
-                    val staffTop = topMargin + systemTopsDp[system.systemIndex] * dp
+                    val staffTop = systemStaffTopsDp[system.systemIndex] * dp
                     val lyricsTopDp = LYRIC_TOP_DP + rhythmRowDp + (if (system.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
                     val notationTop = staffTop
                     val notationMid = notationTop + 4f * notationStep
@@ -1154,7 +1130,6 @@ fun TabView(
                         val barW = bar.width * dp
                         val barEndX = barX + barW
                         val prevMasterBar = if (bar.barIndex > 0) allMasterBars.getOrNull(bar.barIndex - 1) else null
-                        val hasDiagramInBar = showChordDiagrams && barHasChordDiagram(bar, chordDiagrams)
                         val multirestGroup = multirestGroups[bar.barIndex]?.takeIf {
                             it.startBarIndex == bar.barIndex && it.count > 1
                         }
@@ -1186,11 +1161,11 @@ fun TabView(
                             showStandardNotation = showStandardNotation,
                             useBassClef = scoreLayout.useBassClef,
                             drawBarNumberAndMarkers = true,
-                            hasChordDiagramInBar = hasDiagramInBar,
                             barX = barX,
                             barEndX = barEndX,
                             staffTop = staffTop,
                             rise = systemRisesDp[system.systemIndex] * dp,
+                            rows = systemMarkRows[system.systemIndex],
                             notationTop = notationTop,
                             notationMid = notationMid,
                             notationStep = notationStep,
@@ -1285,6 +1260,7 @@ fun TabView(
                             barEndX = barEndX,
                             staffTop = staffTop,
                             rise = systemRisesDp[system.systemIndex] * dp,
+                            rows = systemMarkRows[system.systemIndex],
                             notationMid = notationMid,
                             notationStep = notationStep,
                             tabTop = tabTop,
@@ -1340,6 +1316,7 @@ fun TabView(
                                 leftMargin = leftMargin,
                                 staffTop = staffTop,
                                 rise = systemRisesDp[system.systemIndex] * dp,
+                                rows = systemMarkRows[system.systemIndex],
                                 tabTop = tabTop,
                                 tabBottom = tabBottom,
                                 tabLineSpacing = tabLineSpacing,
@@ -1356,7 +1333,7 @@ fun TabView(
                                 cueCache = cueCache,
                             )
                             drawDynamicsBar(bar, leftMargin + bar.x * dp, tabBottom + (if (showStandardNotation) 16f else 42.5f) * dp, dynamics, dp, dynamicsCache, smuflCache != null)
-                            drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, palette, metaCache)
+                            drawLyricsBar(bar, leftMargin + bar.x * dp, tabBottom + lyricsTopDp * dp, lyricMaps, dp, lyricCache)
                         }
                     }
                 }
@@ -1437,17 +1414,20 @@ private fun PercussionLegendStrip(palette: TabPalette) {
     }
 }
 
-private fun barHasChordDiagram(
-    bar: BarLayout,
+/** Least room between the end of a system and the staff of the next one. */
+private const val MIN_ABOVE_SPACE_DP = 38f
+
+/** Height of a chord diagram's grid, and from its top up to the name. */
+private const val DIAGRAM_GRID_DP = 15.2f
+private const val DIAGRAM_NAME_RISE_DP = 5.1f
+
+private fun List<BarLayout>.screenMarkRows(
+    line: Float,
+    smallLine: Float,
+    barMarks: Boolean,
     chordDiagrams: Map<String, ChordDiagramShape>,
-): Boolean {
-    if (chordDiagrams.isEmpty()) return false
-    for (bl in bar.beats) {
-        val cname = bl.beat.chordName
-        if (!cname.isNullOrBlank() && cname in chordDiagrams) return true
-    }
-    return false
-}
+): MarkRows =
+    markRows(line, smallLine, barMarks, DIAGRAM_GRID_DP + DIAGRAM_NAME_RISE_DP + line) { it.chordName in chordDiagrams }
 
 private data class OrigTrackBar(
     val bar: BarLayout,
@@ -1475,7 +1455,8 @@ private fun buildMultiTrackSystems(
     tabLineSpacingDp: Float,
     showChordDiagrams: Boolean,
     chordDiagrams: Map<String, ChordDiagramShape>,
-    hasDirectionsOrTempo: Boolean,
+    markLineDp: Float,
+    smallMarkLineDp: Float,
 ): List<MultiTrackSystem> {
     if (tracks.isEmpty()) return emptyList()
     val rawTrackLayouts = tracks.map { layoutEngine.layout(score, it) }
@@ -1591,7 +1572,6 @@ private fun buildMultiTrackSystems(
             val trackObj = tracks[tIdx]
             val tl = rawTrackLayouts[tIdx]
             val trackBars = ArrayList<BarLayout>(group.size)
-            var stripHasDiagrams = false
 
             for ((idxInSys, raw) in group.withIndex()) {
                 val (bx, bw) = barSpecs[idxInSys]
@@ -1611,29 +1591,17 @@ private fun buildMultiTrackSystems(
                             width = b.width * scale,
                         )
                     }
-                if (showChordDiagrams && !stripHasDiagrams && barHasChordDiagram(syncedBar, chordDiagrams)) {
-                    stripHasDiagrams = true
-                }
                 trackBars.add(syncedBar)
             }
 
-            val baseAboveSpace = if (tIdx == 0) {
-                when {
-                    stripHasDiagrams && hasDirectionsOrTempo -> 84f
-                    stripHasDiagrams -> 70f
-                    hasDirectionsOrTempo -> 48f
-                    else -> 38f
-                }
-            } else {
-                if (stripHasDiagrams) 56f else 24f
-            }
+            val rows = trackBars.screenMarkRows(markLineDp, smallMarkLineDp, barMarks = tIdx == 0, chordDiagrams)
             val rise = if (showStandardNotation) max(0f, trackBars.notationRise(notationHeightDp / 8f, tl.grandStaff) - 3f) else trackBars.tabRise()
             val drop = if (showStandardNotation) {
                 trackBars.tabDrop(notationHeightDp / 8f, notationToTabGapDp, tl.grandStaff)
             } else {
                 0f
             }
-            val aboveSpace = baseAboveSpace + rise
+            val aboveSpace = max(if (tIdx == 0) MIN_ABOVE_SPACE_DP else 24f, rows.height) + rise
             val tabHeight = (tl.stringCount - 1) * tabLineSpacingDp
             val belowSpace = (if (tIdx == tracks.lastIndex) 14f else 6f) + (if (showStandardNotation) 0f else RHYTHM_ROW) + trackObj.lyrics.take(2).size * LYRIC_ROW_DP +
                 (if (trackBars.haveDynamics(trackDynamics[tIdx])) DYNAMICS_ROW else 0f)
@@ -1651,6 +1619,7 @@ private fun buildMultiTrackSystems(
                     bars = trackBars,
                     yOffsetInSystemDp = stripYOffset,
                     aboveSpaceDp = aboveSpace,
+                    rows = rows,
                     tabHeightDp = tabHeight,
                     stripHeightDp = stripHeight,
                     dynamics = trackDynamics[tIdx],
@@ -1984,12 +1953,12 @@ private fun DrawScope.drawBarHeader(
     showStandardNotation: Boolean,
     useBassClef: Boolean,
     drawBarNumberAndMarkers: Boolean,
-    hasChordDiagramInBar: Boolean,
     barX: Float,
     barEndX: Float,
     staffTop: Float,
     /** How far the marks above the staff move up over notes that rise above it. */
     rise: Float,
+    rows: MarkRows,
     notationTop: Float,
     notationMid: Float,
     notationStep: Float,
@@ -2005,6 +1974,7 @@ private fun DrawScope.drawBarHeader(
     bassMid: Float? = null,
 ) {
     val markTop = staffTop - rise
+    fun rowTop(row: Float, text: TextLayoutResult) = markTop - row * dp - text.size.height
     if (drawBarNumberAndMarkers) {
         val numRes = metaCache.measure("${bar.barIndex + 1}")
         drawText(numRes, topLeft = Offset(barX - numRes.size.width / 2f, (if (showStandardNotation) staffTop else markTop) - BAR_NUMBER_RISE * dp - numRes.firstBaseline))
@@ -2012,12 +1982,10 @@ private fun DrawScope.drawBarHeader(
         val marker = bar.masterBar.marker?.title
         if (!marker.isNullOrBlank()) {
             val mRes = markerCache.measure(marker)
-            val markerY = if (hasChordDiagramInBar) markTop - 66f * dp else markTop - 27f * dp
-            drawText(mRes, topLeft = Offset(barX + 24f * dp, markerY))
+            drawText(mRes, topLeft = Offset(barX + 24f * dp, rowTop(rows.marker, mRes)))
         }
 
         if (bar.masterBar.directions.isNotEmpty()) {
-            val dirY = if (hasChordDiagramInBar) markTop - 80f * dp else markTop - 42f * dp
             var leftDirX = barX + 2f * dp
             var rightDirX = barEndX - 2f * dp
             for (dir in bar.masterBar.directions) {
@@ -2029,9 +1997,10 @@ private fun DrawScope.drawBarHeader(
                 if (badgeText.isEmpty()) continue
                 val res = smallCache.measure(badgeText)
                 val padX = 4f * dp
-                val padY = 1.5f * dp
+                val padY = DIRECTION_PAD * dp
                 val boxW = res.size.width + padX * 2f
                 val boxH = res.size.height + padY * 2f
+                val dirY = markTop - rows.directions * dp - boxH
                 val isRightAligned = dir.label.contains("Fine", ignoreCase = true) ||
                     dir.label.startsWith("D.", ignoreCase = true) ||
                     dir.label.startsWith("To ", ignoreCase = true)
@@ -2060,11 +2029,12 @@ private fun DrawScope.drawBarHeader(
                 .filter { (bar.masterBar.alternateEndingMask and (1 shl (it - 1))) != 0 }
                 .joinToString(", ") { "$it." }
             if (endings.isNotEmpty()) {
-                val bracketY = if (hasChordDiagramInBar) markTop - 64f * dp else markTop - 25f * dp
+                val eRes = smallCache.measure(endings)
+                val textTop = rowTop(rows.ending, eRes)
+                val bracketY = textTop - ENDING_TEXT_DROP * dp
                 drawLine(palette.barLine, Offset(barX, bracketY), Offset(barX, bracketY + 9f * dp), 1.2f * dp)
                 drawLine(palette.barLine, Offset(barX, bracketY), Offset(barEndX - 4f * dp, bracketY), 1.2f * dp)
-                val eRes = smallCache.measure(endings)
-                drawText(eRes, topLeft = Offset(barX + 4f * dp, bracketY + 1f * dp), color = palette.text)
+                drawText(eRes, topLeft = Offset(barX + 4f * dp, textTop), color = palette.text)
             }
         }
     }
@@ -2129,6 +2099,7 @@ private fun DrawScope.drawBarlines(
     staffTop: Float,
     /** How far the marks above the staff move up over notes that rise above it. */
     rise: Float,
+    rows: MarkRows,
     notationMid: Float,
     notationStep: Float,
     tabTop: Float,
@@ -2172,7 +2143,7 @@ private fun DrawScope.drawBarlines(
 
         if (drawRepeatCountText && masterBar.repeatCount > 1) {
             val repRes = smallCache.measure("x${masterBar.repeatCount}")
-            drawText(repRes, topLeft = Offset(barEndX - repRes.size.width - 10f * dp, markTop - 14f * dp), color = palette.accent)
+            drawText(repRes, topLeft = Offset(barEndX - repRes.size.width - 10f * dp, markTop - rows.repeatCount * dp - repRes.size.height), color = palette.accent)
         }
     } else when (masterBar.endBarline) {
         BarlineStyle.DOUBLE -> {
@@ -2504,20 +2475,19 @@ private fun DrawScope.drawStandardRest(
 private const val LYRIC_TOP_DP = 10f
 private const val LYRIC_ROW_DP = 12f
 
-/** Draws lyric syllables under the TAB of one bar. ponytail: first 2 lines only (fits the space below the staff), no collision avoidance. */
+/** Draws lyric syllables under the TAB of one bar. ponytail: no collision avoidance. */
 private fun DrawScope.drawLyricsBar(
     bar: BarLayout,
     barOriginX: Float,
     y: Float,
     lyricMaps: List<Map<Pair<Int, Int>, String>>,
     dp: Float,
-    palette: TabPalette,
     cache: TextCache,
 ) {
     for ((line, map) in lyricMaps.withIndex()) {
         for (bl in bar.beats) {
             val syllable = map[bar.barIndex to bl.beatIndex] ?: continue
-            drawText(cache.measure(syllable), topLeft = Offset(barOriginX + bl.xInBar * dp, y + line * LYRIC_ROW_DP * dp), color = palette.text)
+            drawText(cache.measure(syllable), topLeft = Offset(barOriginX + bl.xInBar * dp, y + line * LYRIC_ROW_DP * dp))
         }
     }
 }
@@ -2597,6 +2567,7 @@ private fun DrawScope.drawTabBar(
     cueCache: TextCache,
     /** How far chord names, text and tempo move up over notes that rise above the staff. */
     rise: Float,
+    rows: MarkRows,
 ): Float {
     val barOriginX = leftMargin + bar.x * dp
     val rhythm = bar.rhythmVoice()
@@ -2611,10 +2582,10 @@ private fun DrawScope.drawTabBar(
         val beat = bl.beat
         val beatX = barOriginX + bl.xInBar * dp
         val beatCenterX = beatX + 5f * dp
-        val rowTop = staffTop - rise
+        val markTop = staffTop - rise
+        fun rowTop(row: Float, text: TextLayoutResult) = markTop - row * dp - text.size.height
 
         // Chord diagram + chord name or beat text above top staff
-        val hasPalmMute = bl.notes.any { it.note.effects.palmMute }
         val diagram = if (showChordDiagrams && !beat.chordName.isNullOrBlank()) {
             chordDiagrams[beat.chordName]
         } else {
@@ -2626,7 +2597,7 @@ private fun DrawScope.drawTabBar(
                     label = beat.chordName ?: diagram.name,
                     shape = diagram,
                     x = beatX,
-                    gridBottomY = rowTop - 18f * dp,
+                    gridBottomY = markTop - rows.diagram * dp,
                     dp = dp,
                     palette = palette,
                     markerCache = markerCache,
@@ -2634,44 +2605,29 @@ private fun DrawScope.drawTabBar(
                 )
             } else {
                 val cRes = markerCache.measure((beat.chordName ?: diagram.name).take(14))
-                drawText(cRes, topLeft = Offset(beatX, rowTop - 52f * dp))
-            }
-            val extraText = beat.text
-            if (!extraText.isNullOrBlank() && extraText != beat.chordName) {
-                val tRes = markerCache.measure(extraText.take(14))
-                drawText(tRes, topLeft = Offset(beatX, rowTop - 15f * dp))
-            }
-        } else {
-            val chordOrText = beat.chordName ?: beat.text
-            if (!chordOrText.isNullOrBlank()) {
-                val cRes = markerCache.measure(chordOrText.take(14))
-                drawText(cRes, topLeft = Offset(beatX, rowTop - (if (hasPalmMute) 24f else 15f) * dp))
+                drawText(cRes, topLeft = Offset(beatX, markTop - (rows.diagram + DIAGRAM_GRID_DP + DIAGRAM_NAME_RISE_DP) * dp - cRes.size.height))
             }
         }
+        beat.nameOrText(hasDiagram = diagram != null)?.let { written ->
+            val res = markerCache.measure(written.take(14))
+            drawText(res, topLeft = Offset(beatX, rowTop(rows.text, res)))
+        }
 
-        // Palm mute (P.M.) & vibrato wave above staff
-        val hasVibrato = beat.effects.vibrato || bl.notes.any { it.note.effects.vibrato }
+        // Tempo, palm mute (P.M.) & vibrato wave above staff
         val tempoBpm = beat.automation?.tempoBpm
         if (tempoBpm != null && tempoBpm > 0) {
             val tempoRes = smallCache.measure("\u2669=$tempoBpm")
-            val hasChordOrText = diagram != null || !beat.chordName.isNullOrBlank() || !beat.text.isNullOrBlank()
-            val tempoY = when {
-                diagram != null -> rowTop - 64f * dp
-                hasChordOrText && hasPalmMute -> rowTop - 35f * dp
-                hasChordOrText || hasPalmMute -> rowTop - 26f * dp
-                else -> rowTop - 15f * dp
-            }
-            drawText(tempoRes, topLeft = Offset(beatX, tempoY), color = palette.accent)
+            drawText(tempoRes, topLeft = Offset(beatX, rowTop(rows.tempo, tempoRes)), color = palette.accent)
         }
-        if (hasPalmMute) {
+        if (bl.hasPalmMute()) {
             val pmRes = smallCache.measure("P.M.")
-            drawText(pmRes, topLeft = Offset(beatX, rowTop - 11f * dp), color = palette.articulation)
+            drawText(pmRes, topLeft = Offset(beatX, rowTop(rows.palmMute, pmRes)), color = palette.articulation)
         }
-        if (hasVibrato) {
+        if (bl.hasVibrato()) {
             drawVibratoWave(
                 xStart = beatX,
                 xEnd = beatX + max(14f * dp, bl.width * dp * 0.7f),
-                y = rowTop - (if (hasPalmMute) 16f else 7f) * dp,
+                y = markTop - (rows.vibrato + VIBRATO_ROW / 2f) * dp,
                 dp = dp,
                 palette = palette,
             )
@@ -2874,9 +2830,9 @@ private fun DrawScope.drawChordDiagram(
     smallCache: TextCache,
 ): Float {
     val strSpacing = 3.0f * dp
-    val fretSpacing = 3.8f * dp
+    val fretSpacing = DIAGRAM_GRID_DP / 4f * dp
     val gridW = 5f * strSpacing
-    val gridH = 4f * fretSpacing
+    val gridH = DIAGRAM_GRID_DP * dp
     val gridLeft = x + 1f * dp
     val gridTop = gridBottomY - gridH
     val gridRight = gridLeft + gridW
@@ -2885,7 +2841,7 @@ private fun DrawScope.drawChordDiagram(
     val nameRes = markerCache.measure(label.take(14))
     drawText(
         textLayoutResult = nameRes,
-        topLeft = Offset(x, xoCenterY - nameRes.size.height - 1.5f * dp),
+        topLeft = Offset(x, gridTop - DIAGRAM_NAME_RISE_DP * dp - nameRes.size.height),
     )
 
     // 6 vertical strings (low E on left -> high E on right)

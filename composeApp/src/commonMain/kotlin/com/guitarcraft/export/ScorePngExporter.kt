@@ -1,5 +1,13 @@
 package com.guitarcraft.export
 
+import com.guitarcraft.app.DIRECTION_PAD
+import com.guitarcraft.app.ENDING_TEXT_DROP
+import com.guitarcraft.app.VIBRATO_ROW
+import com.guitarcraft.app.hasVibrato
+import com.guitarcraft.app.hasPalmMute
+import com.guitarcraft.app.nameOrText
+import com.guitarcraft.app.markRows
+import com.guitarcraft.app.MarkRows
 import com.guitarcraft.app.ACCIDENTAL_GAP
 import com.guitarcraft.app.BARLINE
 import com.guitarcraft.app.BARLINE_GAP
@@ -32,6 +40,7 @@ import com.guitarcraft.app.adjacentBeat
 import com.guitarcraft.app.bends
 import com.guitarcraft.app.fretBaseline
 import com.guitarcraft.app.dotShift
+import com.guitarcraft.app.drawnLyrics
 import com.guitarcraft.app.haveDynamics
 import com.guitarcraft.app.leftPad
 import com.guitarcraft.app.mapBeats
@@ -188,6 +197,7 @@ internal data class PngPlacedSystem(
     val xScale: Float,
     /** How far the marks above the staff move up over notes that rise above it (also in [aboveSpace]). */
     val rise: Float = 0f,
+    val rows: MarkRows,
     /** How far the tablature moves down to stay clear of low notation. */
     val drop: Float = 0f,
 )
@@ -212,6 +222,8 @@ internal data class PngScoreDocument(
     val grandStaff: Boolean = false,
     /** Dynamic marks by bar index and beat index of voice 1. */
     val dynamics: Map<Pair<Int, Int>, String> = emptyMap(),
+    /** Syllables of each lyric line by bar index and beat index of voice 1. */
+    val lyrics: List<Map<Pair<Int, Int>, String>> = emptyList(),
 )
 
 internal object ScorePngRenderer {
@@ -250,6 +262,13 @@ internal object ScorePngRenderer {
     private const val ACCIDENTAL_WIDTH = 6f
     private const val GRAND_STAFF_GAP = 16f
     private const val BELOW_SPACE = 20f
+    /** Heights of the texts above the staff, and from their lower edge up to the baseline. */
+    private const val MARK_LINE = 10f
+    private const val SMALL_MARK_LINE = 9f
+    private const val MARK_DESCENT = 2f
+    private const val MIN_ABOVE_SPACE = 22f
+    private const val LYRIC_FONT = 8.5f
+    private const val LYRIC_ROW = 11f
 
     fun prepareDocument(
         score: Score,
@@ -260,6 +279,7 @@ internal object ScorePngRenderer {
     ): PngScoreDocument {
         val track = score.tracks.getOrNull(trackIndex) ?: score.tracks.firstOrNull()
         val dynamics = track?.let { dynamicMarks(it) }.orEmpty()
+        val lyrics = track?.drawnLyrics().orEmpty()
         val title = score.title.trim().ifEmpty { "Untitled Score" }
         val artist = score.artist.trim()
         val album = score.album.trim()
@@ -302,24 +322,12 @@ internal object ScorePngRenderer {
         val placedSystems = mutableListOf<PngPlacedSystem>()
         val rawSystems = scoreLayout?.systems.orEmpty()
         for (sys in rawSystems) {
-            val hasDirectionsOrTempo = sys.bars.any { bar ->
-                bar.masterBar.directions.isNotEmpty() ||
-                    bar.beats.any { it.beat.automation?.tempoBpm != null }
-            }
-            val hasTopDecorations = hasDirectionsOrTempo || sys.bars.any { bar ->
-                bar.masterBar.marker != null ||
-                    bar.masterBar.alternateEndingMask != 0 ||
-                    bar.beats.any { !it.beat.chordName.isNullOrBlank() || !it.beat.text.isNullOrBlank() }
-            }
+            val rows = sys.bars.markRows(MARK_LINE, SMALL_MARK_LINE, rightFingers = !includeStandardNotation)
             val rise = if (includeStandardNotation) max(0f, sys.bars.notationRise(NOTATION_STEP, grandStaff) - 3f) else sys.bars.tabRise()
             val drop = if (includeStandardNotation) sys.bars.tabDrop(NOTATION_STEP, NOTATION_TO_TAB, grandStaff) else 0f
-            val aboveSpace = rise + when {
-                hasDirectionsOrTempo -> 36f
-                hasTopDecorations -> 30f
-                else -> 22f
-            }
+            val aboveSpace = rise + max(MIN_ABOVE_SPACE, rows.height)
             val sysHeight = aboveSpace + notationBlock + drop + tabHeight + BELOW_SPACE + (if (includeStandardNotation) 0f else RHYTHM_ROW) +
-                (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f)
+                (if (sys.bars.haveDynamics(dynamics)) DYNAMICS_ROW else 0f) + lyrics.size * LYRIC_ROW
             val xScale = if (sys.width > contentWidth && sys.width > 0f) {
                 contentWidth / sys.width
             } else {
@@ -336,6 +344,7 @@ internal object ScorePngRenderer {
                     width = sys.width * xScale,
                     xScale = xScale,
                     rise = rise,
+                    rows = rows,
                     drop = drop,
                 ),
             )
@@ -363,6 +372,7 @@ internal object ScorePngRenderer {
             systems = placedSystems,
             grandStaff = grandStaff,
             dynamics = dynamics,
+            lyrics = lyrics,
         )
     }
 
@@ -475,6 +485,7 @@ internal object ScorePngRenderer {
                 barEndX = barEndX,
                 staffTop = staffTop,
                 rise = sys.rise,
+                rows = sys.rows,
                 notationTop = notationTop,
                 notationMid = notationMid,
                 bassTop = bassTop,
@@ -490,6 +501,7 @@ internal object ScorePngRenderer {
                 barEndX = barEndX,
                 staffTop = staffTop,
                 rise = sys.rise,
+                rows = sys.rows,
                 notationMid = notationMid,
                 bassMid = bassMid,
                 tabTop = tabTop,
@@ -548,10 +560,18 @@ internal object ScorePngRenderer {
                     showStandardNotation = showStd,
                     staffTop = staffTop,
                     rise = sys.rise,
+                    rows = sys.rows,
                     tabTop = tabTop,
                     tabBottom = tabBottom,
                     dynamics = doc.dynamics,
                 )
+                val lyricsBaseline = tabBottom + 15f + (if (showStd) 0f else RHYTHM_ROW) + (if (sys.bars.haveDynamics(doc.dynamics)) DYNAMICS_ROW else 0f)
+                for ((line, syllables) in doc.lyrics.withIndex()) {
+                    for (bl in bar.beats) {
+                        val syllable = syllables[bar.barIndex to bl.beatIndex] ?: continue
+                        canvas.drawText(barX + bl.xInBar * sys.xScale, lyricsBaseline + line * LYRIC_ROW, syllable, LYRIC_FONT, color = COLOR_TEXT)
+                    }
+                }
             }
         }
     }
@@ -703,12 +723,14 @@ internal object ScorePngRenderer {
         staffTop: Float,
         /** How far the marks above the staff move up over notes that rise above it. */
         rise: Float,
+        rows: MarkRows,
         notationTop: Float,
         notationMid: Float,
         bassTop: Float?,
         tabTop: Float,
         tabBottom: Float,
     ) {
+        val markTop = staffTop - rise
         canvas.drawText(
             x = barX,
             baselineY = staffTop - (if (showStandardNotation) 0f else rise) - BAR_NUMBER_RISE,
@@ -722,7 +744,7 @@ internal object ScorePngRenderer {
         if (!marker.isNullOrBlank()) {
             canvas.drawText(
                 x = barX + 18f,
-                baselineY = staffTop - rise - 15f,
+                baselineY = markTop - rows.marker - MARK_DESCENT,
                 text = marker.take(28),
                 fontSize = 8f,
                 bold = true,
@@ -733,7 +755,7 @@ internal object ScorePngRenderer {
         if (bar.masterBar.directions.isNotEmpty()) {
             var leftDirX = barX + 2f
             var rightDirX = barEndX - 2f
-            val dirBaselineY = staffTop - rise - 24f
+            val dirBaselineY = markTop - rows.directions - DIRECTION_PAD - MARK_DESCENT
             for (dir in bar.masterBar.directions) {
                 val dirText = when {
                     dir.symbol.isNotBlank() && dir.label.isNotBlank() && dir.symbol != dir.label -> "${dir.symbol} ${dir.label}"
@@ -744,7 +766,7 @@ internal object ScorePngRenderer {
                 val fontSize = 7.2f
                 val textW = canvas.measureTextWidth(dirText, fontSize, bold = true)
                 val boxW = textW + 5f
-                val boxH = 9.5f
+                val boxH = SMALL_MARK_LINE + 2f * DIRECTION_PAD
                 val isRightAligned = dir.label.contains("Fine", ignoreCase = true) ||
                     dir.label.startsWith("D.", ignoreCase = true) ||
                     dir.label.startsWith("To ", ignoreCase = true)
@@ -755,7 +777,7 @@ internal object ScorePngRenderer {
                 }
                 canvas.drawRect(
                     x = bx,
-                    y = dirBaselineY - 7.5f,
+                    y = markTop - rows.directions - boxH,
                     width = boxW,
                     height = boxH,
                     fillColor = COLOR_BADGE_BG,
@@ -778,10 +800,10 @@ internal object ScorePngRenderer {
                 .filter { (bar.masterBar.alternateEndingMask and (1 shl (it - 1))) != 0 }
                 .joinToString(", ") { "$it." }
             if (endings.isNotEmpty()) {
-                val bracketY = staffTop - rise - 16f
-                canvas.drawLine(barX, bracketY, barX, bracketY + 7f, COLOR_BARLINE, 0.9f)
+                val bracketY = markTop - rows.ending - SMALL_MARK_LINE - ENDING_TEXT_DROP
+                canvas.drawLine(barX, bracketY, barX, bracketY + SMALL_MARK_LINE, COLOR_BARLINE, 0.9f)
                 canvas.drawLine(barX, bracketY, max(barX + 10f, barEndX - 3f), bracketY, COLOR_BARLINE, 0.9f)
-                canvas.drawText(barX + 3f, bracketY + 7f, endings, 7.5f, bold = true, color = COLOR_TEXT)
+                canvas.drawText(barX + 3f, markTop - rows.ending - MARK_DESCENT, endings, 7.5f, bold = true, color = COLOR_TEXT)
             }
         }
 
@@ -858,6 +880,7 @@ internal object ScorePngRenderer {
         staffTop: Float,
         /** How far the marks above the staff move up over notes that rise above it. */
         rise: Float,
+        rows: MarkRows,
         notationMid: Float,
         bassMid: Float?,
         tabTop: Float,
@@ -897,7 +920,7 @@ internal object ScorePngRenderer {
             if (masterBar.repeatCount > 1) {
                 canvas.drawText(
                     x = barEndX - 9f,
-                    baselineY = staffTop - rise - 5f,
+                    baselineY = staffTop - rise - rows.repeatCount - MARK_DESCENT,
                     text = "x${masterBar.repeatCount}",
                     fontSize = 7.5f,
                     bold = true,
@@ -1265,10 +1288,12 @@ internal object ScorePngRenderer {
         staffTop: Float,
         /** How far the marks above the staff move up over notes that rise above it. */
         rise: Float,
+        rows: MarkRows,
         tabTop: Float,
         tabBottom: Float,
         dynamics: Map<Pair<Int, Int>, String>,
     ) {
+        val markTop = staffTop - rise
         val barOriginX = MARGIN_X + bar.x * xScale
         val rhythm = bar.rhythmVoice()
         val beamedIndices = HashSet<Int>()
@@ -1284,11 +1309,10 @@ internal object ScorePngRenderer {
             val beatX = barOriginX + bl.xInBar * xScale
             val beatCenterX = beatX + 4.5f * xScale
 
-            val chordOrText = beat.chordName?.takeIf { it.isNotBlank() } ?: beat.text?.takeIf { it.isNotBlank() }
-            if (chordOrText != null) {
+            beat.nameOrText(hasDiagram = false)?.let { chordOrText ->
                 canvas.drawText(
                     x = beatX,
-                    baselineY = staffTop - rise - 13f,
+                    baselineY = markTop - rows.text - MARK_DESCENT,
                     text = chordOrText.take(16),
                     fontSize = 8f,
                     bold = true,
@@ -1298,10 +1322,9 @@ internal object ScorePngRenderer {
 
             val tempoBpm = beat.automation?.tempoBpm
             if (tempoBpm != null && tempoBpm > 0) {
-                val tempoBaselineY = if (chordOrText != null) staffTop - rise - 22f else staffTop - rise - 13f
                 canvas.drawText(
                     x = beatX,
-                    baselineY = tempoBaselineY,
+                    baselineY = markTop - rows.tempo - MARK_DESCENT,
                     text = "Q=$tempoBpm",
                     fontSize = 7.2f,
                     bold = true,
@@ -1309,14 +1332,11 @@ internal object ScorePngRenderer {
                 )
             }
 
-            val hasPalmMute = bl.notes.any { it.note.effects.palmMute }
-            val hasVibrato = beat.effects.vibrato || bl.notes.any { it.note.effects.vibrato }
-            if (hasPalmMute) {
-                canvas.drawText(beatX, staffTop - rise - 4f, "P.M.", 6.5f, bold = true, color = COLOR_ARTICULATION)
+            if (bl.hasPalmMute()) {
+                canvas.drawText(beatX, markTop - rows.palmMute - MARK_DESCENT, "P.M.", 6.5f, bold = true, color = COLOR_ARTICULATION)
             }
-            if (hasVibrato) {
-                val vibY = staffTop - rise - (if (hasPalmMute) 10.5f else 4.5f)
-                drawVibratoWave(canvas, beatX, beatX + max(11f, bl.width * xScale * 0.7f), vibY)
+            if (bl.hasVibrato()) {
+                drawVibratoWave(canvas, beatX, beatX + max(11f, bl.width * xScale * 0.7f), markTop - rows.vibrato - VIBRATO_ROW / 2f)
             }
 
             // Right-hand fingerings (p, i, m, a, c) stacked/placed above TAB staff
@@ -1324,7 +1344,7 @@ internal object ScorePngRenderer {
             val together = tabBeats.map { it.second }.filter { abs(it.xInBar - bl.xInBar) <= 0.5f }
             val rightFingers = together.flatMap { it.notes }.mapNotNull { it.note.effects.rightFinger?.symbol }.distinct()
             if (together.first() === bl && rightFingers.isNotEmpty()) {
-                val rfY = if (showStandardNotation) tabTop - 5.5f else staffTop - rise - 13f
+                val rfY = if (showStandardNotation) tabTop - 5.5f else markTop - rows.fingers - MARK_DESCENT
                 canvas.drawText(
                     x = beatCenterX,
                     baselineY = rfY,

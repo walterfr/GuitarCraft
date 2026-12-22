@@ -74,11 +74,10 @@ object DesktopScorePrinter {
             val existing = cachedDoc
             if (existing != null && cachedKey == key) return existing
 
-            val track = score.tracks.getOrNull(trackIndex) ?: score.tracks.firstOrNull()
             val content = ScorePngRenderer.prepareDocument(
                 score = score,
                 trackIndex = trackIndex,
-                includeStandardNotation = includeStandardNotation && track?.isPercussion != true,
+                includeStandardNotation = includeStandardNotation,
                 contentWidth = w,
                 groupMultirests = false,
             )

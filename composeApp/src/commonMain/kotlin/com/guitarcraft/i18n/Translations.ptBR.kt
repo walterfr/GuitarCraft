@@ -442,7 +442,6 @@ internal val ptBR: Map<String, String> = mapOf(
     "Track %1" to "Faixa %1",
     "Track %1 · Bar %2 · Voice %3 — Expected: %4 / Actual: %5" to "Faixa %1 · Compasso %2 · Voz %3 — Esperado: %4 / Atual: %5",
     "Track Lyrics..." to "Letra da Faixa...",
-    "Track Mixer" to "Mixer de Faixas",
     "Track Name" to "Nome da Faixa",
     "Track Properties (Inspector F5)" to "Propriedades da Faixa (Inspetor F5)",
     "Track Volume" to "Volume da Faixa",
