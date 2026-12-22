@@ -8,7 +8,7 @@ use craft_xml::esc_attr;
 use guitarcraft_model::{
     Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BeatEffects, BendPoint, BrushDirection, Duration, ForcedAccidental, HarmonicType,
     LeftHandFinger, LyricLine, MasterBar, Note, PickStroke, RightHandFinger, Score, SlideType, Track, TripletFeel, Tuplet, dynamic_name,
-    lyric_syllables_by_beat,
+    lyric_syllables_by_beat, theory::find_chord_diagram,
 };
 
 use crate::gpif_drums;
@@ -30,7 +30,7 @@ const LYRIC_LINES: usize = 5;
 type Syllables<'a> = HashMap<(usize, usize), &'a str>;
 
 pub fn write_gpif(score: &Score) -> String {
-    let chords: Vec<_> = score.tracks.iter().map(chord_names).collect();
+    let chords: Vec<_> = score.tracks.iter().map(track_chords).collect();
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<GPIF>\n  <GPRevision>10700</GPRevision>\n");
     score_info(&mut out, score);
     master_track(&mut out, score);
@@ -41,7 +41,7 @@ pub fn write_gpif(score: &Score) -> String {
     }
     out.push_str("  </Tracks>\n  <MasterBars>\n");
 
-    let chord_ids: Vec<ChordIds<'_>> = chords.iter().map(|names| names.iter().enumerate().map(|(id, name)| (*name, id)).collect()).collect();
+    let chord_ids: Vec<ChordIds<'_>> = chords.iter().map(|names| names.iter().enumerate().map(|(id, (name, _))| (*name, id)).collect()).collect();
     let links: Vec<_> = score.tracks.iter().map(|track| NoteLinks::of(track, score.master_bars.len())).collect();
     let syllables_of = |track| -> Vec<Syllables<'_>> {
         let track: &Track = track;
@@ -68,11 +68,11 @@ fn bar_at(track: &Track, i: usize) -> Option<&Bar> {
     track.bars.get(i).filter(here).or_else(|| track.bars.iter().find(here))
 }
 
-/// In order of first use.
-fn chord_names(track: &Track) -> Vec<&str> {
+/// Each name with the first beat that has it.
+fn track_chords(track: &Track) -> Vec<(&str, &Beat)> {
     let beats = track.bars.iter().flat_map(|bar| &bar.voices).flat_map(|voice| &voice.beats);
     let mut seen = std::collections::HashSet::new();
-    beats.filter_map(chord).filter(|name| seen.insert(*name)).collect()
+    beats.filter_map(|beat| Some((chord(beat)?, beat))).filter(|(name, _)| seen.insert(*name)).collect()
 }
 
 fn chord(beat: &Beat) -> Option<&str> {
@@ -186,7 +186,7 @@ fn write_automation(out: &mut String, kind: &str, bar: usize, beat: usize, value
     line!(out, "        <Position>{beat}</Position>\n        <Visible>true</Visible>\n        <Value>{value}</Value>\n      </Automation>");
 }
 
-fn write_track(out: &mut String, i: usize, track: &Track, program: i32, chords: &[&str]) {
+fn write_track(out: &mut String, i: usize, track: &Track, program: i32, chords: &[(&str, &Beat)]) {
     let [_, r, g, b] = track.color_rgb.to_be_bytes();
     let drums = track.is_percussion;
     let instrument = match program {
@@ -246,7 +246,7 @@ fn write_track(out: &mut String, i: usize, track: &Track, program: i32, chords: 
 }
 
 /// Guitar Pro 8 crashes on a drum track with a tuning: the strings go to `GcTuning`, and the rest only if it says something.
-fn track_properties(track: &Track, tuning: &str, chords: &[&str]) -> String {
+fn track_properties(track: &Track, tuning: &str, chords: &[(&str, &Beat)]) -> String {
     let mut out = String::new();
     let drums = track.is_percussion;
     if !drums {
@@ -259,13 +259,42 @@ fn track_properties(track: &Track, tuning: &str, chords: &[&str]) -> String {
         line!(out, "        <Property name=\"FretCount\"><Number>{}</Number></Property>", track.fret_count);
     }
     if !chords.is_empty() {
-        line!(out, "        <Property name=\"ChordCollection\"><Items>");
-        for (id, name) in chords.iter().enumerate() {
-            line!(out, "          <Item id=\"{id}\" name=\"{}\" />", esc_attr(name));
+        // The chord library of Guitar Pro 8 takes chords with a diagram. Tracks without strings have only names.
+        line!(out, "        <Property name=\"{}\"><Items>", if drums { "ChordCollection" } else { "DiagramWorkingSet" });
+        for (id, (name, beat)) in chords.iter().enumerate() {
+            let frets = if drums { Vec::new() } else { chord_frets(track, name, beat) };
+            if frets.is_empty() {
+                line!(out, "          <Item id=\"{id}\" name=\"{}\" />", esc_attr(name));
+            } else {
+                line!(out, "          <Item id=\"{id}\" name=\"{}\">{}</Item>", esc_attr(name), diagram(track, &frets));
+            }
         }
         line!(out, "        </Items></Property>");
     }
     out
+}
+
+/// String (from 0, the lowest) and fret of the shape our score shows for the chord, else of the notes played with it.
+fn chord_frets(track: &Track, name: &str, beat: &Beat) -> Vec<(i32, i32)> {
+    let count = string_count(track);
+    if let Some(shape) = find_chord_diagram(name).filter(|_| count == 6) {
+        return (0..).zip(shape.frets.iter().copied()).filter(|(_, fret)| *fret >= 0).collect();
+    }
+    let played = beat.notes.iter().filter(|note| !beat.is_rest && !note.is_dead && (1..=count).contains(&note.string) && note.fret >= 0);
+    let mut frets: Vec<_> = played.map(|note| (count - note.string, note.fret)).collect();
+    frets.sort_by_key(|(string, _)| *string);
+    if frets.len() < 2 { Vec::new() } else { frets }
+}
+
+fn diagram(track: &Track, frets: &[(i32, i32)]) -> String {
+    let pressed = || frets.iter().map(|(_, fret)| *fret).filter(|fret| *fret > 0);
+    let last = pressed().max().unwrap_or(0);
+    // UNVERIFIED: that frets count from baseFret. Chords on the first five frets, with baseFret 0, are seen in Guitar Pro 8.
+    let base = if last > 5 { pressed().min().unwrap_or(1) - 1 } else { 0 };
+    let dots: String =
+        frets.iter().map(|(string, fret)| format!("<Fret string=\"{string}\" fret=\"{}\" />", if *fret > 0 { fret - base } else { 0 })).collect();
+    let rows = (last - base).max(5);
+    format!("<Diagram stringCount=\"{}\" fretCount=\"{rows}\" baseFret=\"{base}\">{dots}</Diagram>", track.strings.len())
 }
 
 fn master_bar(out: &mut String, bar: &MasterBar, bars: &[usize]) {

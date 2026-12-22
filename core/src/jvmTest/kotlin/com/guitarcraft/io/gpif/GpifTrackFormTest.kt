@@ -208,6 +208,22 @@ class GpifTrackFormTest {
     }
 
     @Test
+    fun chordsHaveADiagram() {
+        fun beat(name: String, vararg frets: Int?) =
+            Beat(chordName = name, notes = frets.withIndex().mapNotNull { (i, fret) -> fret?.let { Note(6 - i, it) } })
+        // A shape of our library, one played high up, and a name over a single note.
+        val beats = listOf(beat("Am", null, 0), beat("X", null, null, 0, 9, 8, 7), beat("Y", 3))
+        val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = listOf(Bar(0, listOf(Voice(beats)))))
+        val score = Score(masterBars = listOf(MasterBar(0)), tracks = listOf(track))
+        val set = xml(score).child("Tracks")!!.children.single().properties().getValue("DiagramWorkingSet")
+        val diagrams = set.child("Items")!!.children.map { item ->
+            item.child("Diagram")?.let { d -> d.attr("baseFret") to d.children.map { "${it.attr("string")}:${it.attr("fret")}" } }
+        }
+        assertEquals(listOf("0" to listOf("1:0", "2:2", "3:2", "4:1", "5:0"), "6" to listOf("2:0", "3:3", "4:2", "5:1"), null), diagrams)
+        assertEquals(beats, saved(score).tracks[0].bars[0].voices[0].beats)
+    }
+
+    @Test
     fun readsBothJumpSpellingsAndChordWorkingSets() {
         val chord = Beat(chordName = "Em", notes = listOf(Note(string = 1, fret = 0)))
         val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = listOf(Bar(0, listOf(Voice(listOf(chord))))))
@@ -215,9 +231,9 @@ class GpifTrackFormTest {
         val written = GpifWriter().write(Score(masterBars = listOf(MasterBar(0, directions = jumps)), tracks = listOf(track))).decodeToString()
         // Guitar Pro 8 prints nothing for "DalSegno", which older GuitarCraft files have.
         assertTrue("DalSegno" !in written)
-        for (set in listOf("ChordCollection", "DiagramWorkingSet", "ChordWorkingSet")) {
+        for (set in listOf("DiagramWorkingSet", "ChordCollection", "ChordWorkingSet", "DiagramCollection")) {
             for (jump in listOf("DalSegno", "DaSegno")) {
-                val score = GpifReader().read(written.replace("ChordCollection", set).replace("DaSegno", jump).encodeToByteArray())
+                val score = GpifReader().read(written.replace("DiagramWorkingSet", set).replace("DaSegno", jump).encodeToByteArray())
                 assertEquals(jumps, score.masterBars[0].directions)
                 assertEquals("Em", score.tracks[0].bars[0].voices[0].beats[0].chordName, set)
             }
