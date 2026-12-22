@@ -8,9 +8,9 @@ use crate::{Error, MAX_GPIF_BYTES, Result, read_gpif, write_gpif};
 const SCORE_ENTRY: &str = "Content/score.gpif";
 const LIMITS: Limits = Limits { max_entries: 20_000, max_total_bytes: MAX_GPIF_BYTES as u64 };
 
-/// A stylesheet with one entry: a count, the length of the name, the name, the type (0, a flag) and the value (off).
-/// Without a stylesheet Guitar Pro 8 shows no dynamics.
-const SHOW_DYNAMICS: &[u8] = b"\0\0\0\x01\x1dStandardNotation/hideDynamics\0\0";
+/// A stylesheet: the number of entries, then for each the length of its name, the name, the type (0, a flag) and the value.
+/// Without a stylesheet Guitar Pro 8 shows no dynamics; with one it needs the two bold flags to keep its usual look.
+const SHOW_DYNAMICS: &[u8] = b"\0\0\0\x03\x17Global/Font/Artist/bold\0\x01\x16Global/Font/Tempo/bold\0\x01\x1dStandardNotation/hideDynamics\0\0";
 
 pub fn read_gp(bytes: &[u8]) -> Result<Score> {
     let mut zip = Archive::open(bytes, LIMITS)?;

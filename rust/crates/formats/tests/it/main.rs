@@ -120,6 +120,23 @@ fn the_loader_refuses_what_it_does_not_know() {
 
 /// Directions keep the order of the file, as in the Kotlin app.
 #[test]
+fn a_musicxml_part_without_a_tuning_keeps_its_pitches() {
+    for (octaves, strings) in [([2, 4], 6), ([1, 2], 4), ([1, 5], 10)] {
+        let notes = octaves.map(|o| format!("<note><pitch><step>E</step><octave>{o}</octave></pitch><duration>1</duration></note>")).concat();
+        let xml = format!(
+            r#"<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1"><measure>
+            <attributes><divisions>1</divisions></attributes>{notes}</measure></part></score-partwise>"#
+        );
+        let score = read_musicxml(xml.as_bytes()).unwrap();
+        let track = &score.tracks[0];
+        let notes = track.bars[0].voices[0].beats.iter().flat_map(|beat| &beat.notes);
+        let pitches: Vec<i32> = notes.map(|note| track.strings[usize::try_from(note.string - 1).unwrap()] + note.fret).collect();
+        assert_eq!(pitches, octaves.map(|o| 12 * o + 16));
+        assert_eq!(track.strings.len(), strings);
+    }
+}
+
+#[test]
 fn musicxml_directions_keep_their_order() {
     let mut score = load(&fixtures()[0].bytes).unwrap();
     score.master_bars[1].directions = vec![BarDirection::Fine, BarDirection::Segno, BarDirection::DcAlCoda];
