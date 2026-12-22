@@ -269,3 +269,35 @@ fn the_tablature_shows_the_rhythm_only_without_a_staff_above_it() {
     assert_eq!(strokes_under_tab(true), 0);
     assert_eq!(strokes_under_tab(false), 4);
 }
+
+#[test]
+fn marks_over_one_beat_stand_in_rows_of_their_own_under_the_ending_bracket() {
+    use guitarcraft_model::BeatAutomation;
+    let mut score = quarters(&[&[&[(12, 95), (12, 95)]]]);
+    score.master_bars[0].alternate_ending_mask = 1;
+    let beat = &mut score.tracks[0].bars[0].voices[0].beats[0];
+    beat.automation = Some(BeatAutomation { tempo_bpm: Some(132), ..BeatAutomation::default() });
+    beat.text = Some("ping".to_owned());
+    beat.notes[0].effects.palm_mute = true;
+    beat.notes[0].effects.vibrato = true;
+    for standard in [true, false] {
+        let ops = render(&score, 0, standard, PageSize::A4).pages.remove(0);
+        // From the top of the capitals to the bottom of a "p".
+        let text = |wanted: &str| {
+            let y = |op: &Op| match op {
+                Op::Text { baseline_y, font_size, text, .. } if text == wanted => {
+                    Some((baseline_y - font_size * 0.72, baseline_y + font_size * 0.21))
+                }
+                _ => None,
+            };
+            ops.iter().find_map(y).unwrap()
+        };
+        let mute = ops.iter().position(|op| matches!(op, Op::Text { text, .. } if text == "P.M.")).unwrap();
+        let Op::Quad { y0, cy, width, .. } = ops[mute + 1] else { panic!("the vibrato follows the palm mute") };
+        let reach = (cy - y0).abs() / 2.0 + width / 2.0;
+        let label = ops.iter().position(|op| matches!(op, Op::Text { text, .. } if text == "1.")).unwrap();
+        let Op::Line { y1: bracket, .. } = ops[label - 1] else { panic!("the bracket precedes its number") };
+        let rows = [(bracket, bracket), text("1."), text("132 bpm"), text("ping"), (y0 - reach, y0 + reach), text("P.M.")];
+        assert!(rows.windows(2).all(|r| r[0].1 < r[1].0), "from the bracket down: {rows:?}");
+    }
+}
