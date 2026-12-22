@@ -2,8 +2,8 @@ use std::path::Path;
 
 use guitarcraft_gp_format::{Error, read_gp, read_gpif, read_gpx, write_gp, write_gpif};
 use guitarcraft_model::{
-    Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BendPoint, Duration, ForcedAccidental, GraceNote, LeftHandFinger, MasterBar, MidiChannel,
-    Note, NoteEffects, RightHandFinger, Score, SlideType, Track, TrackFx, TripletFeel, Voice, dump_score,
+    Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BendPoint, Duration, ForcedAccidental, GraceNote, LeftHandFinger, LyricLine, MasterBar,
+    MidiChannel, Note, NoteEffects, RightHandFinger, Score, SlideType, Track, TrackFx, TripletFeel, Voice, dump_score,
 };
 use guitarcraft_testkit::{bcfs, bcfz, fixtures, gpx_fixtures};
 
@@ -101,7 +101,7 @@ fn directions_come_back_targets_first_in_file_order() {
 
 #[test]
 fn both_jump_spellings_and_chord_working_sets_are_read() {
-    let jumps = vec![BarDirection::Ds, BarDirection::DsAlCoda, BarDirection::DsAlFine];
+    let jumps = vec![BarDirection::DcAlCoda, BarDirection::Ds, BarDirection::DsAlCoda, BarDirection::DsAlFine];
     let chord = Beat { chord_name: Some("Em".into()), ..beat(Note::default()) };
     let bars = vec![Bar { master_bar_index: 0, voices: vec![Voice { beats: vec![chord] }] }];
     let mut score = one_track(Track { strings: vec![64, 59], bars, ..Track::default() }, 1);
@@ -112,6 +112,140 @@ fn both_jump_spellings_and_chord_working_sets_are_read() {
         assert_eq!(read.master_bars[0].directions, jumps);
         assert_eq!(read.tracks[0].bars[0].voices[0].beats[0].chord_name.as_deref(), Some("Em"), "{set}");
     }
+}
+
+/// Pitches of one bar of quarter notes, a trailing `~` for a tie, as a track without strings.
+fn read_pitches(instrument: &str, beats: &[&str]) -> Score {
+    let mut notes = String::new();
+    let mut beat_list = String::new();
+    let mut id = 0;
+    for (i, beat) in beats.iter().enumerate() {
+        let mut ids = Vec::new();
+        for token in beat.split_whitespace() {
+            let pitch: i32 = token.trim_end_matches('~').parse().unwrap();
+            notes += &format!(
+                "<Note id='{id}'><Tie origin='false' destination='{}'/><Properties><Property name='Tone'><Step>{}</Step></Property>
+                 <Property name='Octave'><Number>{}</Number></Property></Properties></Note>",
+                token.ends_with('~'),
+                pitch % 12,
+                pitch / 12
+            );
+            ids.push(id.to_string());
+            id += 1;
+        }
+        beat_list += &format!("<Beat id='{i}'><Notes>{}</Notes></Beat>", ids.join(" "));
+    }
+    let ids: Vec<_> = (0..beats.len()).map(|i| i.to_string()).collect();
+    let body = format!(
+        "<MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars><Bars><Bar id='0'><Voices>0</Voices></Bar></Bars>
+         <Voices><Voice id='0'><Beats>{}</Beats></Voice></Voices><Beats>{beat_list}</Beats><Notes>{notes}</Notes>",
+        ids.join(" ")
+    );
+    read_gpif(&gpif(&format!("<Track id='0'><Name>Solo</Name><Instrument ref='{instrument}'/></Track>"), &body)).unwrap()
+}
+
+fn sounding(score: &Score) -> Vec<Vec<i32>> {
+    let track = &score.tracks[0];
+    let pitch = |note: &Note| track.strings[usize::try_from(note.string - 1).unwrap()] + track.capo + note.fret;
+    track.bars[0].voices[0].beats.iter().map(|beat| beat.notes.iter().map(pitch).collect()).collect()
+}
+
+#[test]
+fn notes_without_a_string_keep_their_pitch() {
+    let flute = read_pitches("flt-c", &["64", "79 67 72", "62", "64 62~"]);
+    assert_eq!(flute.tracks[0].strings, [64, 59, 55, 50, 45, 40]);
+    assert_eq!(sounding(&flute), [vec![64], vec![79, 67, 72], vec![62], vec![64, 62]]);
+    // Eight notes from the lowest key of a piano up need more strings.
+    let piano = read_pitches("a-piano-gs", &["21 28 36 48 60 64 67 108", "60 60"]);
+    assert_eq!(sounding(&piano), [vec![21, 28, 36, 48, 60, 64, 67, 108], vec![60, 60]]);
+    for score in [flute, piano] {
+        for beat in &score.tracks[0].bars[0].voices[0].beats {
+            let strings: std::collections::BTreeSet<_> = beat.notes.iter().map(|note| note.string).collect();
+            assert_eq!(strings.len(), beat.notes.len(), "one note a string");
+            assert!(beat.notes.iter().all(|note| (0..=24).contains(&note.fret)));
+        }
+        assert!(read_gp(&write_gp(&score).unwrap()).unwrap() == score);
+    }
+    // A tie goes on only on its string, though another has a lower fret.
+    let tied = read_pitches("flt-c", &["65 60", "60~"]);
+    let strings: Vec<_> = tied.tracks[0].bars[0].voices[0].beats.iter().map(|beat| beat.notes[beat.notes.len() - 1].string).collect();
+    assert_eq!(strings, [2, 2]);
+    let tied = read_pitches("flt-c", &["67 65", "65~"]);
+    assert_eq!(tied.tracks[0].bars[0].voices[0].beats[1].notes[0].string, 2);
+    // No key of the widest tuning: left out, not another pitch.
+    let low = read_pitches("a-piano-gs", &["5 60", "5"]);
+    assert_eq!(sounding(&low), [vec![60], vec![]]);
+    assert!(low.tracks[0].bars[0].voices[0].beats[1].is_rest);
+}
+
+fn bent(points: &[(i32, i32)]) -> Score {
+    let mut note = Note { string: 1, fret: 5, ..Note::default() };
+    note.effects.bend_points = points.iter().map(|&(position, value)| BendPoint { position, value, vibrato: false }).collect();
+    let bars = vec![Bar { master_bar_index: 0, voices: vec![Voice { beats: vec![beat(note)] }] }];
+    one_track(Track { strings: vec![64], bars, ..Track::default() }, 1)
+}
+
+fn bend_of(gpif: &str) -> Vec<(i32, i32)> {
+    let score = read_gpif(gpif.as_bytes()).unwrap();
+    score.tracks[0].bars[0].voices[0].beats[0].notes[0].effects.bend_points.iter().map(|p| (p.position, p.value)).collect()
+}
+
+/// Offsets of the format go to 100. Ours go to 60 unless one is larger, and come back from `GcBendPoints` as they were.
+#[test]
+fn bends_are_written_on_the_scale_of_the_format() {
+    let check = |points: &[(i32, i32)], written: &[(&str, i32)]| {
+        let gpif = write_gpif(&bent(points));
+        assert_eq!(bend_of(&gpif), points);
+        for (name, value) in written {
+            assert!(gpif.contains(&format!("\"Bend{name}\"><Float>{value}.0<")), "{name} of {points:?}");
+        }
+        gpif
+    };
+    // Up to a full tone and held, as GP5 files have it.
+    let held = check(&[(0, 0), (30, 100), (60, 100)], &[("OriginOffset", 0), ("DestinationOffset", 50), ("DestinationValue", 100)]);
+    assert!(!held.contains("BendMiddle"));
+    let release = [("MiddleOffset1", 25), ("MiddleOffset2", 50), ("MiddleValue", 100), ("DestinationOffset", 75), ("DestinationValue", 0)];
+    check(&[(0, 0), (15, 100), (30, 100), (45, 0), (60, 0)], &release);
+    check(&[(0, 0), (40, 100), (100, 0)], &[("MiddleOffset1", 40)]);
+    check(&[(0, 50), (5, 0), (10, 100), (15, 0), (20, 100), (90, 25)], &[]);
+    check(&[(i32::MIN, 1), (i32::MIN, 1)], &[]);
+}
+
+#[test]
+fn bends_of_other_programs_and_of_older_guitarcraft_files() {
+    let gpif = write_gpif(&bent(&[(0, 0), (100, 0)]));
+    let (before, rest) = gpif.split_once("<Property name=\"BendOriginOffset").unwrap();
+    let after = &rest[rest.find("</Properties>").unwrap()..];
+    let read = |numbers: &[(&str, &str)]| {
+        let bend: String = numbers.iter().map(|(name, value)| format!("<Property name=\"Bend{name}\"><Float>{value}</Float></Property>")).collect();
+        bend_of(&[before, &bend, after].concat())
+    };
+    let up = [("OriginValue", "0"), ("MiddleOffset1", "12"), ("MiddleOffset2", "12"), ("DestinationValue", "100")];
+    let with = |more: &[(&'static str, &'static str)]| read(&[&up[..], more].concat());
+    // Held to the end of the note, which also tells that the offsets go to 100.
+    assert_eq!(with(&[("DestinationOffset", "25")]), [(0, 0), (25, 100), (100, 100)]);
+    assert_eq!(with(&[("MiddleValue", "50"), ("DestinationOffset", "25")]), [(0, 0), (12, 50), (25, 100), (100, 100)]);
+    // The middle of a short bend lies past its end: not a point of the curve.
+    assert_eq!(with(&[("MiddleValue", "50"), ("DestinationOffset", "8")]), [(0, 0), (8, 100), (100, 100)]);
+    assert_eq!(read(&[("OriginValue", "100"), ("DestinationValue", "0"), ("DestinationOffset", "99")]), [(0, 100), (99, 0)]);
+    assert_eq!(read(&[]), []);
+    // Written by GuitarCraft before `GcBendPoints`: the points of a GP5 file, 0 to 60.
+    let old = [("OriginOffset", "0.0"), ("OriginValue", "0.0"), ("DestinationOffset", "60.0"), ("DestinationValue", "100.0")];
+    assert_eq!(read(&old), [(0, 0), (60, 100)]);
+}
+
+#[test]
+fn syllables_of_the_beats_win_over_the_text_of_the_track() {
+    let line = |start_bar, text: &str| LyricLine { start_bar, text: text.into() };
+    let bar = |master_bar_index| Bar { master_bar_index, voices: vec![Voice { beats: vec![beat(Note::default()); 2] }] };
+    let lyrics = vec![line(1, "one  two"), line(0, " o  ver")];
+    let track = Track { strings: vec![64], bars: (0..3).map(bar).collect(), lyrics: lyrics.clone(), ..Track::default() };
+    let gpif = write_gpif(&one_track(track, 3));
+    let read = |gpif: &str| read_gpif(gpif.as_bytes()).unwrap().tracks[0].lyrics.clone();
+    assert_eq!(read(&gpif), lyrics);
+    assert_eq!(read(&gpif.replace("one  two", "one two")), lyrics);
+    let (before, rest) = gpif.split_once("<Lyrics dispatched").unwrap();
+    assert_eq!(read(&[before, rest.split_once("</Lyrics>").unwrap().1].concat()), lyrics);
 }
 
 fn one_track(track: Track, master_bars: i32) -> Score {

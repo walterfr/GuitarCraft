@@ -590,6 +590,7 @@ class MusicXmlWriter {
             BarDirection.TO_CODA -> "<words>To Coda</words>" to "tocoda=\"coda\""
             BarDirection.DC -> "<words>D.C.</words>" to "dacapo=\"yes\""
             BarDirection.DC_AL_FINE -> "<words>D.C. al Fine</words>" to "dacapo=\"yes\""
+            BarDirection.DC_AL_CODA -> "<words>D.C. al Coda</words>" to "dacapo=\"yes\""
             BarDirection.DS -> "<words>D.S.</words>" to "dalsegno=\"segno\""
             BarDirection.DS_AL_CODA -> "<words>D.S. al Coda</words>" to "dalsegno=\"segno\""
             BarDirection.DS_AL_FINE -> "<words>D.S. al Fine</words>" to "dalsegno=\"segno\""

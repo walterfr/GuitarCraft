@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use craft_zip::{Compression, Writer};
 use guitarcraft_formats::{Error, load, read_json_tab, read_musicxml, write_musicxml};
 use guitarcraft_gp_format::{read_gp, read_gpif, write_gp, write_gpif};
-use guitarcraft_model::{Bar, BarDirection, Beat, Duration, MidiChannel, Note, Score, Track, Voice, dump_score, dynamic_name};
+use guitarcraft_model::{Bar, BarDirection, Beat, Duration, LyricLine, MasterBar, MidiChannel, Note, Score, Track, Voice, dump_score, dynamic_name};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 use sha2::{Digest, Sha256};
 
@@ -122,9 +122,9 @@ fn the_loader_refuses_what_it_does_not_know() {
 #[test]
 fn musicxml_directions_keep_their_order() {
     let mut score = load(&fixtures()[0].bytes).unwrap();
-    score.master_bars[1].directions = vec![BarDirection::Fine, BarDirection::Segno];
+    score.master_bars[1].directions = vec![BarDirection::Fine, BarDirection::Segno, BarDirection::DcAlCoda];
     let read = read_musicxml(write_musicxml(&score).as_bytes()).unwrap();
-    assert_eq!(read.master_bars[1].directions, [BarDirection::Fine, BarDirection::Segno]);
+    assert_eq!(read.master_bars[1].directions, [BarDirection::Fine, BarDirection::Segno, BarDirection::DcAlCoda]);
 }
 
 #[test]
@@ -151,6 +151,23 @@ fn damaged_and_hostile_files_fail_cleanly() {
     let score = read_musicxml(gaps.as_bytes()).unwrap();
     // Each note: at most 16 rests before it.
     assert!(score.tracks[0].bars[0].voices[0].beats.len() <= 34);
+}
+
+/// A played beat without a syllable is skipped, a rest is not counted.
+#[test]
+fn musicxml_lyrics_keep_their_beats() {
+    let beat = |is_rest| Beat { is_rest, notes: if is_rest { vec![] } else { vec![Note::default()] }, ..Beat::default() };
+    let bar = |master_bar_index| Bar { master_bar_index, voices: vec![Voice { beats: [false, true, false, false].map(beat).to_vec() }] };
+    let line = |start_bar, text: &str| LyricLine { start_bar, text: text.into() };
+    let lyrics = vec![line(0, "Hel-lo-o world"), line(1, "la la"), line(0, "  a-  b")];
+    let track = Track { strings: vec![64, 59], bars: vec![bar(0), bar(1)], lyrics: lyrics.clone(), ..Track::default() };
+    let score = Score {
+        tempo: 120,
+        master_bars: vec![MasterBar::default(), MasterBar { index: 1, ..MasterBar::default() }],
+        tracks: vec![track],
+        ..Score::default()
+    };
+    assert_eq!(read_musicxml(write_musicxml(&score).as_bytes()).unwrap().tracks[0].lyrics, lyrics);
 }
 
 fn note_at(track: &Track, pitch: i32) -> Note {

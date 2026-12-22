@@ -92,7 +92,7 @@ fun LyricsEditorDialog(
             ) {
                 Text(tr("Lyrics — %1", trackName), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    tr("Syllables separated by spaces or hyphens, one per note (rests are ignored), starting at the given bar."),
+                    tr("Syllables separated by spaces or hyphens, one per note (rests are ignored), starting at the given bar. Each extra space skips a note."),
                     color = LYR_MUTED,
                     fontSize = 11.sp,
                 )
@@ -132,7 +132,7 @@ fun LyricsEditorDialog(
                         onClick = {
                             onApply(
                                 (0 until LYR_MAX_LINES).map { i ->
-                                    LyricLine(((bars[i].toIntOrNull() ?: 1) - 1).coerceAtLeast(0), texts[i].trim())
+                                    LyricLine(((bars[i].toIntOrNull() ?: 1) - 1).coerceAtLeast(0), texts[i].trimEnd())
                                 }.filter { it.text.isNotEmpty() },
                             )
                         },

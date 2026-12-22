@@ -85,13 +85,119 @@ class GpifTrackFormTest {
         val order = root.child("Tracks")!!.child("Track")!!.children.map { it.name }
         assertTrue(order.indexOf("Lyrics") < order.indexOf("Properties"), "$order")
         assertEquals(lyrics, saved(score).tracks[0].lyrics)
+        val skipping = track.copy(lyrics = listOf(LyricLine(0, " o  ver"), LyricLine(0, "a-  b")))
+        assertEquals(skipping.lyrics, saved(score.copy(tracks = listOf(skipping))).tracks[0].lyrics)
+    }
+
+    /** A bar of a track without strings: each beat its pitches, `~` for a tie. */
+    private fun readPitches(vararg beats: String): Score {
+        var id = 0
+        val notes = StringBuilder()
+        val beatList = beats.withIndex().joinToString("") { (i, beat) ->
+            val ids = beat.split(' ').map { token ->
+                val pitch = token.removeSuffix("~").toInt()
+                notes.append("<Note id='$id'><Tie origin='false' destination='${token.endsWith("~")}'/><Properties><Property name='Tone'><Step>${pitch % 12}</Step></Property>")
+                    .append("<Property name='Octave'><Number>${pitch / 12}</Number></Property></Properties></Note>")
+                id++
+            }
+            "<Beat id='$i'><Notes>${ids.joinToString(" ")}</Notes></Beat>"
+        }
+        val gpif = """
+            <GPIF><Tracks><Track id='0'><Name>Solo</Name><Instrument ref='flt-c'/></Track></Tracks>
+            <MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars><Bars><Bar id='0'><Voices>0</Voices></Bar></Bars>
+            <Voices><Voice id='0'><Beats>${beats.indices.joinToString(" ")}</Beats></Voice></Voices><Beats>$beatList</Beats><Notes>$notes</Notes></GPIF>
+        """
+        return GpifReader().read(gpif.encodeToByteArray())
+    }
+
+    @Test
+    fun notesWithoutAStringKeepTheirPitch() {
+        fun Score.beats() = tracks[0].bars[0].voices[0].beats
+        fun sounding(score: Score) = score.tracks[0].let { t -> score.beats().map { b -> b.notes.map { t.strings[it.string - 1] + t.capo + it.fret } } }
+        val flute = readPitches("64", "79 67 72", "62", "64 62~")
+        assertEquals(listOf(64, 59, 55, 50, 45, 40), flute.tracks[0].strings)
+        assertEquals(listOf(listOf(64), listOf(79, 67, 72), listOf(62), listOf(64, 62)), sounding(flute))
+        // Eight notes from the lowest key of a piano up need more strings.
+        val piano = readPitches("21 28 36 48 60 64 67 108", "60 60")
+        assertEquals(listOf(listOf(21, 28, 36, 48, 60, 64, 67, 108), listOf(60, 60)), sounding(piano))
+        for (score in listOf(flute, piano)) {
+            for (beat in score.beats()) assertEquals(beat.notes.size, beat.notes.map { it.string }.toSet().size, "one note a string")
+            assertTrue(score.noteList().all { it.fret in 0..24 })
+            assertEquals(score, saved(score))
+        }
+        // A tie goes on only on its string, though another has a lower fret.
+        assertEquals(2, readPitches("67 65", "65~").beats()[1].notes[0].string)
+        // No key of the widest tuning: left out, not another pitch.
+        val low = readPitches("5 60", "5")
+        assertEquals(listOf(listOf(60), emptyList()), sounding(low))
+        assertTrue(low.beats()[1].isRest)
+    }
+
+    private fun bent(points: List<BendPoint>): Score {
+        val note = Note(1, 5, effects = NoteEffects(bendPoints = points))
+        val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64), bars = listOf(Bar(0, listOf(Voice(listOf(Beat(notes = listOf(note))))))))
+        return Score(masterBars = listOf(MasterBar(0)), tracks = listOf(track))
+    }
+
+    private fun Score.bend() = noteList().single().effects.bendPoints
+
+    private fun points(vararg points: Pair<Int, Int>) = points.map { (position, value) -> BendPoint(position, value) }
+
+    /** Offsets of the format go to 100. Ours go to 60 unless one is larger, and come back from GcBendPoints as they were. */
+    @Test
+    fun bendsAreWrittenOnTheScaleOfTheFormat() {
+        fun written(points: List<BendPoint>): Map<String, String?> {
+            assertEquals(points, saved(bent(points)).bend())
+            val bend = xml(bent(points)).child("Notes")!!.children.single().properties()
+            return bend.entries.associate { (name, el) -> name!!.removePrefix("Bend") to el.childText("Float")?.removeSuffix(".0") }
+        }
+        // Up to a full tone and held, as GP5 files have it.
+        val held = written(points(0 to 0, 30 to 100, 60 to 100))
+        assertEquals(listOf("0", "0", "50", "100"), listOf("OriginOffset", "OriginValue", "DestinationOffset", "DestinationValue").map { held[it] })
+        assertTrue("MiddleValue" !in held)
+        val release = written(points(0 to 0, 15 to 100, 30 to 100, 45 to 0, 60 to 0))
+        assertEquals(listOf("25", "50", "100", "75", "0"), listOf("MiddleOffset1", "MiddleOffset2", "MiddleValue", "DestinationOffset", "DestinationValue").map { release[it] })
+        assertEquals("40", written(points(0 to 0, 40 to 100, 100 to 0))["MiddleOffset1"])
+        written(points(0 to 50, 5 to 0, 10 to 100, 15 to 0, 20 to 100, 90 to 25))
+    }
+
+    @Test
+    fun bendsOfOtherProgramsAndOfOlderGuitarCraftFiles() {
+        val gpif = GpifWriter().write(bent(points(0 to 0, 100 to 0))).decodeToString()
+        fun read(vararg numbers: Pair<String, String>): List<BendPoint> {
+            val bend = numbers.joinToString("") { (name, value) -> "<Property name=\"Bend$name\"><Float>$value</Float></Property>" }
+            val text = gpif.replace(Regex("<Property name=\"(Bend[A-Z]|GcBend).*"), "").replace("</Properties>\n    </Note>", "$bend</Properties></Note>")
+            return GpifReader().read(text.encodeToByteArray()).bend()
+        }
+        val up = arrayOf("OriginValue" to "0", "MiddleOffset1" to "12", "MiddleOffset2" to "12", "DestinationValue" to "100")
+        // Held to the end of the note, which also tells that the offsets go to 100.
+        assertEquals(points(0 to 0, 25 to 100, 100 to 100), read(*up, "DestinationOffset" to "25"))
+        assertEquals(points(0 to 0, 12 to 50, 25 to 100, 100 to 100), read(*up, "MiddleValue" to "50", "DestinationOffset" to "25"))
+        // The middle of a short bend lies past its end: not a point of the curve.
+        assertEquals(points(0 to 0, 8 to 100, 100 to 100), read(*up, "MiddleValue" to "50", "DestinationOffset" to "8"))
+        assertEquals(points(0 to 100, 99 to 0), read("OriginValue" to "100", "DestinationValue" to "0", "DestinationOffset" to "99"))
+        assertEquals(emptyList(), read())
+        // Written by GuitarCraft before GcBendPoints: the points of a GP5 file, 0 to 60.
+        val old = arrayOf("OriginOffset" to "0.0", "OriginValue" to "0.0", "DestinationOffset" to "60.0", "DestinationValue" to "100.0")
+        assertEquals(points(0 to 0, 60 to 100), read(*old))
+    }
+
+    @Test
+    fun syllablesOfTheBeatsWinOverTheTextOfTheTrack() {
+        val bars = List(3) { Bar(it, listOf(Voice(List(2) { Beat(notes = listOf(Note(1, 0))) }))) }
+        val track = Track(0, "Voice", isPercussion = false, strings = listOf(64), lyrics = listOf(LyricLine(1, "one  two")), bars = bars)
+        val gpif = GpifWriter().write(Score(masterBars = List(3) { MasterBar(it) }, tracks = listOf(track))).decodeToString()
+        val withoutText = gpif.replace(Regex("<Lyrics dispatched.*?</Lyrics>", RegexOption.DOT_MATCHES_ALL), "")
+        for (text in listOf(gpif.replace("one  two", "one two"), withoutText)) {
+            assertEquals(track.lyrics, GpifReader().read(text.encodeToByteArray()).tracks[0].lyrics)
+        }
     }
 
     @Test
     fun readsBothJumpSpellingsAndChordWorkingSets() {
         val chord = Beat(chordName = "Em", notes = listOf(Note(string = 1, fret = 0)))
         val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = listOf(Bar(0, listOf(Voice(listOf(chord))))))
-        val jumps = setOf(BarDirection.DS, BarDirection.DS_AL_CODA, BarDirection.DS_AL_FINE)
+        val jumps = setOf(BarDirection.DC_AL_CODA, BarDirection.DS, BarDirection.DS_AL_CODA, BarDirection.DS_AL_FINE)
         val written = GpifWriter().write(Score(masterBars = listOf(MasterBar(0, directions = jumps)), tracks = listOf(track))).decodeToString()
         for (set in listOf("ChordCollection", "DiagramWorkingSet", "ChordWorkingSet")) {
             for (jump in listOf("DalSegno", "DaSegno")) {

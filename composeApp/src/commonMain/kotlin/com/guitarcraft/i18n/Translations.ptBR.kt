@@ -411,7 +411,7 @@ internal val ptBR: Map<String, String> = mapOf(
     "Stop playback" to "Parar reprodução",
     "String Down (same pitch · Alt+↓)" to "Corda Abaixo (mesma altura · Alt+↓)",
     "String Up (same pitch · Alt+↑)" to "Corda Acima (mesma altura · Alt+↑)",
-    "Syllables separated by spaces or hyphens, one per note (rests are ignored), starting at the given bar." to "Sílabas separadas por espaço ou hífen, uma por nota (pausas são ignoradas), a partir do compasso indicado.",
+    "Syllables separated by spaces or hyphens, one per note (rests are ignored), starting at the given bar. Each extra space skips a note." to "Sílabas separadas por espaço ou hífen, uma por nota (pausas são ignoradas), a partir do compasso indicado. Cada espaço a mais pula uma nota.",
     "System default synthesizer" to "Sintetizador padrão do sistema",
     "Tap Tempo" to "Tap Tempo",
     "Tap the grid (-6 to +3) to add points or pick a preset" to "Toque no grid (-6 a +3) para adicionar pontos ou escolha um preset",

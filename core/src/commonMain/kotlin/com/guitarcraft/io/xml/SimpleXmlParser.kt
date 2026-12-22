@@ -5,6 +5,8 @@ data class XmlElement(
     val attributes: Map<String, String> = emptyMap(),
     val children: List<XmlElement> = emptyList(),
     val text: String = "",
+    /** [text] with the white space around it. */
+    val rawText: String = text,
 ) {
     fun child(name: String): XmlElement? = children.firstOrNull { it.name == name }
 
@@ -113,6 +115,7 @@ object SimpleXmlParser {
                                 attributes = attrs,
                                 children = children,
                                 text = textBuf.toString().trim(),
+                                rawText = textBuf.toString(),
                             )
                         }
                         src.startsWith("<!--", pos) -> {
@@ -148,6 +151,7 @@ object SimpleXmlParser {
                 attributes = attrs,
                 children = children,
                 text = textBuf.toString().trim(),
+                rawText = textBuf.toString(),
             )
         }
 

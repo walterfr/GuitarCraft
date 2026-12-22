@@ -43,10 +43,17 @@ fn dump_is_canonical() {
 #[test]
 fn lyrics_split_like_the_kotlin_app() {
     use guitarcraft_model::lyric_syllables;
-    assert_eq!(lyric_syllables("  Green-sleeves was\tall my joy "), ["Green-", "sleeves", "was", "all", "my", "joy"]);
+    assert_eq!(lyric_syllables("Green-sleeves was\tall my joy "), ["Green-", "sleeves", "was", "all", "my", "joy"]);
+    // As in the beats of a Guitar Pro 6 file: a run of line breaks is one separator, every blank is one.
+    assert_eq!(lyric_syllables("a  b\r\n\r\nc-   d \n\n"), ["a", "", "b", "c-", "", "", "d"]);
+    assert_eq!(lyric_syllables("a \nb"), ["a", "", "b"]);
+    assert_eq!(lyric_syllables(" \n "), [""; 0]);
     assert_eq!(lyric_syllables("a--b -"), ["a-", "-", "b", "-"]);
     // A no-break space keeps two words on one beat.
-    assert_eq!(lyric_syllables("my\u{a0}joy"), ["my\u{a0}joy"]);
+    assert_eq!(lyric_syllables("  my\u{a0}joy"), ["", "", "my\u{a0}joy"]);
+    for text in [" a-  b", "a-b", "x-y  z", "-  -a"] {
+        assert_eq!(guitarcraft_model::lyric_text(&lyric_syllables(text)), text);
+    }
 }
 
 #[test]

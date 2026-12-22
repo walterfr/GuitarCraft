@@ -331,6 +331,7 @@ fn direction_xml(direction: BarDirection) -> &'static str {
         BarDirection::ToCoda => "<Jump>DaCoda</Jump>",
         BarDirection::Dc => "<Jump>DaCapo</Jump>",
         BarDirection::DcAlFine => "<Jump>DaCapoAlFine</Jump>",
+        BarDirection::DcAlCoda => "<Jump>DaCapoAlCoda</Jump>",
         BarDirection::Ds => "<Jump>DalSegno</Jump>",
         BarDirection::DsAlCoda => "<Jump>DalSegnoAlCoda</Jump>",
         BarDirection::DsAlFine => "<Jump>DalSegnoAlFine</Jump>",
@@ -535,8 +536,7 @@ fn beat_properties(fx: &BeatEffects, automation: Option<BeatAutomation>) -> Stri
         property("Tapped", "<Enable />");
     }
     if !fx.tremolo_bar.is_empty() {
-        let points: Vec<_> = fx.tremolo_bar.iter().map(|p| format!("{},{},{}", p.position, p.value, u8::from(p.vibrato))).collect();
-        property("WhammyBarPoints", &format!("<Points>{}</Points>", points.join(";")));
+        property("WhammyBarPoints", &format!("<Points>{}</Points>", own_points(&fx.tremolo_bar)));
     }
     if let Some(automation) = automation {
         let field = |tag: &str, value: Option<i32>| value.map(|v| format!("<{tag}>{v}</{tag}>")).unwrap_or_default();
@@ -650,25 +650,37 @@ fn slide_bit(slide: SlideType) -> u8 {
     }
 }
 
-/// The format has four points with one middle value: a longer bend loses the points in between.
+/// The format has four points with one middle value and offsets from 0 to 100; `GcBendPoints` keeps all of ours.
 fn write_bend(out: &mut String, points: &[BendPoint]) {
-    let [origin, rest @ ..] = points else { return };
+    let [.., last] = points else { return };
+    // As in playback: positions go to 60 unless one is larger.
+    let is_percent = points.iter().any(|point| point.position > 60);
+    // The bend stays at its last value, so points that only hold it are left out.
+    let held = points.iter().rev().take_while(|point| point.value == last.value).count() - 1;
+    let curve = &points[..(points.len() - held).max(points.len().min(2))];
+    let [origin, rest @ ..] = curve else { return };
     let (end, middle) = rest.split_last().unwrap_or((origin, &[]));
+
     line!(out, "        <Property name=\"Bended\"><Enable /></Property>");
+    let offset = |point: &BendPoint| if is_percent { point.position } else { (point.position.max(0) * 100 + 30) / 60 };
     let mut property = |name: &str, value: i32| {
         line!(out, "        <Property name=\"Bend{name}\"><Float>{value}.0</Float></Property>");
     };
-    property("OriginOffset", origin.position);
+    property("OriginOffset", offset(origin));
     property("OriginValue", origin.value);
     if let Some(first) = middle.first() {
-        property("MiddleOffset1", first.position);
+        property("MiddleOffset1", offset(first));
         property("MiddleValue", first.value);
+        property("MiddleOffset2", offset(middle.get(1).unwrap_or(first)));
     }
-    if let Some(second) = middle.get(1) {
-        property("MiddleOffset2", second.position);
-    }
-    property("DestinationOffset", end.position);
+    property("DestinationOffset", offset(end));
     property("DestinationValue", end.value);
+    line!(out, "        <Property name=\"GcBendPoints\"><Points>{}</Points></Property>", own_points(points));
+}
+
+/// `position,value,vibrato;…`
+fn own_points(points: &[BendPoint]) -> String {
+    points.iter().map(|p| format!("{},{},{}", p.position, p.value, u8::from(p.vibrato))).collect::<Vec<_>>().join(";")
 }
 
 fn write_note_effects(out: &mut String, fx: &NoteEffects) {

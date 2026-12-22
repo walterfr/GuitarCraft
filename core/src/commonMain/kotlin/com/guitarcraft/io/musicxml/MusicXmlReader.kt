@@ -334,22 +334,35 @@ class MusicXmlReader {
         return ParsedPart(track = track, midiChannel = midiChannel, measureMetas = metas)
     }
 
-    /** `<lyric number>` => one [LyricLine] per number, starting at the bar of its first syllable; begin/middle join with '-'. */
+    /**
+     * `<lyric number>` => one [LyricLine] per number, starting at the bar of its first syllable; begin/middle join with '-'.
+     * A note of the first voice without the lyric is a beat to skip.
+     */
     private fun parseLyrics(measureEls: List<XmlElement>): List<LyricLine> {
-        val texts = LinkedHashMap<String, StringBuilder>()
+        val syllables = LinkedHashMap<String, MutableList<String>>()
         val starts = HashMap<String, Int>()
         for ((mbIdx, measureEl) in measureEls.withIndex()) {
-            for (lyricEl in measureEl.children("note").flatMap { it.children("lyric") }) {
-                val text = lyricEl.childText("text")?.trim().orEmpty()
-                if (text.isEmpty()) continue
-                val number = lyricEl.attr("number") ?: "1"
-                starts.getOrPut(number) { mbIdx }
-                val joined = lyricEl.childText("syllabic")?.trim() in setOf("begin", "middle")
-                texts.getOrPut(number) { StringBuilder() }.append(text).append(if (joined) "-" else " ")
+            val notes = measureEl.children("note")
+            fun voiceOf(note: XmlElement) = note.childText("staff") to note.childText("voice")
+            var beats = 0
+            for (note in notes) {
+                val sung = HashSet<String>()
+                for (lyricEl in note.children("lyric")) {
+                    val text = lyricEl.childText("text")?.trim().orEmpty()
+                    if (text.isEmpty()) continue
+                    val number = lyricEl.attr("number") ?: "1"
+                    starts.getOrPut(number) { mbIdx }
+                    val joined = lyricEl.childText("syllabic")?.trim() in setOf("begin", "middle")
+                    syllables.getOrPut(number) { MutableList(beats) { "" } }.add(if (joined) "$text-" else text)
+                    sung.add(number)
+                }
+                if (voiceOf(note) != voiceOf(notes[0]) || listOf("chord", "grace", "rest").any { note.child(it) != null }) continue
+                for ((number, line) in syllables) if (number !in sung) line.add("")
+                beats++
             }
         }
-        return texts.entries.sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }
-            .map { (n, sb) -> LyricLine(starts.getValue(n), sb.toString().trim()) }
+        return syllables.entries.sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }
+            .map { (n, line) -> LyricLine(starts.getValue(n), lyricText(line)) }
     }
 
     private class VoiceAccumulator {
@@ -713,6 +726,7 @@ class MusicXmlReader {
             "to coda" -> BarDirection.TO_CODA
             "d.c.", "da capo" -> BarDirection.DC
             "d.c. al fine", "da capo al fine" -> BarDirection.DC_AL_FINE
+            "d.c. al coda", "da capo al coda" -> BarDirection.DC_AL_CODA
             "d.s.", "dal segno" -> BarDirection.DS
             "d.s. al coda", "dal segno al coda" -> BarDirection.DS_AL_CODA
             "d.s. al fine", "dal segno al fine" -> BarDirection.DS_AL_FINE

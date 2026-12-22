@@ -588,7 +588,7 @@ impl PlayOrder<'_> {
             return false;
         }
         let has = |d: BarDirection| mb.directions.contains(&d);
-        let target = if has(BarDirection::Dc) || has(BarDirection::DcAlFine) {
+        let target = if has(BarDirection::Dc) || has(BarDirection::DcAlFine) || has(BarDirection::DcAlCoda) {
             0
         } else if has(BarDirection::Ds) || has(BarDirection::DsAlCoda) || has(BarDirection::DsAlFine) {
             self.bars.iter().position(|b| b.directions.contains(&BarDirection::Segno)).unwrap_or(0)

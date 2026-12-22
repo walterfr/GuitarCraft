@@ -36,6 +36,7 @@ class GpifReader {
         val rhythmMap = indexById(root.child("Rhythms"), "Rhythm")
 
         val trackBars = List(tracksMeta.size) { mutableListOf<Bar>() }
+        val trackSyllables = List(tracksMeta.size) { LinkedHashMap<Pair<Int, Int>, List<String>>() }
         val masterBars = mutableListOf<MasterBar>()
 
         val masterBarEls = root.child("MasterBars")?.children("MasterBar").orEmpty()
@@ -125,6 +126,7 @@ class GpifReader {
                         noteMap = noteMap,
                         rhythmMap = rhythmMap,
                         propertyAutomationPositions = propertyAutomationPositions,
+                        syllables = trackSyllables[tIdx].takeIf { s == 0 },
                     )
                 }
                 barCursor += meta.staffCount
@@ -161,7 +163,8 @@ class GpifReader {
         }
 
         val tracks = tracksMeta.mapIndexed { idx, meta ->
-            meta.track.copy(bars = trackBars[idx])
+            val track = GpifPitches.placed(meta.track.copy(bars = trackBars[idx]))
+            track.copy(lyrics = lyricsOnBeats(track, trackSyllables[idx]))
         }
         val midiChannels = tracksMeta.map { meta ->
             MidiChannel(
@@ -281,6 +284,7 @@ class GpifReader {
                 "dacoda", "dadoppiacoda", "tocoda" -> result.add(BarDirection.TO_CODA)
                 "dacapo" -> result.add(BarDirection.DC)
                 "dacapoalfine" -> result.add(BarDirection.DC_AL_FINE)
+                "dacapoalcoda" -> result.add(BarDirection.DC_AL_CODA)
                 "dalsegno", "dasegno" -> result.add(BarDirection.DS)
                 "dalsegnoalcoda", "dasegnoalcoda" -> result.add(BarDirection.DS_AL_CODA)
                 "dalsegnoalfine", "dasegnoalfine" -> result.add(BarDirection.DS_AL_FINE)
@@ -350,8 +354,7 @@ class GpifReader {
                     effectChannel = channel("SecondaryChannel")?.plus(firstChannel) ?: 2,
                     colorRgb = colorRgb,
                     lyrics = tEl.child("Lyrics")?.children("Line").orEmpty()
-                        .map { LyricLine(it.childText("Offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0, it.childText("Text").orEmpty()) }
-                        .filter { it.text.isNotBlank() },
+                        .map { LyricLine(it.childText("Offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0, it.child("Text")?.rawText.orEmpty().trimEnd()) },
                     fx = tEl.child("GcTrackFx")?.let { f ->
                         fun v(n: String) = f.attr(n)?.toFloatOrNull() ?: 0f
                         TrackFx(v("low"), v("mid"), v("high"), v("drive"), v("reverb"))
@@ -365,6 +368,15 @@ class GpifReader {
         }
     }
 
+    /** The lyrics lines of the track, where the beats hold other syllables than the text gives them, made from the beats. */
+    private fun lyricsOnBeats(track: Track, syllables: Map<Pair<Int, Int>, List<String>>): List<LyricLine> =
+        List(maxOf(track.lyrics.size, syllables.values.maxOfOrNull { it.size } ?: 0)) { i ->
+            val line = track.lyrics.getOrNull(i) ?: LyricLine(0, "")
+            val sung = syllables.mapValues { (_, lines) -> lines.getOrNull(i).orEmpty() }.filterValues { it.isNotEmpty() }
+            if (sung.isEmpty() || sung == lyricSyllablesByBeat(track, line)) line else lyricLine(track, sung)
+        }.filter { it.text.isNotBlank() }
+
+    /** Puts the syllables of the first voice in [syllables], by beat and lyrics line. */
     private fun parseBar(
         mbIdx: Int,
         barEl: XmlElement?,
@@ -374,10 +386,11 @@ class GpifReader {
         noteMap: Map<Int, XmlElement>,
         rhythmMap: Map<Int, XmlElement>,
         propertyAutomationPositions: MutableSet<Pair<Int, Int>>,
+        syllables: MutableMap<Pair<Int, Int>, List<String>>?,
     ): Bar {
         if (barEl == null) return Bar(masterBarIndex = mbIdx)
         val voiceIds = parseIntList(barEl.childText("Voices")).filter { it >= 0 }.take(4)
-        val voices = voiceIds.map { vId ->
+        val voices = voiceIds.mapIndexed { vIdx, vId ->
             val vEl = voiceMap[vId]
             val beatIds = parseIntList(vEl?.childText("Beats"))
             val beats = ArrayList<Beat>(beatIds.size)
@@ -399,6 +412,8 @@ class GpifReader {
                     val onBeat = graceEl.text.equals("OnBeat", ignoreCase = true)
                     graces = beat.notes.map { it.string to GraceNote(it.fret, beat.duration, onBeat, isHopo = it.effects.hammerOnPullOff) }
                 } else {
+                    val lyrics = bEl.child("Lyrics")
+                    if (vIdx == 0 && lyrics != null) syllables?.put(mbIdx to beats.size, lyrics.children("Line").map { it.text })
                     beats.add(withGraceNotes(beat, graces))
                     graces = emptyList()
                 }
@@ -515,23 +530,36 @@ class GpifReader {
         )
     }
 
-    private fun parseTremoloBar(bEl: XmlElement, beatProps: Map<String, XmlElement>): List<BendPoint> {
-        val whammyPointsText = beatProps["WhammyBarPoints"]?.childText("Points")
-        if (!whammyPointsText.isNullOrBlank()) {
-            val parsed = whammyPointsText.split(';')
-                .mapNotNull { token ->
-                    val parts = token.trim().split(',')
-                    if (parts.size >= 2) {
-                        val pos = parts[0].toIntOrNull() ?: return@mapNotNull null
-                        val value = parts[1].toIntOrNull() ?: return@mapNotNull null
-                        val vib = parts.getOrNull(2)?.toIntOrNull() == 1
-                        BendPoint(position = pos, value = value, vibrato = vib)
-                    } else {
-                        null
-                    }
-                }
-            if (parsed.isNotEmpty()) return parsed
+    /** Our own properties with every point: `position,value,vibrato;…`. */
+    private fun parsePoints(property: XmlElement?): List<BendPoint> =
+        property?.childText("Points").orEmpty().split(';').mapNotNull { token ->
+            val parts = token.trim().split(',')
+            val position = parts[0].toIntOrNull() ?: return@mapNotNull null
+            val value = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+            BendPoint(position, value, vibrato = parts.getOrNull(2)?.toIntOrNull() == 1)
         }
+
+    /** Offsets go from 0 to 100, unlike the 0 to 60 of GP3 to GP5, and the bend stays at its last value. */
+    private fun parseBend(props: Map<String, XmlElement>): List<BendPoint> {
+        if ("Bended" !in props) return emptyList()
+        parsePoints(props["GcBendPoints"]).takeIf { it.isNotEmpty() }?.let { return it }
+        fun number(name: String) = props["Bend$name"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
+        val start = BendPoint(number("OriginOffset") ?: 0, number("OriginValue") ?: 0)
+        val end = BendPoint(number("DestinationOffset") ?: 100, number("DestinationValue") ?: 0)
+        val middle = number("MiddleValue")?.let { value ->
+            listOfNotNull(number("MiddleOffset1"), number("MiddleOffset2")).distinct().map { BendPoint(it, value) }
+        }.orEmpty()
+        // Older GuitarCraft files have the points as the model has them. They are told by an origin offset written "0.0".
+        if (props["BendOriginOffset"]?.childText("Float")?.endsWith(".0") == true) return listOf(start) + middle + end
+        if ("BendOriginValue" !in props && "BendDestinationValue" !in props) return emptyList()
+        // A middle at or past the end is a default that is not part of the curve.
+        val points = listOf(start) + middle.filter { it.position < end.position } + end
+        // Without a point past 60 the positions would count as 0 to 60.
+        return if (points.all { it.position <= 60 }) points + BendPoint(100, end.value) else points
+    }
+
+    private fun parseTremoloBar(bEl: XmlElement, beatProps: Map<String, XmlElement>): List<BendPoint> {
+        parsePoints(beatProps["WhammyBarPoints"]).takeIf { it.isNotEmpty() }?.let { return it }
 
         val whammyEl = bEl.child("Whammy")
         if (whammyEl != null) {
@@ -581,7 +609,15 @@ class GpifReader {
         val props = collectProperties(nEl.child("Properties"))
         val gcDrum = nEl.child("GcDrum")
         val gpifString = props["String"]?.childText("String")?.toIntOrNull() ?: 0
-        val stringNumber = gcDrum?.attr("string")?.toIntOrNull()?.coerceIn(1, if (stringCount > 0) stringCount else Int.MAX_VALUE)
+        // Wind and keyboard notes have a pitch in place of a string and fret: the octave from MIDI key 0 and the step in it.
+        val octave = props["Octave"]?.childText("Number")?.toIntOrNull()
+        val step = props["Tone"]?.childText("Step")?.toIntOrNull()
+        val pitch = if (octave != null && step != null && gcDrum == null && listOf("String", "Fret", "Element").none { it in props }) {
+            (octave.coerceIn(0, 10) * 12 + step.coerceIn(0, 11)).coerceAtMost(127)
+        } else {
+            null
+        }
+        val stringNumber = if (pitch != null) GpifPitches.PITCH_ONLY else gcDrum?.attr("string")?.toIntOrNull()?.coerceIn(1, if (stringCount > 0) stringCount else Int.MAX_VALUE)
             ?: if (stringCount > 0) {
                 (stringCount - gpifString).coerceIn(1, stringCount)
             } else {
@@ -592,6 +628,7 @@ class GpifReader {
             ?: props["Element"]?.childText("Element")?.toIntOrNull()?.let { element ->
                 GpifDrums.keyOf(element, props["Variation"]?.childText("Variation")?.toIntOrNull() ?: 0)
             }
+            ?: pitch
             ?: 0
 
         val tieEl = nEl.child("Tie")
@@ -610,23 +647,7 @@ class GpifReader {
             if ((slideMask and 0x20) != 0) add(SlideType.IN_ABOVE)
         }
 
-        val bendPoints = if (props.containsKey("Bended")) {
-            val originPos = props["BendOriginOffset"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 0
-            val originVal = props["BendOriginValue"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 0
-            val midPos1 = props["BendMiddleOffset1"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
-            val midPos2 = props["BendMiddleOffset2"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
-            val midVal = props["BendMiddleValue"]?.childText("Float")?.toDoubleOrNull()?.roundToInt()
-            val destPos = props["BendDestinationOffset"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 100
-            val destVal = props["BendDestinationValue"]?.childText("Float")?.toDoubleOrNull()?.roundToInt() ?: 0
-            buildList {
-                add(BendPoint(originPos, originVal))
-                if (midVal != null && midPos1 != null) add(BendPoint(midPos1, midVal))
-                if (midVal != null && midPos2 != null && midPos2 != midPos1) add(BendPoint(midPos2, midVal))
-                add(BendPoint(destPos, destVal))
-            }
-        } else {
-            emptyList()
-        }
+        val bendPoints = parseBend(props)
 
         val harmonic = when (props["HarmonicType"]?.childText("HType")) {
             "Natural" -> HarmonicType.NATURAL

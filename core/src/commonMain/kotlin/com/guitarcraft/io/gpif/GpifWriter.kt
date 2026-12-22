@@ -383,6 +383,7 @@ class GpifWriter {
                     BarDirection.TO_CODA -> sb.append("        <Jump>DaCoda</Jump>\n")
                     BarDirection.DC -> sb.append("        <Jump>DaCapo</Jump>\n")
                     BarDirection.DC_AL_FINE -> sb.append("        <Jump>DaCapoAlFine</Jump>\n")
+                    BarDirection.DC_AL_CODA -> sb.append("        <Jump>DaCapoAlCoda</Jump>\n")
                     BarDirection.DS -> sb.append("        <Jump>DalSegno</Jump>\n")
                     BarDirection.DS_AL_CODA -> sb.append("        <Jump>DalSegnoAlCoda</Jump>\n")
                     BarDirection.DS_AL_FINE -> sb.append("        <Jump>DalSegnoAlFine</Jump>\n")
@@ -474,11 +475,7 @@ class GpifWriter {
                 sb.append("        <Property name=\"Tapped\"><Enable /></Property>\n")
             }
             if (fx.tremoloBar.isNotEmpty()) {
-                val encoded = fx.tremoloBar.joinToString(";") {
-                    "${it.position},${it.value},${if (it.vibrato) 1 else 0}"
-                }
-                sb.append("        <Property name=\"WhammyBarPoints\"><Points>")
-                    .append(encoded).append("</Points></Property>\n")
+                appendPoints(sb, "WhammyBarPoints", fx.tremoloBar)
             }
             if (auto != null) {
                 sb.append("        <Property name=\"BeatAutomation\">")
@@ -525,6 +522,36 @@ class GpifWriter {
         sb.append("      </Properties>\n    </Note>\n")
     }
 
+    private fun appendPoints(sb: StringBuilder, name: String, points: List<BendPoint>) {
+        val encoded = points.joinToString(";") { "${it.position},${it.value},${if (it.vibrato) 1 else 0}" }
+        sb.append("        <Property name=\"").append(name).append("\"><Points>").append(encoded).append("</Points></Property>\n")
+    }
+
+    /** The format has four points with one middle value and offsets from 0 to 100; `GcBendPoints` keeps all of ours. */
+    private fun appendBend(sb: StringBuilder, points: List<BendPoint>) {
+        if (points.isEmpty()) return
+        // As in playback: positions go to 60 unless one is larger.
+        val isPercent = points.any { it.position > 60 }
+        // The bend stays at its last value, so points that only hold it are left out.
+        val held = points.takeLastWhile { it.value == points.last().value }.size - 1
+        val curve = points.dropLast(held.coerceIn(0, (points.size - 2).coerceAtLeast(0)))
+        fun property(name: String, value: Int) {
+            sb.append("        <Property name=\"Bend").append(name).append("\"><Float>").append(value).append(".0</Float></Property>\n")
+        }
+        fun offset(name: String, point: BendPoint) = property(name, if (isPercent) point.position else (point.position.coerceAtLeast(0) * 100 + 30) / 60)
+        sb.append("        <Property name=\"Bended\"><Enable /></Property>\n")
+        offset("OriginOffset", curve.first())
+        property("OriginValue", curve.first().value)
+        if (curve.size >= 3) {
+            offset("MiddleOffset1", curve[1])
+            property("MiddleValue", curve[1].value)
+            offset("MiddleOffset2", curve[if (curve.size >= 4) 2 else 1])
+        }
+        offset("DestinationOffset", curve.last())
+        property("DestinationValue", curve.last().value)
+        appendPoints(sb, "GcBendPoints", points)
+    }
+
     private fun appendNote(sb: StringBuilder, noteId: Int, note: Note, track: Track, at: NoteAt, links: NoteLinks) {
         val fx = note.effects
 
@@ -553,25 +580,7 @@ class GpifWriter {
             if (SlideType.IN_ABOVE in fx.slideTypes) slideMask = slideMask or 0x20
             sb.append("        <Property name=\"Slide\"><Flags>").append(slideMask).append("</Flags></Property>\n")
         }
-        if (fx.bendPoints.isNotEmpty()) {
-            val pts = fx.bendPoints
-            val origin = pts.first()
-            val dest = pts.last()
-            sb.append("        <Property name=\"Bended\"><Enable /></Property>\n")
-            sb.append("        <Property name=\"BendOriginOffset\"><Float>").append(origin.position).append(".0</Float></Property>\n")
-            sb.append("        <Property name=\"BendOriginValue\"><Float>").append(origin.value).append(".0</Float></Property>\n")
-            if (pts.size >= 3) {
-                val mid1 = pts[1]
-                sb.append("        <Property name=\"BendMiddleOffset1\"><Float>").append(mid1.position).append(".0</Float></Property>\n")
-                sb.append("        <Property name=\"BendMiddleValue\"><Float>").append(mid1.value).append(".0</Float></Property>\n")
-                if (pts.size >= 4) {
-                    val mid2 = pts[2]
-                    sb.append("        <Property name=\"BendMiddleOffset2\"><Float>").append(mid2.position).append(".0</Float></Property>\n")
-                }
-            }
-            sb.append("        <Property name=\"BendDestinationOffset\"><Float>").append(dest.position).append(".0</Float></Property>\n")
-            sb.append("        <Property name=\"BendDestinationValue\"><Float>").append(dest.value).append(".0</Float></Property>\n")
-        }
+        appendBend(sb, fx.bendPoints)
         if (fx.harmonic != null) {
             val hType = when (fx.harmonic) {
                 HarmonicType.NATURAL -> "Natural"

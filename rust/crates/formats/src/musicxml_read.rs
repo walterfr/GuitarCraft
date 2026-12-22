@@ -6,7 +6,7 @@ use craft_xml::{El, Limits, Options, UnknownEntity};
 use craft_zip::Archive;
 use guitarcraft_model::{
     Bar, BarDirection, BarlineStyle, Beat, BeatEffects, BendPoint, Duration, ForcedAccidental, GraceNote, HarmonicType, LeftHandFinger, LyricLine,
-    Marker, MasterBar, MidiChannel, Note, NoteEffects, RightHandFinger, Score, SlideType, TimeSignature, Track, Tuplet, Voice,
+    Marker, MasterBar, MidiChannel, Note, NoteEffects, RightHandFinger, Score, SlideType, TimeSignature, Track, Tuplet, Voice, lyric_text,
 };
 
 use crate::{Error, MAX_XML_BYTES, Result, ZIP_LIMITS, round};
@@ -320,27 +320,41 @@ fn parse_part(index: usize, part: &El, header: &PartHeader) -> ParsedPart {
 }
 
 /// One line per `<lyric number>`, from the bar of its first syllable; `begin`/`middle` syllables join with '-'.
+/// A note of the first voice without the lyric is a beat to skip.
 fn lyrics(measures: &[&El]) -> Vec<LyricLine> {
-    let mut lines: Vec<(String, usize, String)> = Vec::new();
+    let mut lines: Vec<(String, usize, Vec<String>)> = Vec::new();
+    let voice_of = |note: &El| (text(note, "staff"), text(note, "voice"));
     for (i, measure) in measures.iter().enumerate() {
-        for lyric in measure.children("note").flat_map(|n| n.children("lyric")) {
-            let syllable = text(lyric, "text").unwrap_or_default();
-            if syllable.is_empty() {
+        let voice = measure.child("note").map(voice_of);
+        let mut beats = 0;
+        for note in measure.children("note") {
+            let mut sung = Vec::new();
+            for lyric in note.children("lyric") {
+                let syllable = text(lyric, "text").unwrap_or_default();
+                if syllable.is_empty() {
+                    continue;
+                }
+                let number = lyric.attr("number").unwrap_or("1");
+                let at = lines.iter().position(|(n, ..)| n == number).unwrap_or_else(|| {
+                    lines.push((number.to_owned(), i, vec![String::new(); beats]));
+                    lines.len() - 1
+                });
+                let joined = matches!(text(lyric, "syllabic").as_deref(), Some("begin" | "middle"));
+                lines[at].2.push(if joined { syllable + "-" } else { syllable });
+                sung.push(at);
+            }
+            if Some(voice_of(note)) != voice || ["chord", "grace", "rest"].into_iter().any(|name| note.child(name).is_some()) {
                 continue;
             }
-            let number = lyric.attr("number").unwrap_or("1");
-            let at = lines.iter().position(|(n, ..)| n == number).unwrap_or_else(|| {
-                lines.push((number.to_owned(), i, String::new()));
-                lines.len() - 1
-            });
-            let joined = matches!(text(lyric, "syllabic").as_deref(), Some("begin" | "middle"));
-            let line = &mut lines[at].2;
-            line.push_str(&syllable);
-            line.push(if joined { '-' } else { ' ' });
+            for (_, (.., line)) in lines.iter_mut().enumerate().filter(|(at, _)| !sung.contains(at)) {
+                line.push(String::new());
+            }
+            beats += 1;
         }
     }
     lines.sort_by_key(|(n, ..)| n.parse::<i32>().unwrap_or(i32::MAX));
-    lines.into_iter().map(|(_, start, text)| LyricLine { start_bar: to_i32(start), text: text.trim().to_owned() }).collect()
+    let text = |line: Vec<String>| lyric_text(&line.iter().map(String::as_str).collect::<Vec<_>>());
+    lines.into_iter().map(|(_, start, line)| LyricLine { start_bar: to_i32(start), text: text(line) }).collect()
 }
 
 struct VoiceAcc {
@@ -723,6 +737,7 @@ fn words_direction(text: &str) -> Option<BarDirection> {
         "to coda" => BarDirection::ToCoda,
         "d.c." | "da capo" => BarDirection::Dc,
         "d.c. al fine" | "da capo al fine" => BarDirection::DcAlFine,
+        "d.c. al coda" | "da capo al coda" => BarDirection::DcAlCoda,
         "d.s." | "dal segno" => BarDirection::Ds,
         "d.s. al coda" | "dal segno al coda" => BarDirection::DsAlCoda,
         "d.s. al fine" | "dal segno al fine" => BarDirection::DsAlFine,
