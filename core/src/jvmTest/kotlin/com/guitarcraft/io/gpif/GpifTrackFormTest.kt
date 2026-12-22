@@ -194,6 +194,20 @@ class GpifTrackFormTest {
     }
 
     @Test
+    fun harmonicsHaveATypeAndAFret() {
+        val beats = HarmonicType.entries.map { Beat(notes = listOf(Note(1, 7, effects = NoteEffects(harmonic = it)))) }
+        val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64), bars = listOf(Bar(0, listOf(Voice(beats)))))
+        val gpif = GpifWriter().write(Score(masterBars = listOf(MasterBar(0)), tracks = listOf(track))).decodeToString()
+        val notes = SimpleXmlParser.parse(gpif).child("Notes")!!.children.map { it.properties() }
+        assertTrue(notes.all { "Harmonic" in it && "HarmonicType" in it })
+        assertEquals(listOf("7", "12", "12", "12", "12"), notes.map { it["HarmonicFret"]?.childText("HFret") })
+        // Older GuitarCraft files have only the type.
+        for (text in listOf(gpif, gpif.replace(Regex("<Property name=\"Harmonic(Fret)?\">.*"), ""))) {
+            assertEquals(beats, GpifReader().read(text.encodeToByteArray()).tracks[0].bars[0].voices[0].beats)
+        }
+    }
+
+    @Test
     fun readsBothJumpSpellingsAndChordWorkingSets() {
         val chord = Beat(chordName = "Em", notes = listOf(Note(string = 1, fret = 0)))
         val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = listOf(Bar(0, listOf(Voice(listOf(chord))))))

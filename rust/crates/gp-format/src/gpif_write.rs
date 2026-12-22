@@ -7,7 +7,7 @@ use std::fmt::Write;
 use craft_xml::esc_attr;
 use guitarcraft_model::{
     Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BeatEffects, BendPoint, BrushDirection, Duration, ForcedAccidental, HarmonicType,
-    LeftHandFinger, LyricLine, MasterBar, Note, NoteEffects, PickStroke, RightHandFinger, Score, SlideType, Track, TripletFeel, Tuplet, dynamic_name,
+    LeftHandFinger, LyricLine, MasterBar, Note, PickStroke, RightHandFinger, Score, SlideType, Track, TripletFeel, Tuplet, dynamic_name,
     lyric_syllables_by_beat,
 };
 
@@ -582,7 +582,7 @@ fn write_note(out: &mut String, id: usize, note: &Note, at: NoteAt, context: &Tr
         line!(out, "        <Property name=\"Slide\"><Flags>{slides}</Flags></Property>");
     }
     write_bend(out, &fx.bend_points);
-    write_note_effects(out, fx);
+    write_note_effects(out, note);
     line!(out, "      </Properties>");
     // What the reader does not get back from the element and variation.
     let track = context.track;
@@ -683,7 +683,8 @@ fn own_points(points: &[BendPoint]) -> String {
     points.iter().map(|p| format!("{},{},{}", p.position, p.value, u8::from(p.vibrato))).collect::<Vec<_>>().join(";")
 }
 
-fn write_note_effects(out: &mut String, fx: &NoteEffects) {
+fn write_note_effects(out: &mut String, note: &Note) {
+    let fx = &note.effects;
     let mut property = |name: &str, content: String| {
         line!(out, "        <Property name=\"{name}\">{content}</Property>");
     };
@@ -695,7 +696,11 @@ fn write_note_effects(out: &mut String, fx: &NoteEffects) {
             HarmonicType::Pinch => "Pinch",
             HarmonicType::Semi => "Semi",
         };
+        // Where the harmonic is touched: a natural one at its fret, the others an octave above the fretted note.
+        let fret = if harmonic == HarmonicType::Natural { note.fret } else { 12 };
+        property("Harmonic", "<Enable />".into());
         property("HarmonicType", format!("<HType>{name}</HType>"));
+        property("HarmonicFret", format!("<HFret>{fret}</HFret>"));
     }
     if let Some(fret) = fx.trill_fret {
         property("Trill", format!("<Fret>{fret}</Fret>"));

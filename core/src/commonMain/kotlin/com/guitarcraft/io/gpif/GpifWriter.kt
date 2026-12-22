@@ -589,7 +589,11 @@ class GpifWriter {
                 HarmonicType.PINCH -> "Pinch"
                 HarmonicType.SEMI -> "Semi"
             }
+            // Where the harmonic is touched: a natural one at its fret, the others an octave above the fretted note.
+            val hFret = if (fx.harmonic == HarmonicType.NATURAL) note.fret else 12
+            sb.append("        <Property name=\"Harmonic\"><Enable /></Property>\n")
             sb.append("        <Property name=\"HarmonicType\"><HType>").append(hType).append("</HType></Property>\n")
+            sb.append("        <Property name=\"HarmonicFret\"><HFret>").append(hFret).append("</HFret></Property>\n")
         }
         if (fx.trillFret != null) {
             sb.append("        <Property name=\"Trill\"><Fret>").append(fx.trillFret).append("</Fret></Property>\n")
