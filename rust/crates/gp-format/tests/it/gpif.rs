@@ -250,6 +250,20 @@ fn syllables_of_the_beats_win_over_the_text_of_the_track() {
     assert_eq!(read(&[before, rest.split_once("</Lyrics>").unwrap().1].concat()), lyrics);
 }
 
+/// Our score marks a dynamic where it changes, from f on. The Kotlin test looks at the bytes.
+#[test]
+fn a_stylesheet_shows_dynamics_where_our_score_does() {
+    let has_stylesheet = |dynamics: &[i32]| {
+        let rest = Beat { is_rest: true, dynamic: 31, ..Beat::default() };
+        let beats = dynamics.iter().map(|&dynamic| Beat { dynamic, ..beat(Note::default()) }).chain([rest]).collect();
+        let bars = vec![Bar { master_bar_index: 0, voices: vec![Voice { beats }] }];
+        let gp = write_gp(&one_track(Track { strings: vec![64], bars, ..Track::default() }, 1)).unwrap();
+        gp.windows(24).any(|name| name == b"Content/BinaryStylesheet")
+    };
+    assert!(!has_stylesheet(&[95, 95]));
+    assert!(has_stylesheet(&[95, 47]));
+}
+
 fn one_track(track: Track, master_bars: i32) -> Score {
     Score {
         tempo: 120,
