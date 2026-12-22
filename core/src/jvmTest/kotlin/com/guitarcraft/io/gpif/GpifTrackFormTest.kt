@@ -89,6 +89,50 @@ class GpifTrackFormTest {
         assertEquals(skipping.lyrics, saved(score.copy(tracks = listOf(skipping))).tracks[0].lyrics)
     }
 
+    /** A bar of a track without strings: each beat its pitches, `~` for a tie. */
+    private fun readPitches(vararg beats: String): Score {
+        var id = 0
+        val notes = StringBuilder()
+        val beatList = beats.withIndex().joinToString("") { (i, beat) ->
+            val ids = beat.split(' ').map { token ->
+                val pitch = token.removeSuffix("~").toInt()
+                notes.append("<Note id='$id'><Tie origin='false' destination='${token.endsWith("~")}'/><Properties><Property name='Tone'><Step>${pitch % 12}</Step></Property>")
+                    .append("<Property name='Octave'><Number>${pitch / 12}</Number></Property></Properties></Note>")
+                id++
+            }
+            "<Beat id='$i'><Notes>${ids.joinToString(" ")}</Notes></Beat>"
+        }
+        val gpif = """
+            <GPIF><Tracks><Track id='0'><Name>Solo</Name><Instrument ref='flt-c'/></Track></Tracks>
+            <MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars><Bars><Bar id='0'><Voices>0</Voices></Bar></Bars>
+            <Voices><Voice id='0'><Beats>${beats.indices.joinToString(" ")}</Beats></Voice></Voices><Beats>$beatList</Beats><Notes>$notes</Notes></GPIF>
+        """
+        return GpifReader().read(gpif.encodeToByteArray())
+    }
+
+    @Test
+    fun notesWithoutAStringKeepTheirPitch() {
+        fun Score.beats() = tracks[0].bars[0].voices[0].beats
+        fun sounding(score: Score) = score.tracks[0].let { t -> score.beats().map { b -> b.notes.map { t.strings[it.string - 1] + t.capo + it.fret } } }
+        val flute = readPitches("64", "79 67 72", "62", "64 62~")
+        assertEquals(listOf(64, 59, 55, 50, 45, 40), flute.tracks[0].strings)
+        assertEquals(listOf(listOf(64), listOf(79, 67, 72), listOf(62), listOf(64, 62)), sounding(flute))
+        // Eight notes from the lowest key of a piano up need more strings.
+        val piano = readPitches("21 28 36 48 60 64 67 108", "60 60")
+        assertEquals(listOf(listOf(21, 28, 36, 48, 60, 64, 67, 108), listOf(60, 60)), sounding(piano))
+        for (score in listOf(flute, piano)) {
+            for (beat in score.beats()) assertEquals(beat.notes.size, beat.notes.map { it.string }.toSet().size, "one note a string")
+            assertTrue(score.noteList().all { it.fret in 0..24 })
+            assertEquals(score, saved(score))
+        }
+        // A tie goes on only on its string, though another has a lower fret.
+        assertEquals(2, readPitches("67 65", "65~").beats()[1].notes[0].string)
+        // No key of the widest tuning: left out, not another pitch.
+        val low = readPitches("5 60", "5")
+        assertEquals(listOf(listOf(60), emptyList()), sounding(low))
+        assertTrue(low.beats()[1].isRest)
+    }
+
     private fun bent(points: List<BendPoint>): Score {
         val note = Note(1, 5, effects = NoteEffects(bendPoints = points))
         val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64), bars = listOf(Bar(0, listOf(Voice(listOf(Beat(notes = listOf(note))))))))

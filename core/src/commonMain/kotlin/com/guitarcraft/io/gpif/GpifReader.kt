@@ -163,7 +163,7 @@ class GpifReader {
         }
 
         val tracks = tracksMeta.mapIndexed { idx, meta ->
-            val track = meta.track.copy(bars = trackBars[idx])
+            val track = GpifPitches.placed(meta.track.copy(bars = trackBars[idx]))
             track.copy(lyrics = lyricsOnBeats(track, trackSyllables[idx]))
         }
         val midiChannels = tracksMeta.map { meta ->
@@ -609,7 +609,15 @@ class GpifReader {
         val props = collectProperties(nEl.child("Properties"))
         val gcDrum = nEl.child("GcDrum")
         val gpifString = props["String"]?.childText("String")?.toIntOrNull() ?: 0
-        val stringNumber = gcDrum?.attr("string")?.toIntOrNull()?.coerceIn(1, if (stringCount > 0) stringCount else Int.MAX_VALUE)
+        // Wind and keyboard notes have a pitch in place of a string and fret: the octave from MIDI key 0 and the step in it.
+        val octave = props["Octave"]?.childText("Number")?.toIntOrNull()
+        val step = props["Tone"]?.childText("Step")?.toIntOrNull()
+        val pitch = if (octave != null && step != null && gcDrum == null && listOf("String", "Fret", "Element").none { it in props }) {
+            (octave.coerceIn(0, 10) * 12 + step.coerceIn(0, 11)).coerceAtMost(127)
+        } else {
+            null
+        }
+        val stringNumber = if (pitch != null) GpifPitches.PITCH_ONLY else gcDrum?.attr("string")?.toIntOrNull()?.coerceIn(1, if (stringCount > 0) stringCount else Int.MAX_VALUE)
             ?: if (stringCount > 0) {
                 (stringCount - gpifString).coerceIn(1, stringCount)
             } else {
@@ -620,6 +628,7 @@ class GpifReader {
             ?: props["Element"]?.childText("Element")?.toIntOrNull()?.let { element ->
                 GpifDrums.keyOf(element, props["Variation"]?.childText("Variation")?.toIntOrNull() ?: 0)
             }
+            ?: pitch
             ?: 0
 
         val tieEl = nEl.child("Tie")

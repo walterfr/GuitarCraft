@@ -114,6 +114,70 @@ fn both_jump_spellings_and_chord_working_sets_are_read() {
     }
 }
 
+/// Pitches of one bar of quarter notes, a trailing `~` for a tie, as a track without strings.
+fn read_pitches(instrument: &str, beats: &[&str]) -> Score {
+    let mut notes = String::new();
+    let mut beat_list = String::new();
+    let mut id = 0;
+    for (i, beat) in beats.iter().enumerate() {
+        let mut ids = Vec::new();
+        for token in beat.split_whitespace() {
+            let pitch: i32 = token.trim_end_matches('~').parse().unwrap();
+            notes += &format!(
+                "<Note id='{id}'><Tie origin='false' destination='{}'/><Properties><Property name='Tone'><Step>{}</Step></Property>
+                 <Property name='Octave'><Number>{}</Number></Property></Properties></Note>",
+                token.ends_with('~'),
+                pitch % 12,
+                pitch / 12
+            );
+            ids.push(id.to_string());
+            id += 1;
+        }
+        beat_list += &format!("<Beat id='{i}'><Notes>{}</Notes></Beat>", ids.join(" "));
+    }
+    let ids: Vec<_> = (0..beats.len()).map(|i| i.to_string()).collect();
+    let body = format!(
+        "<MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars><Bars><Bar id='0'><Voices>0</Voices></Bar></Bars>
+         <Voices><Voice id='0'><Beats>{}</Beats></Voice></Voices><Beats>{beat_list}</Beats><Notes>{notes}</Notes>",
+        ids.join(" ")
+    );
+    read_gpif(&gpif(&format!("<Track id='0'><Name>Solo</Name><Instrument ref='{instrument}'/></Track>"), &body)).unwrap()
+}
+
+fn sounding(score: &Score) -> Vec<Vec<i32>> {
+    let track = &score.tracks[0];
+    let pitch = |note: &Note| track.strings[usize::try_from(note.string - 1).unwrap()] + track.capo + note.fret;
+    track.bars[0].voices[0].beats.iter().map(|beat| beat.notes.iter().map(pitch).collect()).collect()
+}
+
+#[test]
+fn notes_without_a_string_keep_their_pitch() {
+    let flute = read_pitches("flt-c", &["64", "79 67 72", "62", "64 62~"]);
+    assert_eq!(flute.tracks[0].strings, [64, 59, 55, 50, 45, 40]);
+    assert_eq!(sounding(&flute), [vec![64], vec![79, 67, 72], vec![62], vec![64, 62]]);
+    // Eight notes from the lowest key of a piano up need more strings.
+    let piano = read_pitches("a-piano-gs", &["21 28 36 48 60 64 67 108", "60 60"]);
+    assert_eq!(sounding(&piano), [vec![21, 28, 36, 48, 60, 64, 67, 108], vec![60, 60]]);
+    for score in [flute, piano] {
+        for beat in &score.tracks[0].bars[0].voices[0].beats {
+            let strings: std::collections::BTreeSet<_> = beat.notes.iter().map(|note| note.string).collect();
+            assert_eq!(strings.len(), beat.notes.len(), "one note a string");
+            assert!(beat.notes.iter().all(|note| (0..=24).contains(&note.fret)));
+        }
+        assert!(read_gp(&write_gp(&score).unwrap()).unwrap() == score);
+    }
+    // A tie goes on only on its string, though another has a lower fret.
+    let tied = read_pitches("flt-c", &["65 60", "60~"]);
+    let strings: Vec<_> = tied.tracks[0].bars[0].voices[0].beats.iter().map(|beat| beat.notes[beat.notes.len() - 1].string).collect();
+    assert_eq!(strings, [2, 2]);
+    let tied = read_pitches("flt-c", &["67 65", "65~"]);
+    assert_eq!(tied.tracks[0].bars[0].voices[0].beats[1].notes[0].string, 2);
+    // No key of the widest tuning: left out, not another pitch.
+    let low = read_pitches("a-piano-gs", &["5 60", "5"]);
+    assert_eq!(sounding(&low), [vec![60], vec![]]);
+    assert!(low.tracks[0].bars[0].voices[0].beats[1].is_rest);
+}
+
 fn bent(points: &[(i32, i32)]) -> Score {
     let mut note = Note { string: 1, fret: 5, ..Note::default() };
     note.effects.bend_points = points.iter().map(|&(position, value)| BendPoint { position, value, vibrato: false }).collect();

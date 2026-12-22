@@ -10,7 +10,7 @@ use guitarcraft_model::{
     TimeSignature, Track, TrackFx, TripletFeel, Tuplet, Voice, lyric_line, lyric_syllables_by_beat,
 };
 
-use crate::{Error, MAX_GPIF_BYTES, Result, gpif_drums};
+use crate::{Error, MAX_GPIF_BYTES, Result, gpif_drums, gpif_pitches};
 
 /// The format stores no marker colour.
 const MARKER_COLOR: i32 = 0x60A5FA;
@@ -66,6 +66,7 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
         }
     }
     for (track, sung) in tracks.iter_mut().zip(&sung) {
+        gpif_pitches::place(track);
         track.lyrics = lyrics_on_beats(track, sung);
     }
     if let Some(track) = tracks.first_mut() {
@@ -621,6 +622,15 @@ fn bend(properties: &Properties<'_>) -> Vec<BendPoint> {
     points
 }
 
+/// Wind and keyboard notes have a pitch in place of a string and fret: the octave from MIDI key 0 and the step in it.
+fn pitch_only(properties: &Properties<'_>) -> Option<i32> {
+    if ["String", "Fret", "Element"].iter().any(|name| properties.has(name)) {
+        return None;
+    }
+    let octave = properties.int("Octave", "Number")?.clamp(0, 10);
+    Some((octave * 12 + properties.int("Tone", "Step")?.clamp(0, 11)).min(127))
+}
+
 fn note(el: &El, string_count: usize, dynamic: i32, beat_tremolo: Option<Duration>) -> Note {
     let properties = Properties::new([el]);
     // Counted from the lowest string here, from the highest in the model.
@@ -629,9 +639,11 @@ fn note(el: &El, string_count: usize, dynamic: i32, beat_tremolo: Option<Duratio
     let string = if strings > 0 { strings.saturating_sub(from_lowest).clamp(1, strings) } else { from_lowest.saturating_add(1) };
     let drum = el.child("GcDrum");
     let drum_key = || Some(gpif_drums::key_of(properties.int("Element", "Element")?, properties.int("Variation", "Variation").unwrap_or(0)));
+    let pitch = pitch_only(&properties).filter(|_| drum.is_none());
+    let string = if pitch.is_some() { gpif_pitches::PITCH_ONLY } else { string };
     Note {
         string: drum.and_then(|el| attr(el, "string")).map_or(string, |n: i32| n.clamp(1, if strings > 0 { strings } else { i32::MAX })),
-        fret: drum.and_then(|el| attr(el, "key")).or_else(|| properties.int("Fret", "Fret")).or_else(drum_key).unwrap_or(0),
+        fret: drum.and_then(|el| attr(el, "key")).or_else(|| properties.int("Fret", "Fret")).or_else(drum_key).or(pitch).unwrap_or(0),
         is_tied: is_true(el.child_attr("Tie", "destination")),
         is_dead: properties.has("Muted"),
         is_ghost: el.child("AntiAccent").is_some(),
