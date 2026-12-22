@@ -6,6 +6,8 @@ mod dynamics;
 mod layout;
 mod multirest;
 mod percussion;
+mod room;
+mod text;
 
 pub use dynamics::dynamic_marks;
 pub use layout::{
@@ -15,3 +17,8 @@ pub use layout::{
 };
 pub use multirest::{MultirestGroup, collapse_multirests, multirest_groups};
 pub use percussion::{PercussionNoteHead, PercussionPiece, legend_summary, percussion_piece};
+pub use room::{
+    ACCIDENTAL_COLUMN, HEAD_HALF, LYRIC_FONT, LYRIC_LINES, LYRIC_MAX_CHARS, TAB_FONT, WHOLE_HEAD_HALF, accidental_columns, drawn_step, sorted_notes,
+    step_of, tab_label,
+};
+pub use text::{estimate_text_width, take_utf16};

@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 
 use guitarcraft_formats::load;
 use guitarcraft_model::{Bar, BarDirection, Beat, MasterBar, Note, Score, TimeSignature, Track, Voice};
-use guitarcraft_notation::{BeatLayout, PercussionNoteHead, collapse_multirests, layout, legend_summary, multirest_groups, percussion_piece};
+use guitarcraft_notation::{
+    ACCIDENTAL_COLUMN, BeatLayout, HEAD_HALF, PercussionNoteHead, collapse_multirests, layout, legend_summary, multirest_groups, percussion_piece,
+};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 
 fn repo(path: &str) -> PathBuf {
@@ -81,7 +83,7 @@ fn layouts_match_the_kotlin_app_to_the_bit() {
         let path = entry.unwrap().path();
         inputs.push((path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&path).unwrap()));
     }
-    assert_eq!(inputs.len(), 20);
+    assert_eq!(inputs.len(), 21);
     for (name, bytes) in inputs {
         let expected = std::fs::read_to_string(repo(&format!("fixtures/dumps/{name}.layout.txt"))).unwrap();
         let actual = dump(&load(&bytes).unwrap());
@@ -152,4 +154,27 @@ fn drum_map_knows_the_kit_and_falls_back_for_the_rest() {
     assert_eq!((unknown.name.as_ref(), unknown.staff_step), ("Percussion 80", 80 % 7 - 3));
     assert_eq!(percussion_piece(58).note_head, PercussionNoteHead::Cross);
     assert_eq!(legend_summary().iter().map(|p| p.midi).collect::<Vec<_>>(), [36, 38, 47, 42, 46, 49, 53]);
+}
+
+#[test]
+fn what_stands_left_of_the_first_notes_of_a_bar_keeps_clear_of_its_start() {
+    let score = load(&std::fs::read(repo("fixtures/formats/musicxml_crowded.musicxml")).unwrap()).unwrap();
+    let mut plain = score.clone();
+    for beat in plain.tracks[0].bars.iter_mut().flat_map(|bar| &mut bar.voices[0].beats) {
+        beat.notes.truncate(1);
+        beat.notes[0].effects.grace_note = None;
+    }
+    // Wide enough for one system, so only the first bar has a header.
+    let first_notes = |score: &Score| -> Vec<f32> {
+        let layout = layout(score, &score.tracks[0], 1e5);
+        layout.systems[0].bars.iter().map(|bar| bar.beats[0].x_in_bar).collect()
+    };
+    let (crowded, plain) = (first_notes(&score), first_notes(&plain));
+    assert!(crowded[0] == plain[0], "a bar without them starts where it did");
+    // From the middle of the heads: a sharp beside them, then the grace note or a second sharp in its column.
+    let reach = HEAD_HALF + 2.0 * ACCIDENTAL_COLUMN;
+    let repeat_dots = 10.5;
+    assert!(crowded[1] > plain[1] && crowded[1] + 4.5 - reach > 0.0, "grace note and sharp after a barline: {crowded:?}");
+    assert!(crowded[2] > plain[2] && crowded[2] + 4.5 - reach > repeat_dots, "two sharps after repeat dots: {crowded:?}");
+    assert!(crowded[3] > plain[3], "grace note after a key signature: {crowded:?}");
 }

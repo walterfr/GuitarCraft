@@ -7,8 +7,9 @@ use guitarcraft_model::{
     BarlineStyle, Beat, Duration, ForcedAccidental, MasterBar, Note, Score, SlideType, TimeSignature, Track, lyric_syllables_by_beat,
 };
 use guitarcraft_notation::{
-    BarLayout, BeamGroup, BeatLayout, MultirestGroup, NoteLayout, PercussionNoteHead, ScoreLayout, SystemLayout, TupletSpan, beam_count,
-    collapse_multirests, dynamic_marks, layout, layout_all, midi_to_stave_pitch, multirest_groups, percussion_piece,
+    ACCIDENTAL_COLUMN, BarLayout, BeamGroup, BeatLayout, HEAD_HALF, LYRIC_FONT, LYRIC_LINES, LYRIC_MAX_CHARS, MultirestGroup, NoteLayout,
+    PercussionNoteHead, ScoreLayout, SystemLayout, TAB_FONT, TupletSpan, WHOLE_HEAD_HALF, accidental_columns, beam_count, collapse_multirests,
+    drawn_step, dynamic_marks, layout, layout_all, midi_to_stave_pitch, multirest_groups, percussion_piece, sorted_notes, step_of, tab_label,
 };
 
 use crate::{Anchor, BarBox, BeatBox, Document, Op, PageSize, ScreenPage, ScreenView, Stroke, TrackStrip, estimate_text_width, take_utf16};
@@ -39,7 +40,6 @@ const MARKS_FREE: f32 = 3.0;
 const TAB_CLEAR: f32 = 4.0;
 const GRAND_STAFF_GAP: f32 = 25.6;
 const TAB_LINE_SPACING: f32 = STAFF_SPACE * 1.5;
-const TAB_FONT: f32 = 11.0;
 /// How far over the top tablature line bends end.
 const BEND_TOP: f32 = STAFF_SPACE * 3.0;
 const BEND_LABEL_ROW: f32 = 6.5;
@@ -65,9 +65,6 @@ const LEDGER_OVERHANG: f32 = 0.9;
 const HEAD_RX: f32 = 4.2;
 const HEAD_RY: f32 = 2.9;
 const HEAD_ANGLE: f32 = -20.0;
-/// Half the width of a head, as tilted, and of a whole note's.
-const HEAD_HALF: f32 = 4.1;
-const WHOLE_HEAD_HALF: f32 = 5.4;
 /// How far the second of two heads a step apart stands right of the first: in a chord, and between two voices.
 const HEAD_NUDGE: f32 = 7.4;
 const VOICE_SHIFT: f32 = 8.6;
@@ -82,18 +79,11 @@ const BEAM_THICKNESS: f32 = 3.2;
 const BEAM_STEP: f32 = 4.86;
 /// From the outermost note, stem or beam to a tuplet bracket.
 const TUPLET_GAP: f32 = 6.0;
-/// Accidentals nearer than this many steps stand in columns, so far apart.
-const ACCIDENTAL_STEPS: i32 = 4;
-const ACCIDENTAL_COLUMN: f32 = 7.4;
 /// How much taller a system with dynamic marks is.
 const DYNAMICS_ROW: f32 = 10.0;
-/// Lyrics rows shown under the tablature, as in the Kotlin screen view, and the distance between their baselines.
-const LYRIC_LINES: usize = 2;
+/// From one lyrics line to the next, and the smallest size a syllable without room is shrunk to.
 const LYRIC_ROW: f32 = 12.0;
-const LYRIC_FONT: f32 = 8.0;
 const LYRIC_MIN_FONT: f32 = 5.5;
-/// The most of one syllable that is drawn, in UTF-16 units.
-const LYRIC_MAX_CHARS: usize = 64;
 /// Room for the track's name when several tracks are shown.
 const HEADING_HEIGHT: f32 = 12.0;
 /// How far a bar's hit box reaches above its first staff.
@@ -1039,11 +1029,6 @@ fn brace(p: &mut Painter, x: f32, top: f32, bottom: f32) {
     }
 }
 
-/// Staff position of a note; a drum sits where the kit map puts it.
-fn step_of(nl: &NoteLayout<'_>) -> i32 {
-    if nl.is_percussion { percussion_piece(nl.midi_pitch).staff_step } else { nl.stave_pitch.staff_step }
-}
-
 fn average_step(notes: impl Iterator<Item = i32>) -> f32 {
     let (sum, n) = notes.fold((0.0f64, 0u32), |(s, n), v| (s + f64::from(v), n + 1));
     #[allow(clippy::cast_possible_truncation)]
@@ -1207,39 +1192,6 @@ fn notation_bar(p: &mut Painter, bar: &BarLayout<'_>, (origin_x, x_scale): (f32,
         };
         staff_voice(p, bar, &drawn, mid, cue);
     }
-}
-
-fn sorted_notes<'b, 'a>(bl: &'b BeatLayout<'a>) -> Vec<&'b NoteLayout<'a>> {
-    let mut notes: Vec<_> = bl.notes.iter().collect();
-    notes.sort_by_key(|n| step_of(n));
-    notes
-}
-
-fn drawn_step(nl: &NoteLayout<'_>) -> i32 {
-    step_of(nl).clamp(-22, 22)
-}
-
-/// The columns, from the heads to the left, of the accidentals of `bl`, which starts together with `others`, from its lowest
-/// note up: for each the first one with room beside the accidentals placed before it.
-fn accidental_columns(others: &[&BeatLayout<'_>], bl: &BeatLayout<'_>) -> Vec<usize> {
-    let mut taken: Vec<Vec<i32>> = Vec::new();
-    let mut place = |nl: &NoteLayout<'_>| {
-        if nl.stave_pitch.accidental == 0 {
-            return 0;
-        }
-        let step = drawn_step(nl);
-        let free = taken.iter().position(|column| !column.iter().any(|s| (1..ACCIDENTAL_STEPS).contains(&(s - step).abs())));
-        let column = free.unwrap_or(taken.len());
-        if free.is_none() {
-            taken.push(Vec::new());
-        }
-        taken[column].push(step);
-        column
-    };
-    for nl in others.iter().flat_map(|b| sorted_notes(b)) {
-        place(nl);
-    }
-    sorted_notes(bl).into_iter().map(place).collect()
 }
 
 /// The highest and lowest y of the heads and stem, or the rest, of each beat drawn so far.
@@ -1931,18 +1883,6 @@ fn vibrato_wave(p: &mut Painter, start: f32, end: f32, y: f32) {
         p.quad([x, y, x + step / 2.0, y + if up { -amp } else { amp }, next, y], COLOR_ACCENT, 0.85);
         x = next;
         up = !up;
-    }
-}
-
-fn tab_label(note: &Note) -> String {
-    if note.is_dead {
-        "x".to_owned()
-    } else if note.is_ghost {
-        format!("({})", note.fret)
-    } else if note.effects.harmonic.is_some() {
-        format!("<{}>", note.fret)
-    } else {
-        note.fret.to_string()
     }
 }
 

@@ -1,17 +1,31 @@
 package com.guitarcraft.export
 
+import com.guitarcraft.layout.ACCIDENTAL_COLUMN
 import com.guitarcraft.layout.BarLayout
 import com.guitarcraft.layout.BeamGroup
 import com.guitarcraft.layout.BeatLayout
+import com.guitarcraft.layout.HEAD_HALF
+import com.guitarcraft.layout.LYRIC_FONT
+import com.guitarcraft.layout.LYRIC_LINES
+import com.guitarcraft.layout.LYRIC_MAX_CHARS
 import com.guitarcraft.layout.NoteLayout
 import com.guitarcraft.layout.PercussionMap
 import com.guitarcraft.layout.PercussionNoteHead
 import com.guitarcraft.layout.ScoreLayout
 import com.guitarcraft.layout.ScoreLayoutEngine
+import com.guitarcraft.layout.TAB_FONT
 import com.guitarcraft.layout.TupletSpan
 import com.guitarcraft.layout.VoiceLayout
+import com.guitarcraft.layout.WHOLE_HEAD_HALF
+import com.guitarcraft.layout.accidentalColumns
+import com.guitarcraft.layout.drawnStep
 import com.guitarcraft.layout.dynamicMarks
+import com.guitarcraft.layout.estimateTextWidth
 import com.guitarcraft.layout.onStaff
+import com.guitarcraft.layout.sortedNotes
+import com.guitarcraft.layout.step
+import com.guitarcraft.layout.tabNoteLabel
+import com.guitarcraft.layout.takeWhole
 import com.guitarcraft.model.BarlineStyle
 import com.guitarcraft.model.Duration
 import com.guitarcraft.model.MasterBar
@@ -495,30 +509,6 @@ internal fun formatCoord(value: Float): String {
     }
 }
 
-internal fun estimateTextWidth(text: String, fontSize: Float, bold: Boolean = false): Float {
-    if (text.isEmpty()) return 0f
-    var units = 0f
-    var i = 0
-    while (i < text.length) {
-        val ch = text[i]
-        if (ch.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
-            units += 0.72f
-            i += 2
-            continue
-        }
-        units += when (ch) {
-            ' ', '.', ',', '\'', '`', '|', ':', ';', '!', 'i', 'l', 'I' -> 0.28f
-            '(', ')', '[', ']', 'f', 'j', 'r', 't', '-', '/' -> 0.35f
-            'M', 'W', 'm', 'w', '@' -> 0.82f
-            in '0'..'9' -> 0.556f
-            in 'A'..'Z' -> if (bold) 0.70f else 0.67f
-            else -> if (bold) 0.56f else 0.53f
-        }
-        i++
-    }
-    return units * fontSize
-}
-
 /** How far above the notes each row of marks over a system stands, from the nearest up, and the [height] of them all. */
 internal data class MarkRows(
     val text: Float,
@@ -606,9 +596,6 @@ private fun List<BeatLayout>.starts(): List<Int> = runningFold(0) { tick, bl -> 
 
 private val BeatLayout.isHollow: Boolean get() = beat.duration == Duration.WHOLE || beat.duration == Duration.HALF
 
-/** Staff position of a note; a drum sits where the kit map puts it. */
-private val NoteLayout.step: Int get() = if (isPercussion) PercussionMap.pieceForMidi(midiPitch).staffStep else stavePitch.staffStep
-
 private fun startTogether(a: BeatLayout, b: BeatLayout, xScale: Float): Boolean = abs(a.xInBar - b.xInBar) * xScale <= 0.5f
 
 internal object ScoreVectorRenderer {
@@ -637,7 +624,6 @@ internal object ScoreVectorRenderer {
     private const val TAB_CLEAR = 4f
     private const val GRAND_STAFF_GAP = 25.6f
     private const val TAB_LINE_SPACING = STAFF_SPACE * 1.5f
-    private const val TAB_FONT = 11f
 
     /** How far over the top tablature line bends end. */
     private const val BEND_TOP = STAFF_SPACE * 3f
@@ -667,10 +653,6 @@ internal object ScoreVectorRenderer {
     private const val HEAD_RY = 2.9f
     private const val HEAD_ANGLE = -20f
 
-    /** Half the width of a head, as tilted, and of a whole note's. */
-    private const val HEAD_HALF = 4.1f
-    private const val WHOLE_HEAD_HALF = 5.4f
-
     /** How far the second of two heads a step apart stands right of the first: in a chord, and between two voices. */
     private const val HEAD_NUDGE = 7.4f
     private const val VOICE_SHIFT = 8.6f
@@ -690,10 +672,6 @@ internal object ScoreVectorRenderer {
     /** From the outermost note, stem or beam to a tuplet bracket. */
     private const val TUPLET_GAP = 6f
 
-    /** Accidentals nearer than this many steps stand in columns, so far apart. */
-    private const val ACCIDENTAL_STEPS = 4
-    private const val ACCIDENTAL_COLUMN = 7.4f
-
     private val TREBLE_CLEF = listOf(
         floatArrayOf(1.3f, 1.32f, -0.45f, 0.62f, -0.3f, 0.7f, 0.82f, 1.5f, 0.84f),
         floatArrayOf(2f, 1.5f, 0.84f, 2.85f, 0.84f, 2.8f, -0.95f, 1.5f, -0.95f),
@@ -711,12 +689,9 @@ internal object ScoreVectorRenderer {
     /** How much taller a system with dynamic marks is. */
     private const val DYNAMICS_ROW = 10f
 
-    /** Lyrics lines shown under the tablature, the distance between their baselines and the most of one syllable that is drawn. */
-    private const val LYRIC_LINES = 2
+    /** From one lyrics line to the next, and the smallest size a syllable without room is shrunk to. */
     private const val LYRIC_ROW = 12f
-    private const val LYRIC_FONT = 8f
     private const val LYRIC_MIN_FONT = 5.5f
-    private const val LYRIC_MAX_CHARS = 64
 
     private const val FOOTER_BOTTOM_PAD = 50f
 
@@ -1108,9 +1083,6 @@ internal object ScoreVectorRenderer {
             }
         }
     }
-
-    /** The first [count] characters, without half of a surrogate pair at the end. */
-    private fun String.takeWhole(count: Int): String = take(count).let { if (length > count && it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
 
     private fun drawSystemClefAndTabLabel(
         canvas: ScoreCanvas,
@@ -1539,28 +1511,6 @@ internal object ScoreVectorRenderer {
             )
             drawStaffVoice(canvas, drawn, notationMid, bar.masterBar.keySignature < 0, layout)
         }
-    }
-
-    private fun BeatLayout.sortedNotes(): List<NoteLayout> = notes.sortedBy { it.step }
-
-    private val NoteLayout.drawnStep: Int get() = step.coerceIn(-22, 22)
-
-    /**
-     * The columns, from the heads to the left, of the accidentals of the last of [beats], which start together, from its lowest
-     * note up: for each the first one with room beside the accidentals placed before it.
-     */
-    private fun accidentalColumns(beats: List<BeatLayout>): List<Int> {
-        val columns = mutableListOf<MutableList<Int>>()
-        return beats.map { bl ->
-            bl.sortedNotes().map { nl ->
-                if (nl.stavePitch.accidental == 0) return@map 0
-                val free = columns.indexOfFirst { taken -> taken.none { abs(it - nl.drawnStep) in 1 until ACCIDENTAL_STEPS } }
-                val column = if (free >= 0) free else columns.size
-                if (free < 0) columns.add(mutableListOf())
-                columns[column].add(nl.drawnStep)
-                column
-            }
-        }.last()
     }
 
     /**
@@ -2029,7 +1979,7 @@ internal object ScoreVectorRenderer {
             val note = nl.note
             if (note.string !in 1..stringCount) continue
             val ny = tabTop + (note.string - 1) * TAB_LINE_SPACING
-            val label = formatTabNoteLabel(note)
+            val label = tabNoteLabel(note)
             val labelW = estimateTextWidth(label, TAB_FONT)
             val noteHalf = labelW / 2f + 1.5f
             val maskW = labelW + 3.8f
@@ -2285,7 +2235,7 @@ internal object ScoreVectorRenderer {
     }
 
     /** From the middle of a fret number to where lines and curves beside it start. */
-    private fun noteHalfWidth(note: Note): Float = estimateTextWidth(formatTabNoteLabel(note), TAB_FONT) / 2f + 1.5f
+    private fun noteHalfWidth(note: Note): Float = estimateTextWidth(tabNoteLabel(note), TAB_FONT) / 2f + 1.5f
 
     /** The note on [stringNumber] in the beat of the same voice before or after this one, in this bar or the next one over. */
     private fun findAdjacentBeatNote(
@@ -2310,13 +2260,6 @@ internal object ScoreVectorRenderer {
             return matching to (MARGIN_X + (adjBar.x + adjBeat.xInBar) * xScale + 4.5f * xScale + tabShift(adjBar, voiceIndex, adjBeat, matching, xScale))
         }
         return null
-    }
-
-    private fun formatTabNoteLabel(note: Note): String = when {
-        note.isDead -> "x"
-        note.isGhost -> "(${note.fret})"
-        note.effects.harmonic != null -> "<${note.fret}>"
-        else -> note.fret.toString()
     }
 
     private fun bendLabel(note: Note): String? = note.effects.bendPoints.maxOfOrNull { it.value }?.let { formatBendValue(it) }

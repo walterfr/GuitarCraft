@@ -5,6 +5,7 @@ import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.Duration
+import com.guitarcraft.model.LyricLine
 import com.guitarcraft.model.MasterBar
 import com.guitarcraft.model.Note
 import com.guitarcraft.model.Score
@@ -266,5 +267,19 @@ class ScoreLayoutEngineTest {
                 assertTrue(bassLayout.useBassClef, "Expected bass clef for Californication Bass track")
             }
         }
+    }
+
+    @Test
+    fun crowdedSyllablesStandApartWithinABarAndAcrossBarlines() {
+        val words = "Through strength and wander strange ly through crowd ed thought less dream while hound thought less".split(" ")
+        val eighths = Voice(List(8) { Beat(duration = Duration.EIGHTH, notes = listOf(Note(string = 1, fret = 1))) })
+        val track = Track(index = 0, name = "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = listOf(Bar(0, listOf(eighths)), Bar(1, listOf(eighths))))
+        fun starts(track: Track) = ScoreLayoutEngine().layout(Score(masterBars = List(2) { MasterBar(index = it) }, tracks = listOf(track)), track)
+            .systems.flatMap { it.bars }.flatMap { bar -> bar.beats.map { bar.x + it.xInBar } }
+        val sung = starts(track.copy(lyrics = listOf(LyricLine(0, words.joinToString(" ")))))
+        // The size of the screen, the largest there is.
+        fun clear(starts: List<Float>, i: Int) = starts[i + 1] < starts[i] || starts[i] + estimateTextWidth(words[i], 10f) < starts[i + 1]
+        assertTrue((0 until 15).all { clear(sung, it) }, "$sung")
+        assertFalse((0 until 15).all { clear(starts(track), it) }, "without the words the beats are nearer")
     }
 }

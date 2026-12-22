@@ -1,5 +1,6 @@
 package com.guitarcraft.export
 
+import com.guitarcraft.layout.estimateTextWidth
 import com.guitarcraft.model.Score
 
 /**

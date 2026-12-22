@@ -285,7 +285,7 @@ No third-party score files are checked in (`fixtures/` holds only a README and c
 | `gpx_band.gpx` | GPX BCFZ | 4 | 15 | Drums + Bass + bends/slides/ties/tuplets | same |
 | `gpx_band_uncompressed.gpx` | GPX BCFS | 3 | 12 | raw BCFS path | same |
 
-Hand-written samples live in `fixtures/formats/` (JSON tab, MusicXML; `json_voices.json` has voices 1 to 4 and dynamics). `fixtures/dumps/` holds reference JSON, notation layouts and export hashes for every fixture and sample; `ScoreDumpTest` fails when they are stale, and `GUITARCRAFT_WRITE_DUMPS=1` set while running `:core:jvmTest` regenerates them (review the diff). The Rust tests compare against the same files.
+Hand-written samples live in `fixtures/formats/` (JSON tab, MusicXML; `json_voices.json` has voices 1 to 4 and dynamics, `musicxml_crowded.musicxml` crowded lyrics and grace notes). `fixtures/dumps/` holds reference JSON, notation layouts and export hashes for every fixture and sample; `ScoreDumpTest` fails when they are stale, and `GUITARCRAFT_WRITE_DUMPS=1` set while running `:core:jvmTest` regenerates them (review the diff). The Rust tests compare against the same files.
 
 Why generated: the Craft clean-room standard asks for test media made in code; a third-party file may only be committed with a known open licence. Earlier real-song tabs were removed from the tree (they remain in git history).
 

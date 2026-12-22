@@ -3,10 +3,9 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 mod page;
-mod text;
 
+pub use guitarcraft_notation::{estimate_text_width, take_utf16};
 pub use page::{COLOR_TEXT, PAGE_SCALE, note_head, render, render_screen};
-pub use text::{estimate_text_width, take_utf16};
 
 /// Print page sizes in points (72 to the inch).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
