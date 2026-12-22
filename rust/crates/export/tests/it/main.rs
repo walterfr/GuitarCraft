@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use guitarcraft_export::{write_ascii, write_pdf, write_png, write_png_scaled, write_svg};
 use guitarcraft_formats::load;
 use guitarcraft_model::{Bar, Beat, LyricLine, MasterBar, Note, Score, Track, Voice};
-use guitarcraft_render::{Op, PageSize, render, render_annotated};
+use guitarcraft_render::{Op, PageSize, render};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 use sha2::{Digest, Sha256};
 
@@ -134,7 +134,7 @@ fn quarters(bars: &[&[&[(i32, i32)]]]) -> Score {
 }
 
 fn page(score: &Score) -> Vec<Op> {
-    render_annotated(score, 0, true, PageSize::A4).pages.remove(0)
+    render(score, 0, true, PageSize::A4).pages.remove(0)
 }
 
 /// Text `wanted`, by x and baseline.

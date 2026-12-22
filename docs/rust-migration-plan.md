@@ -172,7 +172,7 @@ Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose 
 
 **Open:**
 - Bravura is loaded from `CRAFT_FONTS_DIR` (`fonts.rs`) but not drawn (`storytold/craft-fonts#84`).
-- SVG and PDF (both apps) leave out lyrics, grace notes, fingerings and the drum staff; the Rust screen, PNG and print draw lyrics, grace notes and fingerings. The `.txt` tab export merges voices 1 to 4, the lowest voice winning a shared string.
+- SVG, PDF (both apps), the Rust screen, PNG and print share one drawing, with lyrics, grace notes, fingerings and the drum staff. The `.txt` tab export merges voices 1 to 4, the lowest voice winning a shared string.
 - Code signing; Narrator and keyboard audit; macOS and Linux checks (playback, packages, app).
 - `craft-i18n` TSV migration (the pt-BR catalog is still in `apps/guitarcraft/i18n/`), new-app RFC in `craft-contrib` (Phase 7), Phase 9 Kotlin sunset.
 - Android: Kotlin app on maintenance (D1 = a).
