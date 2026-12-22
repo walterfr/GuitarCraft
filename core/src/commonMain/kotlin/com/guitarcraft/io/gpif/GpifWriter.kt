@@ -384,9 +384,9 @@ class GpifWriter {
                     BarDirection.DC -> sb.append("        <Jump>DaCapo</Jump>\n")
                     BarDirection.DC_AL_FINE -> sb.append("        <Jump>DaCapoAlFine</Jump>\n")
                     BarDirection.DC_AL_CODA -> sb.append("        <Jump>DaCapoAlCoda</Jump>\n")
-                    BarDirection.DS -> sb.append("        <Jump>DalSegno</Jump>\n")
-                    BarDirection.DS_AL_CODA -> sb.append("        <Jump>DalSegnoAlCoda</Jump>\n")
-                    BarDirection.DS_AL_FINE -> sb.append("        <Jump>DalSegnoAlFine</Jump>\n")
+                    BarDirection.DS -> sb.append("        <Jump>DaSegno</Jump>\n")
+                    BarDirection.DS_AL_CODA -> sb.append("        <Jump>DaSegnoAlCoda</Jump>\n")
+                    BarDirection.DS_AL_FINE -> sb.append("        <Jump>DaSegnoAlFine</Jump>\n")
                 }
             }
             sb.append("      </Directions>\n")

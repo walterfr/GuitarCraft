@@ -332,9 +332,9 @@ fn direction_xml(direction: BarDirection) -> &'static str {
         BarDirection::Dc => "<Jump>DaCapo</Jump>",
         BarDirection::DcAlFine => "<Jump>DaCapoAlFine</Jump>",
         BarDirection::DcAlCoda => "<Jump>DaCapoAlCoda</Jump>",
-        BarDirection::Ds => "<Jump>DalSegno</Jump>",
-        BarDirection::DsAlCoda => "<Jump>DalSegnoAlCoda</Jump>",
-        BarDirection::DsAlFine => "<Jump>DalSegnoAlFine</Jump>",
+        BarDirection::Ds => "<Jump>DaSegno</Jump>",
+        BarDirection::DsAlCoda => "<Jump>DaSegnoAlCoda</Jump>",
+        BarDirection::DsAlFine => "<Jump>DaSegnoAlFine</Jump>",
     }
 }
 

@@ -199,9 +199,11 @@ class GpifTrackFormTest {
         val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = listOf(Bar(0, listOf(Voice(listOf(chord))))))
         val jumps = setOf(BarDirection.DC_AL_CODA, BarDirection.DS, BarDirection.DS_AL_CODA, BarDirection.DS_AL_FINE)
         val written = GpifWriter().write(Score(masterBars = listOf(MasterBar(0, directions = jumps)), tracks = listOf(track))).decodeToString()
+        // Guitar Pro 8 prints nothing for "DalSegno", which older GuitarCraft files have.
+        assertTrue("DalSegno" !in written)
         for (set in listOf("ChordCollection", "DiagramWorkingSet", "ChordWorkingSet")) {
             for (jump in listOf("DalSegno", "DaSegno")) {
-                val score = GpifReader().read(written.replace("ChordCollection", set).replace("DalSegno", jump).encodeToByteArray())
+                val score = GpifReader().read(written.replace("ChordCollection", set).replace("DaSegno", jump).encodeToByteArray())
                 assertEquals(jumps, score.masterBars[0].directions)
                 assertEquals("Em", score.tracks[0].bars[0].voices[0].beats[0].chordName, set)
             }

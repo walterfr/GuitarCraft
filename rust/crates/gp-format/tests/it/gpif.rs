@@ -107,8 +107,10 @@ fn both_jump_spellings_and_chord_working_sets_are_read() {
     let mut score = one_track(Track { strings: vec![64, 59], bars, ..Track::default() }, 1);
     score.master_bars[0].directions = jumps.clone();
     let gpif = write_gpif(&score);
-    for set in ["ChordCollection", "DiagramWorkingSet", "ChordWorkingSet"] {
-        let read = read_gpif(gpif.replace("ChordCollection", set).replace("DalSegno", "DaSegno").as_bytes()).unwrap();
+    // Guitar Pro 8 prints nothing for "DalSegno", which older GuitarCraft files have.
+    assert!(!gpif.contains("DalSegno"));
+    for (set, jump) in [("ChordCollection", "DaSegno"), ("DiagramWorkingSet", "DalSegno"), ("ChordWorkingSet", "DaSegno")] {
+        let read = read_gpif(gpif.replace("ChordCollection", set).replace("DaSegno", jump).as_bytes()).unwrap();
         assert_eq!(read.master_bars[0].directions, jumps);
         assert_eq!(read.tracks[0].bars[0].voices[0].beats[0].chord_name.as_deref(), Some("Em"), "{set}");
     }
