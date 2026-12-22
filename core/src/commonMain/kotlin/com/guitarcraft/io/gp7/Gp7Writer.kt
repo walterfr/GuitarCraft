@@ -10,10 +10,12 @@ import com.guitarcraft.model.Score
 class Gp7Writer {
     private companion object {
         /**
-         * A stylesheet with one entry: a count, the length of the name, the name, the type (0, a flag) and the value (off).
-         * Without a stylesheet Guitar Pro 8 shows no dynamics.
+         * A stylesheet: the number of entries, then for each the length of its name, the name, the type (0, a flag) and the value.
+         * Without a stylesheet Guitar Pro 8 shows no dynamics; with one it needs the two bold flags to keep its usual look.
          */
-        val SHOW_DYNAMICS = "StandardNotation/hideDynamics".let { "\u0000\u0000\u0000\u0001${it.length.toChar()}$it\u0000\u0000" }.encodeToByteArray()
+        val SHOW_DYNAMICS = listOf("Global/Font/Artist/bold" to 1, "Global/Font/Tempo/bold" to 1, "StandardNotation/hideDynamics" to 0)
+            .let { flags -> flags.joinToString("", "\u0000\u0000\u0000${flags.size.toChar()}") { (name, on) -> "${name.length.toChar()}$name\u0000${on.toChar()}" } }
+            .encodeToByteArray()
     }
 
     fun write(score: Score): ByteArray {

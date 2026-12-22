@@ -90,8 +90,9 @@ class Gp7WriterTest {
             return readZipEntry(Gp7Writer().write(Score(masterBars = listOf(MasterBar(0)), tracks = listOf(track))), "Content/BinaryStylesheet")
         }
         assertEquals(null, stylesheet(95, 95))
-        val key = "StandardNotation/hideDynamics".encodeToByteArray()
-        assertContentEquals(byteArrayOf(0, 0, 0, 1, key.size.toByte()) + key + byteArrayOf(0, 0), stylesheet(95, 47))
+        fun flag(name: String, on: Byte) = byteArrayOf(name.length.toByte()) + name.encodeToByteArray() + byteArrayOf(0, on)
+        val flags = flag("Global/Font/Artist/bold", 1) + flag("Global/Font/Tempo/bold", 1) + flag("StandardNotation/hideDynamics", 0)
+        assertContentEquals(byteArrayOf(0, 0, 0, 3) + flags, stylesheet(95, 47))
     }
 
     @Test
