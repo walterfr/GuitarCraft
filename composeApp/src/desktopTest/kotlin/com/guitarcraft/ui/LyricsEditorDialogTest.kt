@@ -30,6 +30,7 @@ class LyricsEditorDialogTest {
         onNodeWithText("Salvar").performClick()
         waitForIdle()
 
-        assertEquals(listOf(LyricLine(4, "la la")), saved)
+        // The blanks before the first syllable skip notes; those after the last mean nothing.
+        assertEquals(listOf(LyricLine(4, "  la la")), saved)
     }
 }
