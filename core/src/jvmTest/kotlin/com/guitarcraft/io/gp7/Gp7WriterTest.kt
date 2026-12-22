@@ -612,12 +612,12 @@ class Gp7WriterTest {
             (0 until accidentalNodes.length).map { accidentalNodes.item(it).textContent.trim() },
         )
 
-        val lyricsNodes = doc.getElementsByTagName("Lyrics")
-        assertEquals(1, lyricsNodes.length)
-        val lyricsEl = lyricsNodes.item(0) as Element
+        val lyricsNodes = doc.getElementsByTagName("Lyrics").let { all -> (0 until all.length).map { all.item(it) as Element } }
+        val lyricsEl = lyricsNodes.single { it.parentNode.nodeName == "Track" }
+        assertTrue(lyricsNodes.any { it.parentNode.nodeName == "Beat" })
         assertEquals("true", lyricsEl.getAttribute("dispatched"))
         val lineNodes = lyricsEl.getElementsByTagName("Line")
-        assertEquals(2, lineNodes.length)
+        assertEquals(5, lineNodes.length)
         assertEquals(
             "La-la <test> & more",
             (lineNodes.item(0) as Element).getElementsByTagName("Text").item(0).textContent,

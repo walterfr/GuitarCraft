@@ -7,7 +7,8 @@ use std::fmt::Write;
 use craft_xml::esc_attr;
 use guitarcraft_model::{
     Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BeatEffects, BendPoint, BrushDirection, Duration, ForcedAccidental, HarmonicType,
-    LeftHandFinger, MasterBar, Note, NoteEffects, PickStroke, RightHandFinger, Score, SlideType, Track, TripletFeel, Tuplet, dynamic_name,
+    LeftHandFinger, LyricLine, MasterBar, Note, NoteEffects, PickStroke, RightHandFinger, Score, SlideType, Track, TripletFeel, Tuplet, dynamic_name,
+    lyric_syllables_by_beat,
 };
 
 use crate::gpif_drums;
@@ -23,6 +24,10 @@ type ChordIds<'a> = HashMap<&'a str, usize>;
 /// Where a note is in its track: master bar, voice, beat, note.
 type NoteAt = (usize, usize, usize, usize);
 const MAX_VOICES: usize = 4;
+/// Files of Guitar Pro have this many lyrics lines in every track and beat with lyrics, empty ones too.
+const LYRIC_LINES: usize = 5;
+/// The syllables of a lyrics line, by master bar and beat of voice 1.
+type Syllables<'a> = HashMap<(usize, usize), &'a str>;
 
 pub fn write_gpif(score: &Score) -> String {
     let chords: Vec<_> = score.tracks.iter().map(chord_names).collect();
@@ -38,10 +43,15 @@ pub fn write_gpif(score: &Score) -> String {
 
     let chord_ids: Vec<ChordIds<'_>> = chords.iter().map(|names| names.iter().enumerate().map(|(id, name)| (*name, id)).collect()).collect();
     let links: Vec<_> = score.tracks.iter().map(|track| NoteLinks::of(track, score.master_bars.len())).collect();
+    let syllables_of = |track| -> Vec<Syllables<'_>> {
+        let track: &Track = track;
+        track.lyrics.iter().map(|line| lyric_syllables_by_beat(track, line).into_iter().collect()).collect()
+    };
+    let lyrics: Vec<_> = score.tracks.iter().map(syllables_of).collect();
     let mut body = Body::default();
     for (i, master) in score.master_bars.iter().enumerate() {
-        let tracks = score.tracks.iter().zip(chord_ids.iter().zip(&links));
-        let bars: Vec<_> = tracks.map(|(track, (chords, links))| body.bar(i, &TrackContext { track, chords, links })).collect();
+        let tracks = score.tracks.iter().zip(chord_ids.iter().zip(&links)).zip(&lyrics);
+        let bars: Vec<_> = tracks.map(|((track, (chords, links)), lyrics)| body.bar(i, &TrackContext { track, chords, links, lyrics })).collect();
         master_bar(&mut out, master, &bars);
     }
     out.push_str("  </MasterBars>\n");
@@ -197,19 +207,22 @@ fn write_track(out: &mut String, i: usize, track: &Track, program: i32, chords: 
         out,
         "      <GeneralMidi table=\"{table}\"><Program>{program}</Program><Port>0</Port><PrimaryChannel>{channel}</PrimaryChannel><SecondaryChannel>{effect_channel}</SecondaryChannel></GeneralMidi>"
     );
+    // "Dispatched": the beats have the syllables too (`Body::beat`).
+    if !track.lyrics.is_empty() {
+        line!(out, "      <Lyrics dispatched=\"true\">");
+        let empty = LyricLine { start_bar: 0, text: String::new() };
+        let padding = LYRIC_LINES.saturating_sub(track.lyrics.len());
+        for lyric in track.lyrics.iter().chain(std::iter::repeat_n(&empty, padding)) {
+            line!(out, "        <Line>\n          <Text>{}</Text>", cdata(&lyric.text));
+            line!(out, "          <Offset>{}</Offset>\n        </Line>", lyric.start_bar);
+        }
+        line!(out, "      </Lyrics>");
+    }
     // Low to high here, high to low in the model.
     let tuning = ids(track.strings.iter().rev());
     let properties = track_properties(track, &tuning, chords);
     if !properties.is_empty() {
         line!(out, "      <Properties>\n{properties}      </Properties>");
-    }
-    if !track.lyrics.is_empty() {
-        line!(out, "      <Lyrics dispatched=\"true\">");
-        for lyric in &track.lyrics {
-            line!(out, "        <Line>\n          <Text>{}</Text>", cdata(&lyric.text));
-            line!(out, "          <Offset>{}</Offset>\n        </Line>", lyric.start_bar);
-        }
-        line!(out, "      </Lyrics>");
     }
     let fx = track.fx;
     if fx != Default::default() {
@@ -343,6 +356,8 @@ struct TrackContext<'a> {
     track: &'a Track,
     chords: &'a ChordIds<'a>,
     links: &'a NoteLinks,
+    /// One for each lyrics line.
+    lyrics: &'a [Syllables<'a>],
 }
 
 fn next(counter: &mut usize) -> usize {
@@ -442,9 +457,23 @@ impl Body {
         if !notes.is_empty() {
             line!(out, "      <Notes>{}</Notes>", ids(notes));
         }
+        if voice == 0 {
+            write_syllables(out, context.lyrics, (master_bar, i));
+        }
         line!(out, "    </Beat>");
         id
     }
+}
+
+fn write_syllables(out: &mut String, lyrics: &[Syllables<'_>], at: (usize, usize)) {
+    if !lyrics.iter().any(|line| line.contains_key(&at)) {
+        return;
+    }
+    line!(out, "      <Lyrics>");
+    for i in 0..lyrics.len().max(LYRIC_LINES) {
+        line!(out, "        <Line>{}</Line>", cdata(lyrics.get(i).and_then(|line| line.get(&at)).copied().unwrap_or_default()));
+    }
+    line!(out, "      </Lyrics>");
 }
 
 fn dots(beat: &Beat) -> u8 {

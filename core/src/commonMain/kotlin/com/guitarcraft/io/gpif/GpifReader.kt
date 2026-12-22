@@ -281,9 +281,9 @@ class GpifReader {
                 "dacoda", "dadoppiacoda", "tocoda" -> result.add(BarDirection.TO_CODA)
                 "dacapo" -> result.add(BarDirection.DC)
                 "dacapoalfine" -> result.add(BarDirection.DC_AL_FINE)
-                "dalsegno" -> result.add(BarDirection.DS)
-                "dalsegnoalcoda" -> result.add(BarDirection.DS_AL_CODA)
-                "dalsegnoalfine" -> result.add(BarDirection.DS_AL_FINE)
+                "dalsegno", "dasegno" -> result.add(BarDirection.DS)
+                "dalsegnoalcoda", "dasegnoalcoda" -> result.add(BarDirection.DS_AL_CODA)
+                "dalsegnoalfine", "dasegnoalfine" -> result.add(BarDirection.DS_AL_FINE)
             }
         }
         return result
@@ -329,7 +329,7 @@ class GpifReader {
             val fretCount = props["FretCount"]?.childText("Number")?.toIntOrNull() ?: 24
 
             val chordMap = mutableMapOf<String, String>()
-            for (collName in listOf("DiagramCollection", "ChordCollection")) {
+            for (collName in listOf("DiagramWorkingSet", "ChordWorkingSet", "DiagramCollection", "ChordCollection")) {
                 val items = props[collName]?.child("Items")?.children("Item").orEmpty()
                 for (item in items) {
                     val id = item.attr("id") ?: continue
