@@ -441,6 +441,7 @@
 	to_coda	Para a coda
 	dc	D.C.
 	dc_al_fine	D.C. al fine
+	dc_al_coda	D.C. al coda
 	ds	D.S.
 	ds_al_coda	D.S. al coda
 	ds_al_fine	D.S. al fine

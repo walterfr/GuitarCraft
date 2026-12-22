@@ -18,6 +18,7 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.3` mark the Rust app's pre-releases (work
 - **Track bar (Rust):** the Tracks page (`F8`) replaces the global view and the mixer: a row per track with visibility, mute, solo and volume, and a cell per bar in the track's colour, with section names, drag and keyboard selection of whole bars, and tracks hidden or shown in the multi-track score.
 - **Rust `guitarcraft-cli`:** `dump-score`, `info`, `convert` (`.gp .musicxml .mid .wav .txt .svg .pdf .png`), `commands`, `edit`, `play`, `mcp` and `--version`.
 - **Lyrics and drums on paper (Kotlin):** PNG and print draw two lines of lyrics under the tablature, and printed drum tracks have their staff above the tablature, as on screen.
+- **D.C. al Coda (Kotlin and Rust):** a bar direction like the other jumps, on the score, in playback and in `.gp`, `.gpx` and MusicXML files; the readers dropped it.
 
 ### Changed
 - **SVG and PDF (Kotlin and Rust):** show lyrics under the tablature, grace notes, fingerings and the drum staff, as the Rust score view and PNG do.

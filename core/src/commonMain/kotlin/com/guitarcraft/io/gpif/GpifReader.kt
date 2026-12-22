@@ -281,6 +281,7 @@ class GpifReader {
                 "dacoda", "dadoppiacoda", "tocoda" -> result.add(BarDirection.TO_CODA)
                 "dacapo" -> result.add(BarDirection.DC)
                 "dacapoalfine" -> result.add(BarDirection.DC_AL_FINE)
+                "dacapoalcoda" -> result.add(BarDirection.DC_AL_CODA)
                 "dalsegno", "dasegno" -> result.add(BarDirection.DS)
                 "dalsegnoalcoda", "dasegnoalcoda" -> result.add(BarDirection.DS_AL_CODA)
                 "dalsegnoalfine", "dasegnoalfine" -> result.add(BarDirection.DS_AL_FINE)

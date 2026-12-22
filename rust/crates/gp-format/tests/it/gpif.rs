@@ -101,7 +101,7 @@ fn directions_come_back_targets_first_in_file_order() {
 
 #[test]
 fn both_jump_spellings_and_chord_working_sets_are_read() {
-    let jumps = vec![BarDirection::Ds, BarDirection::DsAlCoda, BarDirection::DsAlFine];
+    let jumps = vec![BarDirection::DcAlCoda, BarDirection::Ds, BarDirection::DsAlCoda, BarDirection::DsAlFine];
     let chord = Beat { chord_name: Some("Em".into()), ..beat(Note::default()) };
     let bars = vec![Bar { master_bar_index: 0, voices: vec![Voice { beats: vec![chord] }] }];
     let mut score = one_track(Track { strings: vec![64, 59], bars, ..Track::default() }, 1);

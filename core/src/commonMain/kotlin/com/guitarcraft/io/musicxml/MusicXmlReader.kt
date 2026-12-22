@@ -713,6 +713,7 @@ class MusicXmlReader {
             "to coda" -> BarDirection.TO_CODA
             "d.c.", "da capo" -> BarDirection.DC
             "d.c. al fine", "da capo al fine" -> BarDirection.DC_AL_FINE
+            "d.c. al coda", "da capo al coda" -> BarDirection.DC_AL_CODA
             "d.s.", "dal segno" -> BarDirection.DS
             "d.s. al coda", "dal segno al coda" -> BarDirection.DS_AL_CODA
             "d.s. al fine", "dal segno al fine" -> BarDirection.DS_AL_FINE

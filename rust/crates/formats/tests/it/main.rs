@@ -122,9 +122,9 @@ fn the_loader_refuses_what_it_does_not_know() {
 #[test]
 fn musicxml_directions_keep_their_order() {
     let mut score = load(&fixtures()[0].bytes).unwrap();
-    score.master_bars[1].directions = vec![BarDirection::Fine, BarDirection::Segno];
+    score.master_bars[1].directions = vec![BarDirection::Fine, BarDirection::Segno, BarDirection::DcAlCoda];
     let read = read_musicxml(write_musicxml(&score).as_bytes()).unwrap();
-    assert_eq!(read.master_bars[1].directions, [BarDirection::Fine, BarDirection::Segno]);
+    assert_eq!(read.master_bars[1].directions, [BarDirection::Fine, BarDirection::Segno, BarDirection::DcAlCoda]);
 }
 
 #[test]

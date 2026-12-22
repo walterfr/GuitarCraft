@@ -91,7 +91,7 @@ class GpifTrackFormTest {
     fun readsBothJumpSpellingsAndChordWorkingSets() {
         val chord = Beat(chordName = "Em", notes = listOf(Note(string = 1, fret = 0)))
         val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = listOf(Bar(0, listOf(Voice(listOf(chord))))))
-        val jumps = setOf(BarDirection.DS, BarDirection.DS_AL_CODA, BarDirection.DS_AL_FINE)
+        val jumps = setOf(BarDirection.DC_AL_CODA, BarDirection.DS, BarDirection.DS_AL_CODA, BarDirection.DS_AL_FINE)
         val written = GpifWriter().write(Score(masterBars = listOf(MasterBar(0, directions = jumps)), tracks = listOf(track))).decodeToString()
         for (set in listOf("ChordCollection", "DiagramWorkingSet", "ChordWorkingSet")) {
             for (jump in listOf("DalSegno", "DaSegno")) {

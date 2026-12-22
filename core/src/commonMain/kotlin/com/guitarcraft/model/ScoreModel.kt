@@ -51,6 +51,7 @@ enum class BarDirection(val symbol: String, val label: String) {
     TO_CODA("To 𝄌", "To Coda"),
     DC("D.C.", "Da Capo"),
     DC_AL_FINE("D.C. al Fine", "D.C. al Fine"),
+    DC_AL_CODA("D.C. al Coda", "D.C. al Coda"),
     DS("D.S.", "Dal Segno"),
     DS_AL_CODA("D.S. al Coda", "D.S. al Coda"),
     DS_AL_FINE("D.S. al Fine", "D.S. al Fine"),

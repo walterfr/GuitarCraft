@@ -174,6 +174,15 @@ fn dc_al_fine_jumps_to_start_and_stops_at_fine() {
 }
 
 #[test]
+fn dc_al_coda_plays_from_the_start_and_leaves_for_the_coda() {
+    let mut bars = master_bars(5);
+    bars[1].directions = vec![BarDirection::ToCoda];
+    bars[2].directions = vec![BarDirection::DcAlCoda];
+    bars[4].directions = vec![BarDirection::Coda];
+    assert_eq!(expand_play_order(&bars), [0, 1, 2, 0, 1, 4]);
+}
+
+#[test]
 fn beat_automation_emits_tempo_change_and_scales_note_velocity() {
     let loud = |fret| Note { dynamic: 100, ..note(1, fret) };
     let beats = vec![

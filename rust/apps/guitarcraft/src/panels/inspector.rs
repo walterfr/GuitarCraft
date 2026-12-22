@@ -22,12 +22,13 @@ const BARLINES: [(BarlineStyle, &str); 5] = [
     (BarlineStyle::Invisible, "Invisible"),
 ];
 const TRIPLET_FEELS: [(TripletFeel, &str); 3] = [(TripletFeel::None, "None"), (TripletFeel::Eighth, "Eighth"), (TripletFeel::Sixteenth, "Sixteenth")];
-const DIRECTIONS: [BarDirection; 9] = [
+const DIRECTIONS: [BarDirection; 10] = [
     BarDirection::Segno,
     BarDirection::Coda,
     BarDirection::ToCoda,
     BarDirection::Dc,
     BarDirection::DcAlFine,
+    BarDirection::DcAlCoda,
     BarDirection::Ds,
     BarDirection::DsAlCoda,
     BarDirection::DsAlFine,

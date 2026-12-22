@@ -339,6 +339,13 @@ class ScoreSequencerTest {
     }
 
     @Test
+    fun dcAlCodaPlaysFromTheStartAndLeavesForTheCoda() {
+        val marks = mapOf(1 to BarDirection.TO_CODA, 2 to BarDirection.DC_AL_CODA, 4 to BarDirection.CODA)
+        val masterBars = List(5) { MasterBar(it, directions = setOfNotNull(marks[it])) }
+        assertEquals(listOf(0, 1, 2, 0, 1, 4), sequencer.expandPlayOrder(masterBars))
+    }
+
+    @Test
     fun beatAutomationEmitsTempoChangeAndScalesNoteVelocity() {
         val track = Track(
             index = 0,

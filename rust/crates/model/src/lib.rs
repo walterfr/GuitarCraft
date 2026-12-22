@@ -73,6 +73,7 @@ pub enum BarDirection {
     ToCoda,
     Dc,
     DcAlFine,
+    DcAlCoda,
     Ds,
     DsAlCoda,
     DsAlFine,
@@ -82,11 +83,12 @@ pub enum BarDirection {
 impl BarDirection {
     /// What the score shows.
     pub fn symbol(self) -> &'static str {
-        ["\u{1D10B}", "\u{1D10C}", "To \u{1D10C}", "D.C.", "D.C. al Fine", "D.S.", "D.S. al Coda", "D.S. al Fine", "Fine"][self as usize]
+        ["\u{1D10B}", "\u{1D10C}", "To \u{1D10C}", "D.C.", "D.C. al Fine", "D.C. al Coda", "D.S.", "D.S. al Coda", "D.S. al Fine", "Fine"]
+            [self as usize]
     }
 
     pub fn label(self) -> &'static str {
-        ["Segno", "Coda", "To Coda", "Da Capo", "D.C. al Fine", "Dal Segno", "D.S. al Coda", "D.S. al Fine", "Fine"][self as usize]
+        ["Segno", "Coda", "To Coda", "Da Capo", "D.C. al Fine", "D.C. al Coda", "Dal Segno", "D.S. al Coda", "D.S. al Fine", "Fine"][self as usize]
     }
 }
 

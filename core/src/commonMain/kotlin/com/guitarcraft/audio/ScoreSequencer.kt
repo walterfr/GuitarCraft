@@ -699,7 +699,7 @@ class ScoreSequencer {
 
             if (!hasJumped && jumpCount < maxJumps) {
                 val jumpTarget = when {
-                    BarDirection.DC in dirs || BarDirection.DC_AL_FINE in dirs -> 0
+                    BarDirection.DC in dirs || BarDirection.DC_AL_FINE in dirs || BarDirection.DC_AL_CODA in dirs -> 0
                     BarDirection.DS in dirs || BarDirection.DS_AL_CODA in dirs || BarDirection.DS_AL_FINE in dirs -> {
                         val segnoIdx = masterBars.indexOfFirst { BarDirection.SEGNO in it.directions }
                         if (segnoIdx >= 0) segnoIdx else 0

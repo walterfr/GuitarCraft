@@ -274,6 +274,7 @@ fn directions(el: &El) -> Vec<BarDirection> {
         ("Jump", "dacoda" | "dadoppiacoda" | "tocoda") => Some(BarDirection::ToCoda),
         ("Jump", "dacapo") => Some(BarDirection::Dc),
         ("Jump", "dacapoalfine") => Some(BarDirection::DcAlFine),
+        ("Jump", "dacapoalcoda") => Some(BarDirection::DcAlCoda),
         ("Jump", "dalsegno" | "dasegno") => Some(BarDirection::Ds),
         ("Jump", "dalsegnoalcoda" | "dasegnoalcoda") => Some(BarDirection::DsAlCoda),
         ("Jump", "dalsegnoalfine" | "dasegnoalfine") => Some(BarDirection::DsAlFine),

@@ -723,6 +723,7 @@ fn words_direction(text: &str) -> Option<BarDirection> {
         "to coda" => BarDirection::ToCoda,
         "d.c." | "da capo" => BarDirection::Dc,
         "d.c. al fine" | "da capo al fine" => BarDirection::DcAlFine,
+        "d.c. al coda" | "da capo al coda" => BarDirection::DcAlCoda,
         "d.s." | "dal segno" => BarDirection::Ds,
         "d.s. al coda" | "dal segno al coda" => BarDirection::DsAlCoda,
         "d.s. al fine" | "dal segno al fine" => BarDirection::DsAlFine,

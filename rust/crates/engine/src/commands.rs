@@ -109,8 +109,8 @@ choices!(RIGHT_FINGER_NAMES, RIGHT_FINGER_VALUES: Option<RightHandFinger> = [
 ]);
 choices!(DIRECTION_NAMES, DIRECTION_VALUES: BarDirection = [
     "segno" => BarDirection::Segno, "coda" => BarDirection::Coda, "to_coda" => BarDirection::ToCoda, "dc" => BarDirection::Dc,
-    "dc_al_fine" => BarDirection::DcAlFine, "ds" => BarDirection::Ds, "ds_al_coda" => BarDirection::DsAlCoda,
-    "ds_al_fine" => BarDirection::DsAlFine, "fine" => BarDirection::Fine,
+    "dc_al_fine" => BarDirection::DcAlFine, "dc_al_coda" => BarDirection::DcAlCoda, "ds" => BarDirection::Ds,
+    "ds_al_coda" => BarDirection::DsAlCoda, "ds_al_fine" => BarDirection::DsAlFine, "fine" => BarDirection::Fine,
 ]);
 choices!(BARLINE_NAMES, BARLINE_VALUES: BarlineStyle = [
     "normal" => BarlineStyle::Normal, "double" => BarlineStyle::Double, "final" => BarlineStyle::Final,

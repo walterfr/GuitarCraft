@@ -597,6 +597,7 @@ fn bar_direction(out: &mut String, d: BarDirection) {
         BarDirection::ToCoda => ("<words>To Coda</words>", "tocoda=\"coda\""),
         BarDirection::Dc => ("<words>D.C.</words>", "dacapo=\"yes\""),
         BarDirection::DcAlFine => ("<words>D.C. al Fine</words>", "dacapo=\"yes\""),
+        BarDirection::DcAlCoda => ("<words>D.C. al Coda</words>", "dacapo=\"yes\""),
         BarDirection::Ds => ("<words>D.S.</words>", "dalsegno=\"segno\""),
         BarDirection::DsAlCoda => ("<words>D.S. al Coda</words>", "dalsegno=\"segno\""),
         BarDirection::DsAlFine => ("<words>D.S. al Fine</words>", "dalsegno=\"segno\""),
