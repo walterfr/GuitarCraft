@@ -270,12 +270,17 @@ class GpifTrackFormTest {
         val beats = listOf(beat("Am", null, 0), beat("X", null, null, 0, 9, 8, 7), beat("Y", 3))
         val track = Track(0, "Guitar", isPercussion = false, strings = listOf(64, 59, 55, 50, 45, 40), bars = listOf(Bar(0, listOf(Voice(beats)))))
         val score = Score(masterBars = listOf(MasterBar(0)), tracks = listOf(track))
-        val set = xml(score).child("Tracks")!!.children.single().properties().getValue("DiagramWorkingSet")
+        val set = xml(score).child("Tracks")!!.children.single().properties().getValue("DiagramCollection")
         val diagrams = set.child("Items")!!.children.map { item ->
             item.child("Diagram")?.let { d -> d.attr("baseFret") to d.children.map { "${it.attr("string")}:${it.attr("fret")}" } }
         }
-        assertEquals(listOf("0" to listOf("1:0", "2:2", "3:2", "4:1", "5:0"), "6" to listOf("2:0", "3:3", "4:2", "5:1"), null), diagrams)
+        assertEquals(listOf("0" to listOf("1:0", "2:2", "3:2", "4:1", "5:0"), "6" to listOf("2:0", "3:3", "4:2", "5:1"), "0" to emptyList()), diagrams)
+        // Guitar Pro 8 shows no chord for a plain number.
+        assertTrue("<Chord><![CDATA[0]]></Chord>" in GpifWriter().write(score).decodeToString())
         assertEquals(beats, saved(score).tracks[0].bars[0].voices[0].beats)
+        // A piano has names without a shape for the guitar.
+        val piano = GpifWriter().write(score.copy(tracks = listOf(track.copy(grandStaff = true)))).decodeToString()
+        assertTrue("name=\"Am\"><Diagram" in piano && "<Fret string" !in piano)
     }
 
     @Test
@@ -288,7 +293,7 @@ class GpifTrackFormTest {
         assertTrue("DalSegno" !in written)
         for (set in listOf("DiagramWorkingSet", "ChordCollection", "ChordWorkingSet", "DiagramCollection")) {
             for (jump in listOf("DalSegno", "DaSegno")) {
-                val score = GpifReader().read(written.replace("DiagramWorkingSet", set).replace("DaSegno", jump).encodeToByteArray())
+                val score = GpifReader().read(written.replace("DiagramCollection", set).replace("DaSegno", jump).encodeToByteArray())
                 assertEquals(jumps, score.masterBars[0].directions)
                 assertEquals("Em", score.tracks[0].bars[0].voices[0].beats[0].chordName, set)
             }

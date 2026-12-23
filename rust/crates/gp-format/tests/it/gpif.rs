@@ -112,7 +112,7 @@ fn both_jump_spellings_and_chord_working_sets_are_read() {
     for (set, jump) in
         [("DiagramWorkingSet", "DaSegno"), ("ChordCollection", "DalSegno"), ("ChordWorkingSet", "DaSegno"), ("DiagramCollection", "DaSegno")]
     {
-        let read = read_gpif(gpif.replace("DiagramWorkingSet", set).replace("DaSegno", jump).as_bytes()).unwrap();
+        let read = read_gpif(gpif.replace("DiagramCollection", set).replace("DaSegno", jump).as_bytes()).unwrap();
         assert_eq!(read.master_bars[0].directions, jumps);
         assert_eq!(read.tracks[0].bars[0].voices[0].beats[0].chord_name.as_deref(), Some("Em"), "{set}");
     }

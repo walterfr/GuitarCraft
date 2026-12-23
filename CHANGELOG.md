@@ -39,7 +39,7 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.3` mark the Rust app's pre-releases (work
 - **D.S. jumps in `.gp` files (Kotlin and Rust):** written as `DaSegno`, `DaSegnoAlCoda` and `DaSegnoAlFine`, which Guitar Pro 8 prints; it printed nothing for the `DalSegno` spelling. Files with either spelling open.
 - **Harmonics in `.gp` files (Kotlin and Rust):** written with the fret where they are touched, without which Guitar Pro 8 showed plain notes. Seen there for natural and artificial harmonics; tapped, pinch and semi harmonics have the same form.
 - **Dynamics in `.gp` files (Kotlin and Rust):** Guitar Pro 8 now shows them, for scores where ours shows any. This takes a stylesheet, which also keeps the artist and tempo bold there.
-- **Chords in `.gp` files (Kotlin and Rust):** written with their diagram, so that they reach the chord library of the track in Guitar Pro 8. It still prints no chord name over the beat.
+- **Chords in `.gp` files (Kotlin and Rust):** Guitar Pro 8 now shows their names over the beats and their diagrams under the title.
 - **Grand staff in `.gp` files (Kotlin and Rust):** Guitar Pro 8 shows it as a treble and a bass staff in one track; it had one staff. Notes are split between the staves as on our score, and the track opens here as it was saved, in files of older versions too. Piano tracks with two staves in Guitar Pro 6 files are read as a grand staff.
 - Saving a GP3, GP4 or GP5 score as `.gp` keeps the instrument of each track (both apps); it was taken by track position instead of by port and channel.
 - Guitars tuned below standard (drop D, half a step down, baritone, 7 and 8 strings) are written in treble clef; they fell into bass clef (both apps, screen and exports).

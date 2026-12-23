@@ -348,17 +348,16 @@ class GpifWriter {
                     .append("</Number></Property>\n")
             }
             if (chords.isNotEmpty()) {
-                // The chord library of Guitar Pro 8 takes chords with a diagram. Tracks without strings have only names.
-                sb.append("        <Property name=\"").append(if (noTuning) "ChordCollection" else "DiagramWorkingSet").append("\"><Items>\n")
+                // Guitar Pro 8 shows the chords of a beat from the DiagramCollection, and only their names where a diagram is empty.
+                sb.append("        <Property name=\"").append(if (track.isPercussion) "ChordCollection" else "DiagramCollection").append("\"><Items>\n")
                 for ((chordId, chord) in chords.entries.withIndex()) {
                     val (chordName, beat) = chord
                     sb.append("          <Item id=\"").append(chordId).append("\" name=\"").append(escapeXml(chordName))
-                    val frets = if (noTuning) emptyList() else chordFrets(track, chordName, beat)
-                    if (frets.isEmpty()) {
+                    if (track.isPercussion) {
                         sb.append("\" />\n")
                     } else {
                         sb.append("\">")
-                        appendDiagram(sb, track, frets)
+                        appendDiagram(sb, track, chordFrets(track, chordName, beat))
                         sb.append("</Item>\n")
                     }
                 }
@@ -382,6 +381,7 @@ class GpifWriter {
 
     /** String (from 0, the lowest) and fret of the shape our score shows for the chord, else of the notes played with it. */
     private fun chordFrets(track: Track, name: String, beat: Beat): List<Pair<Int, Int>> {
+        if (isGrandStaff(track)) return emptyList()
         val count = track.strings.size
         val shape = if (count == 6) MusicTheory.findChordDiagram(name) else null
         if (shape != null) return shape.frets.withIndex().filter { it.value >= 0 }.map { it.index to it.value }
@@ -392,9 +392,9 @@ class GpifWriter {
     private fun appendDiagram(sb: StringBuilder, track: Track, frets: List<Pair<Int, Int>>) {
         val pressed = frets.map { it.second }.filter { it > 0 }
         val last = pressed.maxOrNull() ?: 0
-        // UNVERIFIED: that frets count from baseFret. Chords on the first five frets, with baseFret 0, are seen in Guitar Pro 8.
+        // Frets count from baseFret: 8 puts the number 9 at the first row.
         val base = if (last > 5) pressed.min() - 1 else 0
-        sb.append("<Diagram stringCount=\"").append(track.strings.size).append("\" fretCount=\"").append(maxOf(5, last - base))
+        sb.append("<Diagram stringCount=\"").append(if (isGrandStaff(track)) 6 else track.strings.size).append("\" fretCount=\"").append(maxOf(5, last - base))
             .append("\" baseFret=\"").append(base).append("\">")
         for ((string, fret) in frets) {
             sb.append("<Fret string=\"").append(string).append("\" fret=\"").append(if (fret > 0) fret - base else 0).append("\" />")
@@ -480,7 +480,8 @@ class GpifWriter {
         val chordName = beat.chordName
         if (!chordName.isNullOrBlank()) {
             val chordRef = chordIds[chordName]?.toString() ?: escapeXml(chordName)
-            sb.append("      <Chord>").append(chordRef).append("</Chord>\n")
+            // Guitar Pro 8 takes the chord only from a CDATA section.
+            sb.append("      <Chord><![CDATA[").append(chordRef).append("]]></Chord>\n")
         }
         if (beat.effects.fadeIn) {
             sb.append("      <Fadding>FadeIn</Fadding>\n")

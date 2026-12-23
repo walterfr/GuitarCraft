@@ -290,14 +290,13 @@ fn track_properties(track: &Track, tuning: &str, chords: &[(&str, &Beat)]) -> St
         line!(out, "        <Property name=\"FretCount\"><Number>{}</Number></Property>", track.fret_count);
     }
     if !chords.is_empty() {
-        // The chord library of Guitar Pro 8 takes chords with a diagram. Tracks without strings have only names.
-        line!(out, "        <Property name=\"{}\"><Items>", if no_tuning { "ChordCollection" } else { "DiagramWorkingSet" });
+        // Guitar Pro 8 shows the chords of a beat from the DiagramCollection, and only their names where a diagram is empty.
+        line!(out, "        <Property name=\"{}\"><Items>", if track.is_percussion { "ChordCollection" } else { "DiagramCollection" });
         for (id, (name, beat)) in chords.iter().enumerate() {
-            let frets = if no_tuning { Vec::new() } else { chord_frets(track, name, beat) };
-            if frets.is_empty() {
+            if track.is_percussion {
                 line!(out, "          <Item id=\"{id}\" name=\"{}\" />", esc_attr(name));
             } else {
-                line!(out, "          <Item id=\"{id}\" name=\"{}\">{}</Item>", esc_attr(name), diagram(track, &frets));
+                line!(out, "          <Item id=\"{id}\" name=\"{}\">{}</Item>", esc_attr(name), diagram(track, &chord_frets(track, name, beat)));
             }
         }
         line!(out, "        </Items></Property>");
@@ -307,6 +306,9 @@ fn track_properties(track: &Track, tuning: &str, chords: &[(&str, &Beat)]) -> St
 
 /// String (from 0, the lowest) and fret of the shape our score shows for the chord, else of the notes played with it.
 fn chord_frets(track: &Track, name: &str, beat: &Beat) -> Vec<(i32, i32)> {
+    if is_grand_staff(track) {
+        return Vec::new();
+    }
     let count = string_count(track);
     if let Some(shape) = find_chord_diagram(name).filter(|_| count == 6) {
         return (0..).zip(shape.frets.iter().copied()).filter(|(_, fret)| *fret >= 0).collect();
@@ -320,12 +322,15 @@ fn chord_frets(track: &Track, name: &str, beat: &Beat) -> Vec<(i32, i32)> {
 fn diagram(track: &Track, frets: &[(i32, i32)]) -> String {
     let pressed = || frets.iter().map(|(_, fret)| *fret).filter(|fret| *fret > 0);
     let last = pressed().max().unwrap_or(0);
-    // UNVERIFIED: that frets count from baseFret. Chords on the first five frets, with baseFret 0, are seen in Guitar Pro 8.
+    // Frets count from baseFret: 8 puts the number 9 at the first row.
     let base = if last > 5 { pressed().min().unwrap_or(1) - 1 } else { 0 };
     let dots: String =
         frets.iter().map(|(string, fret)| format!("<Fret string=\"{string}\" fret=\"{}\" />", if *fret > 0 { fret - base } else { 0 })).collect();
     let rows = (last - base).max(5);
-    format!("<Diagram stringCount=\"{}\" fretCount=\"{rows}\" baseFret=\"{base}\">{dots}</Diagram>", track.strings.len())
+    format!(
+        "<Diagram stringCount=\"{}\" fretCount=\"{rows}\" baseFret=\"{base}\">{dots}</Diagram>",
+        if is_grand_staff(track) { 6 } else { track.strings.len() }
+    )
 }
 
 fn master_bar(out: &mut String, bar: &MasterBar, bars: &[usize]) {
@@ -552,7 +557,8 @@ impl Body {
             line!(out, "      <FreeText>{}</FreeText>", cdata(text));
         }
         if let Some(chord) = chord(beat).and_then(|name| context.chords.get(name)) {
-            line!(out, "      <Chord>{chord}</Chord>");
+            // Guitar Pro 8 takes the chord only from a CDATA section.
+            line!(out, "      <Chord><![CDATA[{chord}]]></Chord>");
         }
         if beat.effects.fade_in {
             line!(out, "      <Fadding>FadeIn</Fadding>");
