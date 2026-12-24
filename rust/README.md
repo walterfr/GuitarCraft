@@ -1,6 +1,6 @@
 # GuitarCraft in Rust
 
-The rewrite planned in [`docs/rust-migration-plan.md`](../docs/rust-migration-plan.md): desktop first, on the shared Craft stack (egui, `craft-libs`). Version `2.4.0-alpha.3` (`Cargo.toml`). The Kotlin app stays the reference and the Android build until this one replaces it. The desktop app opens, edits, plays and exports scores; it is a pre-release, and the open items are listed in the plan.
+The rewrite planned in [`docs/rust-migration-plan.md`](../docs/rust-migration-plan.md): desktop first, on the shared Craft stack (egui, `craft-libs`). Version `2.4.0-alpha.4` (`Cargo.toml`). The Kotlin app stays the reference and the Android build until this one replaces it. The desktop app opens, edits, plays and exports scores; it is a pre-release, and the open items are listed in the plan.
 
 ## Layout
 

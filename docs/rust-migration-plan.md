@@ -1,6 +1,6 @@
 # GuitarCraft — Rust migration plan
 
-Status (2026-12-17): the workspace is in `rust/` at version `2.4.0-alpha.3`; phases 0 to 4 are done, phases 5 and 6 are in progress (§9 has the state and what is open). Goal: rewrite GuitarCraft in Rust on the shared Craft stack (`storytold/craft-libs`, egui, AccessKit) so it can apply to join the Craft apps as a member. RFC-0115 was closed because the Kotlin app cannot share code with the suite; a Rust rewrite removes that reason.
+Status (2026-12-17): the workspace is in `rust/` at version `2.4.0-alpha.4`; phases 0 to 4 are done, phases 5 and 6 are in progress (§9 has the state and what is open). Goal: rewrite GuitarCraft in Rust on the shared Craft stack (`storytold/craft-libs`, egui, AccessKit) so it can apply to join the Craft apps as a member. RFC-0115 was closed because the Kotlin app cannot share code with the suite; a Rust rewrite removes that reason.
 
 Facts below were checked on 2026-12-09 against `storytold/soundcraft`, `storytold/stencilcraft`, `storytold/craft-libs`, `storytold/craft-contrib`, `storytold/craft-fonts` and `storytold/craft-i18n`. Re-check them before each phase: the Craft repositories move fast.
 
@@ -168,7 +168,7 @@ Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose 
 
 **Phase 5 (desktop UI): in progress; most Kotlin screens exist.** Score view (click-to-seek, cursor, drag selection, dark/light paper, zoom, multi-track, focus track, horizontal view, drum staff, chord diagrams, multi-bar rests, loop highlight, design-mode bar widths), editing palette (frets to 24, `6:4` and `9:8` tuplets, Optimize selection), inspector with named custom tunings, docks (fretboard, piano, drum pads that stack, global view, mixer), tools (tuner, metronome beats, backing-track picker and waveform), dialogs, command palette, printing, drag and drop, `F11` full screen, playhead kept across edits, English and pt-BR (`i18n/pt-BR.tsv`), and `egui_kittest` UI tests. Voices 2 to 4 and dynamics are drawn on the score in both apps (layout in `notation`).
 
-**Phase 6 (packaging): scripts and workflows exist** (`packaging/`, `release.yml` validates tag and version, builds and tests, marks hyphenated tags as prereleases). Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.3` exist. Signing is not set up.
+**Phase 6 (packaging): scripts and workflows exist** (`packaging/`, `release.yml` validates tag and version, builds and tests, marks hyphenated tags as prereleases). Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.4` exist. Signing is not set up.
 
 **Open:**
 - Bravura is loaded from `CRAFT_FONTS_DIR` (`fonts.rs`) but not drawn (`storytold/craft-fonts#84`).
