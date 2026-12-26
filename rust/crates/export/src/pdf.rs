@@ -1,18 +1,56 @@
 //! PDF 1.4: one page object and content stream per page, the two standard Helvetica fonts, no compression.
+//!
+//! Chinese, Japanese and Korean text uses non-embedded Adobe CID fonts with predefined `UTF16` CMaps (PDF 1.5): the
+//! reader supplies the glyphs. Their objects follow the pages and exist only when a page needs them.
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use guitarcraft_render::{Anchor, Document, Op, Stroke, estimate_text_width};
 
+use crate::cjk::{Script, char_script, is_cjk, text_script};
 use crate::svg::coord;
 
 /// The document as PDF bytes.
 pub fn write_pdf(doc: &Document) -> Vec<u8> {
     let (width, height) = (doc.page_size.width_pt(), doc.page_size.height_pt());
     let count = doc.pages.len();
-    let total = 4 + count * 2;
+
+    // The content streams come first: they say which CJK fonts and characters the file needs.
+    #[allow(clippy::cast_precision_loss)]
+    let (page_w, page_h) = (width as f32, height as f32);
+    let mut used = BTreeSet::new();
+    let pages: Vec<(Vec<u8>, BTreeSet<Script>)> = doc
+        .pages
+        .iter()
+        .map(|ops| {
+            let mut canvas = Canvas {
+                out: b"q\n1 J\n1 j\n".to_vec(),
+                page_height: page_h,
+                fill: None,
+                stroke: None,
+                width: None,
+                scripts: BTreeSet::new(),
+                chars: &mut used,
+            };
+            canvas.op(&Op::Rect { x: 0.0, y: 0.0, width: page_w, height: page_h, fill: Some(0xFF_FFFF), stroke: None });
+            for op in ops {
+                canvas.op(op);
+            }
+            canvas.out.extend_from_slice(b"Q\n");
+            (canvas.out, canvas.scripts)
+        })
+        .collect();
+
+    // After the pages: the ToUnicode map, then three objects for each CJK font.
+    let scripts: Vec<Script> = pages.iter().flat_map(|(_, s)| s.iter().copied()).collect::<BTreeSet<_>>().into_iter().collect();
+    let to_unicode = 5 + count * 2;
+    let font_id = |script: Script| to_unicode + 1 + 3 * scripts.iter().position(|&s| s == script).unwrap_or(0);
+    let total = if scripts.is_empty() { 4 + count * 2 } else { to_unicode + 3 * scripts.len() };
     let mut offsets = vec![0usize; total + 1];
-    let mut pdf: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
+    let version = if scripts.is_empty() { "4" } else { "5" };
+    let mut pdf: Vec<u8> = format!("%PDF-1.{version}\n%").into_bytes();
+    pdf.extend_from_slice(b"\xE2\xE3\xCF\xD3\n");
 
     offsets[1] = pdf.len();
     pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
@@ -24,29 +62,45 @@ pub fn write_pdf(doc: &Document) -> Vec<u8> {
     offsets[4] = pdf.len();
     pdf.extend_from_slice(b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n");
 
-    #[allow(clippy::cast_precision_loss)]
-    let (page_w, page_h) = (width as f32, height as f32);
-    for (p, ops) in doc.pages.iter().enumerate() {
+    for (p, (stream, page_scripts)) in pages.iter().enumerate() {
         let (page_id, content_id) = (5 + p * 2, 6 + p * 2);
-        let mut canvas = Canvas { out: b"q\n1 J\n1 j\n".to_vec(), page_height: page_h, fill: None, stroke: None, width: None };
-        canvas.op(&Op::Rect { x: 0.0, y: 0.0, width: page_w, height: page_h, fill: Some(0xFF_FFFF), stroke: None });
-        for op in ops {
-            canvas.op(op);
-        }
-        canvas.out.extend_from_slice(b"Q\n");
-        let stream = canvas.out;
-
+        let cjk: String = page_scripts.iter().map(|&s| format!(" {} {} 0 R", cid_font(s).resource, font_id(s))).collect();
         offsets[page_id] = pdf.len();
         pdf.extend_from_slice(
             format!(
-                "{page_id} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {content_id} 0 R >>\nendobj\n"
+                "{page_id} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /Font << /F1 3 0 R /F2 4 0 R{cjk} >> >> /Contents {content_id} 0 R >>\nendobj\n"
             )
             .as_bytes(),
         );
         offsets[content_id] = pdf.len();
         pdf.extend_from_slice(format!("{content_id} 0 obj\n<< /Length {} >>\nstream\n", stream.len()).as_bytes());
-        pdf.extend_from_slice(&stream);
+        pdf.extend_from_slice(stream);
         pdf.extend_from_slice(b"\nendstream\nendobj\n");
+    }
+
+    if !scripts.is_empty() {
+        let map = to_unicode_map(&used);
+        offsets[to_unicode] = pdf.len();
+        pdf.extend_from_slice(format!("{to_unicode} 0 obj\n<< /Length {} >>\nstream\n{map}\nendstream\nendobj\n", map.len()).as_bytes());
+    }
+    for &script in &scripts {
+        let CidFont { name, cmap, ordering, supplement, widths, .. } = cid_font(script);
+        let (type0, cid, descriptor) = (font_id(script), font_id(script) + 1, font_id(script) + 2);
+        offsets[type0] = pdf.len();
+        pdf.extend_from_slice(
+            format!("{type0} 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /{name}-{cmap} /Encoding /{cmap} /DescendantFonts [{cid} 0 R] /ToUnicode {to_unicode} 0 R >>\nendobj\n")
+                .as_bytes(),
+        );
+        offsets[cid] = pdf.len();
+        pdf.extend_from_slice(
+            format!("{cid} 0 obj\n<< /Type /Font /Subtype /CIDFontType0 /BaseFont /{name} /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement {supplement} >> /FontDescriptor {descriptor} 0 R /DW 1000{widths} >>\nendobj\n")
+                .as_bytes(),
+        );
+        offsets[descriptor] = pdf.len();
+        pdf.extend_from_slice(
+            format!("{descriptor} 0 obj\n<< /Type /FontDescriptor /FontName /{name} /Flags 6 /FontBBox [0 -141 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -141 /CapHeight 700 /StemV 80 >>\nendobj\n")
+                .as_bytes(),
+        );
     }
 
     let xref = pdf.len();
@@ -59,16 +113,64 @@ pub fn write_pdf(doc: &Document) -> Vec<u8> {
     pdf
 }
 
+struct CidFont {
+    resource: &'static str,
+    name: &'static str,
+    cmap: &'static str,
+    ordering: &'static str,
+    supplement: u8,
+    widths: &'static str,
+}
+
+fn cid_font(script: Script) -> CidFont {
+    let (resource, name, cmap, ordering, supplement, widths) = match script {
+        Script::Chinese => ("/F3", "STSong-Light", "UniGB-UTF16-H", "GB1", 4, ""),
+        // CIDs 327 to 389 are the half-width katakana.
+        Script::Japanese => ("/F4", "HeiseiMin-W3", "UniJIS-UTF16-H", "Japan1", 4, " /W [327 389 500]"),
+        Script::Korean => ("/F5", "HYSMyeongJo-Medium", "UniKS-UTF16-H", "Korea1", 1, ""),
+    };
+    CidFont { resource, name, cmap, ordering, supplement, widths }
+}
+
+fn utf16_hex(c: char) -> String {
+    c.encode_utf16(&mut [0; 2]).iter().map(|unit| format!("{unit:04X}")).collect()
+}
+
+/// The codes of the CJK fonts are UTF-16, so each character maps to itself.
+fn to_unicode_map(chars: &BTreeSet<char>) -> String {
+    let mut map = String::from(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
+         3 begincodespacerange\n<0000> <D7FF>\n<D800DC00> <DBFFDFFF>\n<E000> <FFFF>\nendcodespacerange\n",
+    );
+    let chars: Vec<char> = chars.iter().copied().collect();
+    for block in chars.chunks(100) {
+        let _ = writeln!(map, "{} beginbfchar", block.len());
+        for &c in block {
+            let code = utf16_hex(c);
+            let _ = writeln!(map, "<{code}> <{code}>");
+        }
+        map.push_str("endbfchar\n");
+    }
+    map.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend");
+    map
+}
+
 /// A content stream; colours and line width are set only when they change.
-struct Canvas {
+struct Canvas<'a> {
     out: Vec<u8>,
     page_height: f32,
     fill: Option<u32>,
     stroke: Option<u32>,
     width: Option<f32>,
+    /// CJK fonts of this page.
+    scripts: BTreeSet<Script>,
+    /// CJK characters of the whole file.
+    chars: &'a mut BTreeSet<char>,
 }
 
-impl Canvas {
+impl Canvas<'_> {
     fn push(&mut self, s: &str) {
         self.out.extend_from_slice(s.as_bytes());
     }
@@ -123,21 +225,52 @@ impl Canvas {
                     Anchor::Right => x - w,
                 };
                 self.paint(Some(color), None);
-                let s = format!("BT {} {} Tf {} Td (", if bold { "/F2" } else { "/F1" }, coord(font_size), self.xy(start, baseline_y));
-                self.push(&s);
-                for ch in text.chars() {
-                    match ch {
-                        '\\' => self.push("\\\\"),
-                        '(' => self.push("\\("),
-                        ')' => self.push("\\)"),
-                        // win_ansi leaves only U+0020..U+00FF.
-                        #[allow(clippy::cast_possible_truncation)]
-                        c => self.out.push(u32::from(c) as u8),
-                    }
-                }
-                self.push(") Tj ET\n");
+                self.show(&text, font_size, bold, &self.xy(start, baseline_y));
             }
         }
+    }
+
+    /// `BT` to `ET`: Helvetica for Latin runs, a CID font for CJK runs; each run goes on where the last one ended.
+    fn show(&mut self, text: &str, font_size: f32, bold: bool, at: &str) {
+        let latin = if bold { "/F2" } else { "/F1" };
+        let base = text_script(text);
+        let mut runs: Vec<(Option<Script>, String)> = Vec::new();
+        for c in text.chars() {
+            let script = is_cjk(c).then(|| char_script(c, base));
+            match runs.last_mut() {
+                Some((last, run)) if *last == script => run.push(c),
+                _ => runs.push((script, c.to_string())),
+            }
+        }
+        if runs.is_empty() {
+            runs.push((None, String::new()));
+        }
+        self.push("BT ");
+        for (i, (script, run)) in runs.iter().enumerate() {
+            let font = script.map_or(latin, |s| cid_font(s).resource);
+            let position = if i == 0 { format!("{at} Td ") } else { String::new() };
+            self.push(&format!("{font} {} Tf {position}", coord(font_size)));
+            if let Some(script) = *script {
+                self.scripts.insert(script);
+                self.chars.extend(run.chars());
+                let hex: String = run.chars().map(utf16_hex).collect();
+                self.push(&format!("<{hex}> Tj "));
+                continue;
+            }
+            self.out.push(b'(');
+            for ch in run.chars() {
+                match ch {
+                    '\\' => self.push("\\\\"),
+                    '(' => self.push("\\("),
+                    ')' => self.push("\\)"),
+                    // win_ansi leaves only U+0020..U+00FF outside CJK runs.
+                    #[allow(clippy::cast_possible_truncation)]
+                    c => self.out.push(u32::from(c) as u8),
+                }
+            }
+            self.push(") Tj ");
+        }
+        self.push("ET\n");
     }
 
     fn cubic(&mut self, p: [f32; 8], color: u32, width: f32) {
@@ -232,7 +365,7 @@ fn ellipse_beziers(cx: f32, cy: f32, rx: f32, ry: f32, angle_deg: f32) -> [f32; 
 }
 
 /// Text the standard fonts can show (WinAnsi): typographic punctuation to ASCII, segno and coda to `%` and `O`,
-/// line ends to spaces, anything else outside Latin-1 to `?`.
+/// line ends to spaces, CJK kept for the CID fonts, anything else outside Latin-1 to `?`.
 fn win_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
@@ -251,6 +384,7 @@ fn win_ansi(text: &str) -> String {
             '\u{2192}' => out.push_str("->"),
             ' '..='~' | '\u{A0}'..='\u{FF}' => out.push(ch),
             c if u32::from(c) < 0x20 => {}
+            c if is_cjk(c) => out.push(c),
             _ => out.push('?'),
         }
     }
