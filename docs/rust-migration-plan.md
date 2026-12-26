@@ -60,7 +60,7 @@ Invariants that must survive the port: exact byte consumption for GP3/GP4/GP5 (`
 | D3 | Name | owner | **Decided (2026-12-09): `GuitarCraft`**, following `SoundCraft`, `StencilCraft`. Crates `guitarcraft-*`, binaries `guitarcraft` / `guitarcraft-cli`, i18n file `guitarcraft.tsv`. |
 | D4 | Licence | owner | **Decided and applied (2026-12-09): `MIT OR Apache-2.0`**, like the Craft apps: `LICENSE-MIT` + `LICENSE-APACHE` at the root, README and NOTICE updated. |
 | D5 | Bravura in craft-fonts | craft-fonts maintainers | PR adding `bravura/` (OFL-1.1, unmodified, version 1.482, `ATTRIBUTION.md` row). Blocks the screen renderer and every export. |
-| D6 | Kotlin app during the port | owner | **Decided (2026-12-13): no freeze.** The Kotlin app keeps getting features; each one also goes on the Rust port's list, and the differential tests (§6) follow the Kotlin app as it changes. |
+| D6 | Kotlin app during the port | owner | **Decided (2026-12-13): no freeze.** The Kotlin app keeps getting features; each one also goes on the Rust port's list, and the differential tests (§6) follow the Kotlin app as it changes. **Changed (2026-12-26):** the Kotlin desktop app is retired; new desktop features go to Rust only, and the Kotlin app gets what Android needs. |
 | D7 | Admission timing | owner | Recommend: open the new-app RFC once Phase 5 runs on desktop (maintainers can try it), not before. |
 
 Suggested message to the maintainers (on the related-projects PR or a new discussion), after D1 is settled by the owner: "We plan a Rust rewrite on craft-libs; is Android acceptable as a later RFC, and should the repository move under storytold?"
@@ -174,5 +174,6 @@ Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose 
 - Bravura is loaded from `CRAFT_FONTS_DIR` (`fonts.rs`) but not drawn (`storytold/craft-fonts#84`).
 - SVG, PDF (both apps), the Rust screen, PNG and print share one drawing, with lyrics, grace notes, fingerings and the drum staff. The `.txt` tab export merges voices 1 to 4, the lowest voice winning a shared string.
 - Code signing; Narrator and keyboard audit; macOS and Linux checks (playback, packages, app).
-- `craft-i18n` TSV migration (the pt-BR catalog is still in `apps/guitarcraft/i18n/`), new-app RFC in `craft-contrib` (Phase 7), Phase 9 Kotlin sunset.
+- `craft-i18n` TSV migration (the pt-BR catalog is still in `apps/guitarcraft/i18n/`), new-app RFC in `craft-contrib` (Phase 7).
+- Phase 9 (Kotlin sunset): done for the desktop on 2026-12-26. Its JVM target stays, unreleased, because the tests of the interface shared with Android run on it. Open: whether the Kotlin `:cli` follows.
 - Android: Kotlin app on maintenance (D1 = a).

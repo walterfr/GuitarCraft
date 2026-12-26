@@ -64,8 +64,8 @@ Key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are as in RFC 2119 and RFC 
 GuitarCraft is a clean-room guitar tablature/score editor and player interoperable with Guitar Pro files (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`), MusicXML (`.musicxml`, `.xml`, `.mxl`), and local tab JSON (`.json`), with export to `.gp`, `.musicxml`, `.mid`, `.wav`, `.txt`, `.svg`, `.pdf`, and `.png`.
 
 The repository is in a **dual Kotlin + Rust state** during the Rust migration (`docs/rust-migration-plan.md`):
-- **Kotlin Multiplatform + Compose Multiplatform** (`:core`, `:composeApp`, `:androidApp`, `:cli`) targeting **Android** and **Windows Desktop (JVM)** — remains the reference implementation and the Android build.
-- **Rust workspace** (`rust/`, edition `2024`, resolver `3`) built on the shared Craft stack (`storytold/craft-libs` pinned at one `rev`, `egui`/`eframe`, AccessKit) — desktop-first rewrite (`guitarcraft` GUI + `guitarcraft-cli`), version `2.4.0-alpha.4` (pre-release).
+- **Kotlin Multiplatform + Compose Multiplatform** (`:core`, `:composeApp`, `:androidApp`, `:cli`) — the **Android** app and the reference implementation of the formats. The Kotlin desktop app is retired (2026-12-26): not packaged or released; its JVM target stays to run and test the interface shared with Android.
+- **Rust workspace** (`rust/`, edition `2024`, resolver `3`) built on the shared Craft stack (`storytold/craft-libs` pinned at one `rev`, `egui`/`eframe`, AccessKit) — the only desktop app (`guitarcraft` GUI + `guitarcraft-cli`), version `2.4.0-alpha.4` (pre-release).
 
 ---
 
@@ -97,19 +97,14 @@ The repository is in a **dual Kotlin + Rust state** during the Rust migration (`
 # Run core unit tests (parses every generated .gp3/.gp4/.gp5 fixture to exact EOF)
 .\gradlew.bat :core:jvmTest
 
-# Run Windows Desktop app
+# Run the Android interface in a desktop window (development only; the desktop app is the Rust one)
 .\gradlew.bat :composeApp:run
-
-# Package Windows distributable (.exe) & MSI installer (with .gp* file associations)
-.\gradlew.bat :composeApp:desktopJar
-.\gradlew.bat :composeApp:createDistributable
-.\gradlew.bat :composeApp:packageMsi
 
 # Build Android Debug APK
 .\gradlew.bat :androidApp:assembleDebug
 
 # Full Kotlin verification gate (must pass before finishing any Kotlin change)
-.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug :cli:test
+.\gradlew.bat :core:jvmTest :composeApp:desktopTest :androidApp:assembleDebug :cli:test
 ```
 
 #### Rust Commands (run from `rust/`)
@@ -171,7 +166,7 @@ GuitarCraft/
 │           ├── io/                      # Gp3Gp4ReaderTest, Gp5ReaderTest, Gp7WriterTest, JsonTabReaderTest,
 │           │                            #   MusicXmlReaderWriterTest, GpxAndGp7ReaderTest, CorpusStressTest
 │           ├── theory/, edit/, layout/, export/, audio/, tools/, sample/
-├── composeApp/                          # KMP Compose UI (desktop + androidTarget)
+├── composeApp/                          # KMP Compose UI (Android; desktop target for development and tests only)
 │   ├── build.gradle.kts
 │   └── src/
 │       ├── commonMain/kotlin/com/guitarcraft/

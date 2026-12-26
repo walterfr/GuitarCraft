@@ -6,9 +6,9 @@
 [![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF.svg)](https://kotlinlang.org/docs/multiplatform.html)
 [![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-4285F4.svg)](https://www.jetbrains.com/compose-multiplatform/)
 
-Clean-room **Kotlin Multiplatform + Compose Multiplatform** guitar tablature and standard score editor, player, and practice studio targeting **Windows Desktop (JVM)** and **Android**.
+Clean-room guitar tablature and standard score editor, player, and practice studio for the **desktop** (Windows, Linux, macOS) and **Android**.
 
-A desktop-first rewrite in **Rust** (egui, shared Craft libraries) lives in [`rust/`](rust/README.md). The Kotlin app is the reference and the Android build; the Rust app is a pre-release (`2.4.0-alpha.4` in `rust/Cargo.toml`). Plan and status: [`docs/rust-migration-plan.md`](docs/rust-migration-plan.md).
+The desktop app is written in **Rust** (egui, shared Craft libraries) and lives in [`rust/`](rust/README.md); it is a pre-release (`2.4.0-alpha.4` in `rust/Cargo.toml`). The Android app is written in **Kotlin** (Compose Multiplatform). The Kotlin desktop app is retired: `v2.3.0` was its last stable release, and its code stays only to run and test the interface that Android shares. Plan and status: [`docs/rust-migration-plan.md`](docs/rust-migration-plan.md).
 
 ---
 
@@ -22,7 +22,7 @@ A desktop-first rewrite in **Rust** (egui, shared Craft libraries) lives in [`ru
   - Voices 1 to 4 drawn on voice 1's time grid (stems up for voices 1 and 3, down for 2 and 4) and dynamics (`ppp` to `fff`) under the staff where they change, on screen, SVG, PDF, PNG and print. The `.txt` tab export merges voices 1 to 4, the lowest voice winning a shared string.
   - SMuFL **Bravura** notation glyphs (`Bravura.otf`), clefs, key/time signatures, stems, rests, **H-bar multirests**, **musical directions** (`D.C.`, `D.S.`, `Segno`, `Coda`, `To Coda`, `Fine`), bends, slides, hammer-ons/pull-offs, harmonics, vibrato, palm mute, **grace notes (cue frets & slashed noteheads)**, **left/right-hand fingerings (`T/1-4`, `p/i/m/a/c`)**, repeats, chord diagrams, zoom, persistent light-paper mode, **Focus Active Track**, **Horizontal Continuous Layout**, and multi-track view.
 - **960 PPQ Playback, Backing Track & Mixer Engine:**
-  - **Desktop (JVM):** `javax.sound` Gervill synthesizer with custom `.sf2` SoundFont picker, SoundFont setup guide, native **OS printing (`Ctrl+P`)**, fullscreen (`F11`), and drag-and-drop (`.gp*`, `.musicxml`, `.mxl`, `.json`, `.sf2`, `.wav`).
+  - **Desktop:** plucked-string synthesizer or your own `.sf2` SoundFont, SoundFont setup guide, native **OS printing (`Ctrl+P`)**, fullscreen (`F11`), and drag-and-drop (`.gp*`, `.musicxml`, `.mxl`, `.json`, `.sf2`, `.wav`).
   - **Android:** 44.1 kHz Karplus-Strong plucked-string & multi-drum synthesizer (`AudioTrack`).
   - **Beat Automations, Grace Notes & Directions:** `ScoreSequencer` follows `D.C.` / `D.S.` / `Coda` / `Fine` navigation, `MidiEvent.TempoChange` mid-song automations, pre-beat/on-beat grace notes, volume scaling, and tremolo/whammy pitch ramps.
   - Synchronized **Backing Track** playback (`BackingTrackPlayer` + `BackingWaveformBar` visual peak scrubber with seek, volume & ms offset sync), recent files history, Transport LCD, A–B loop highlighting, Speed Trainer, count-in, playback metronome, and per-track Mute/Solo/Volume mixer.
@@ -72,7 +72,7 @@ GuitarCraft/
 │       │                  # BeatAutomation, GraceNoteDialog, SectionNavigatorDialog,
 │       │                  # BackingWaveformBar, ScorePngExporter, Piano, DrumKit, Mixer,
 │       │                  # Palette, Inspector, Fretboard, GlobalView, ToolsPanel
-│       ├── desktopMain/   # JVM Window, AWT dialogs, DesktopScorePrinter, Gervill/.sf2, MSI/EXE
+│       ├── desktopMain/   # JVM Window, AWT dialogs, DesktopScorePrinter, Gervill/.sf2 (development and tests only)
 │       └── androidMain/   # AudioTrack Karplus-Strong synth, MediaPlayer backing, mic tuner
 ├── androidApp/            # Dedicated AGP 9 Android application module (MainActivity, manifest, assets)
 ├── cli/                   # Kotlin headless CLI and MCP server (guitarcraft-cli: mcp, dump-score)
@@ -104,20 +104,17 @@ GuitarCraft/
 # Run core unit & fixture tests
 .\gradlew.bat :core:jvmTest
 
-# Run the Windows Desktop app
-.\gradlew.bat :composeApp:run
+# Test the interface shared with Android
+.\gradlew.bat :composeApp:desktopTest
 
-# Build Android Debug APK & Desktop JAR
-.\gradlew.bat :composeApp:desktopJar :androidApp:assembleDebug
-
-# Package Windows portable app & MSI installer (with .gp* file associations)
-.\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi
+# Build Android Debug APK
+.\gradlew.bat :androidApp:assembleDebug
 ```
 
 **Linux / macOS:**
 
 ```bash
-./gradlew :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug
+./gradlew :core:jvmTest :composeApp:desktopTest :androidApp:assembleDebug :cli:test
 ```
 
 **Rust app** (Rust `1.95+`, from `rust/`; see [`rust/README.md`](rust/README.md)):
@@ -126,6 +123,7 @@ GuitarCraft/
 cargo xtask ci                # fmt, clippy -D warnings, tests, crate layers
 cargo run -p guitarcraft      # desktop app
 cargo run -p guitarcraft-cli -- --version
+..\packaging\windows\package.ps1   # Windows MSI and portable ZIP (needs WiX 5)
 ```
 
 Optional external corpus stress test (`CorpusStressTest`): set `GUITARCRAFT_CORPUS_DIR` to a local folder of `.gp3`/`.gp4`/`.gp5`/`.gpx` files before running `:core:jvmTest`.

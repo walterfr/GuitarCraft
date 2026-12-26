@@ -15,7 +15,7 @@ This checklist does not publish a release, create a tag, or open external pull r
 
 ## Release compatibility
 
-The release workflow keeps existing Android APK and desktop JAR names. It renames the Windows MSI and portable ZIP to the launcher's lowercase, no-`v` convention. The final publish job hashes every staged release artifact after downloading and merging both build jobs; the checksum file does not hash itself. Existing `v2.2.0` assets are untouched.
+The release workflow keeps the existing Android APK names. It renames the Windows MSI and portable ZIP to the launcher's lowercase, no-`v` convention. The final publish job hashes every staged release artifact after downloading and merging both build jobs; the checksum file does not hash itself. Existing `v2.2.0` assets are untouched.
 
 The Windows package metadata remains `vendor = "GuitarCraft"` and `perUserInstall = true`. The catalog publisher must match the MSI vendor exactly: `GuitarCraft`.
 

@@ -15,7 +15,7 @@ Thank you for helping improve GuitarCraft!
 3. Verify the full local build and test gate before committing:
 
 ```powershell
-.\gradlew.bat :core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug
+.\gradlew.bat :core:jvmTest :composeApp:desktopTest :androidApp:assembleDebug :cli:test
 ```
 
 ## Android Release Signing

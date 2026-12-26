@@ -21,6 +21,7 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.4` mark the Rust app's pre-releases (work
 - **D.C. al Coda (Kotlin and Rust):** a bar direction like the other jumps, on the score, in playback and in `.gp`, `.gpx` and MusicXML files; the readers dropped it.
 
 ### Changed
+- **The desktop app is the Rust one:** the Kotlin desktop app is retired, and releases no longer have its JAR or installer. `v2.3.0` was its last stable release. The Android app stays in Kotlin. The Rust installer does not remove an installed Kotlin version; uninstall that one yourself.
 - **SVG and PDF (Kotlin and Rust):** show lyrics under the tablature, grace notes, fingerings and the drum staff, as the Rust score view and PNG do.
 - **Score layout (Kotlin and Rust):** beats widen so that lyrics do not touch, and a bar starts farther right when grace notes, fingerings or several accidentals stand before its first notes.
 - **Score pages:** SVG, PDF, PNG and print (Kotlin and Rust) hold more music on a page, under a centred title. Staff lines are thin, each staff has its own barlines, and heads, stems, beams, clefs, time signatures, rests and accidentals are larger and drawn in proportion. Fret numbers are plain and stand in a break of their line, the rhythm shows under the tablature only when there is no staff above it, tuplets are marked on the staff, bends end above the tablature, and the marks over a system stand in rows that do not overlap. The Rust score view shows the same drawing.

@@ -7,7 +7,7 @@ State of the repository on 2026-12-17, so a fresh session can resume. History is
 ## 1. Snapshot
 
 - **Repository:** `https://github.com/walterfr/GuitarCraft`, branch `main`.
-- **Kotlin app (reference + Android):** last release tag `v2.3.0`. Unreleased since then (see `CHANGELOG.md`): `dump-score` and `fixtures/dumps/`, voices 2 to 4 and dynamics drawn on screen, SVG, PDF, PNG and print, drum pads that stack, melodic channel-9 `.gp` fix. Android `versionCode = 6`.
+- **Kotlin app (reference + Android):** its desktop app is retired (owner, 2026-12-26): no packages or releases, new desktop work goes to Rust only; the JVM target stays to run and test the interface shared with Android. last release tag `v2.3.0`. Unreleased since then (see `CHANGELOG.md`): `dump-score` and `fixtures/dumps/`, voices 2 to 4 and dynamics drawn on screen, SVG, PDF, PNG and print, drum pads that stack, melodic channel-9 `.gp` fix. Android `versionCode = 6`.
 - **Rust app (`rust/`):** workspace version `2.4.0-alpha.4`; tags `v2.4.0-alpha.1` to `v2.4.0-alpha.4` exist. Phases 0 to 4 done, phases 5 and 6 in progress.
 - **Not verified here:** current test counts (run the gates below), what the GitHub releases for the tags contain, signing, any device or audio check.
 
@@ -43,11 +43,10 @@ State of the repository on 2026-12-17, so a fresh session can resume. History is
 
 ```powershell
 # Kotlin gate (repository root)
-.\gradlew.bat :core:jvmTest :composeApp:desktopTest :composeApp:desktopJar :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest :cli:test
+.\gradlew.bat :core:jvmTest :composeApp:desktopTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest :cli:test
 
-# Kotlin app, installers
+# Android interface in a desktop window (development only)
 .\gradlew.bat :composeApp:run
-.\gradlew.bat :composeApp:createDistributable :composeApp:packageMsi
 
 # Rust gate (from rust/)
 cargo xtask ci
