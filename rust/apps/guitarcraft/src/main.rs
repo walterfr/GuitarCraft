@@ -24,8 +24,10 @@ use craft_behavior::placement::Defaults;
 use craft_ui::contract::{BodyCx, Props as _, Show as _};
 use craft_ui::menu::{MenuItem, MenuTitle};
 use craft_ui::popover::DropVeil;
+use craft_ui::runtime::access::{Politeness, announce};
 use craft_ui::runtime::drag::OsFile;
-use craft_ui::runtime::env::{RootEnv, WindowKey};
+use craft_ui::runtime::egui::style::EguiStyle;
+use craft_ui::runtime::env::{Env, RootEnv, WindowKey};
 use craft_ui::runtime::frame::FrameInput;
 use craft_ui::shell::app::{AppSpec, ShellApp};
 use craft_ui::shell::embed::CloseDecision;
@@ -65,6 +67,17 @@ struct State {
     transport: transport::Transport,
     tools: tools::Tools,
     tools_open: bool,
+    /// What the last frame showed, to speak what changed away from the focus.
+    spoken: Option<Spoken>,
+}
+
+/// The states a shortcut or a background task can change while the focus is elsewhere.
+#[derive(Default, PartialEq)]
+struct Spoken {
+    problem: Option<String>,
+    /// Whether the editing palette, the inspector, the bottom panels and the tools are open.
+    open: [bool; 4],
+    playing: bool,
 }
 
 struct Open {
@@ -184,6 +197,31 @@ impl State {
         } else if out.edited {
             self.interrupt();
         }
+    }
+
+    /// Speaks the problem, the panels and the playback when they changed since the last frame.
+    fn announce_changes(&mut self, ctx: &egui::Context) {
+        let now = Spoken {
+            problem: self.problem.clone(),
+            open: [self.commands.panel_open, self.docks.inspector, self.docks.dock.is_some(), self.tools_open],
+            playing: self.playing(),
+        };
+        if let Some(before) = self.spoken.as_ref().filter(|before| **before != now) {
+            if let Some(problem) = now.problem.as_ref().filter(|p| before.problem.as_ref() != Some(p)) {
+                announce(ctx, i18n::tr_message(problem), Politeness::Assertive);
+            }
+            let names = ["Editing palette", "Inspector", "Panels", "Tools"];
+            for ((name, was), is) in names.iter().zip(before.open).zip(now.open) {
+                if was != is {
+                    let text = if is { "{name} shown" } else { "{name} hidden" };
+                    announce(ctx, i18n::tr_fmt(text, &[("name", &self.tr(name))]), Politeness::Polite);
+                }
+            }
+            if before.playing != now.playing {
+                announce(ctx, self.tr(if now.playing { "Playing" } else { "Paused" }), Politeness::Polite);
+            }
+        }
+        self.spoken = Some(now);
     }
 
     fn language_choice(&self) -> i18n::LanguageChoice {
@@ -484,9 +522,9 @@ fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     });
     let language = MenuTitle::new(state.tr("Language"), |ui| {
         for choice in i18n::LanguageChoice::ALL {
-            let suffix = if choice == active_lang { " ✓" } else { "" };
-            let label = format!("{}{suffix}", state.tr(choice.label()));
-            menu_item(ui, &picked, label, None, true, ViewCmd::Language(choice));
+            if MenuItem::new(state.tr(choice.label())).radio_mark(choice == active_lang).show(ui).ran {
+                picked.set(Some(ViewCmd::Language(choice)));
+            }
         }
     });
     let help = help_menu(state, &picked);
@@ -508,8 +546,9 @@ fn help_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTit
     let auto_check = state.files.prefs().check_updates;
     MenuTitle::new(state.tr("Help"), move |ui| {
         menu_item(ui, picked, state.tr("Check for Updates…"), None, true, ViewCmd::CheckUpdates);
-        let auto_suffix = if auto_check { " ✓" } else { "" };
-        menu_item(ui, picked, format!("{}{auto_suffix}", state.tr("Automatic Update Checks")), None, true, ViewCmd::ToggleAutoUpdates);
+        if MenuItem::new(state.tr("Automatic Update Checks")).check(auto_check).show(ui).ran {
+            picked.set(Some(ViewCmd::ToggleAutoUpdates));
+        }
         menu_item(ui, picked, format!("{TITLE} v{}", env!("CARGO_PKG_VERSION")), None, false, ViewCmd::CheckUpdates);
     })
 }
@@ -617,7 +656,7 @@ struct App {
 impl ShellApp for App {
     fn frame_input(&mut self) -> FrameInput {
         i18n::set_thread_language(Some(self.state.language_choice()));
-        FrameInput::new(RootEnv::default()).host(i18n::host())
+        FrameInput::new(root_env()).host(i18n::host())
     }
 
     fn close_requested(&mut self) -> CloseDecision {
@@ -626,6 +665,7 @@ impl ShellApp for App {
 
     fn ui(&mut self, ui: &mut Ui) {
         i18n::set_thread_language(Some(self.state.language_choice()));
+        theme_text(ui);
         if self.state.playing() {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
@@ -637,12 +677,13 @@ impl ShellApp for App {
             let mix = self.state.docks.mix_state();
             self.state.transport.set_mix(mix);
         }
-        // Space belongs to a focused control (a button presses itself with it) or text field; only free Space plays.
-        let space_free = !ui.ctx().egui_wants_keyboard_input() && ui.memory(|m| m.focused().is_none()) && !self.state.update.is_open();
+        // Space belongs to a focused control (a button presses itself with it) or text field; only free Space, or Space on
+        // the score, plays.
+        let space_free = score_view::keys_free(ui.ctx()) && !self.state.update.is_open();
         if space_free && ui.input(|i| i.key_pressed(egui::Key::Space)) && self.state.open.is_some() {
             self.state.toggle_play();
         }
-        if self.state.open.is_some() && !ui.ctx().egui_wants_keyboard_input() {
+        if self.state.open.is_some() && score_view::keys_free(ui.ctx()) {
             let dialog = ui.input_mut(|i| {
                 if i.consume_key(egui::Modifiers::NONE, egui::Key::F4) {
                     Some(dialogs::Open::BarCheck)
@@ -707,7 +748,30 @@ impl ShellApp for App {
             self.state.open_dropped(&file);
         }
         self.state.files_frame(ui);
+        self.state.announce_changes(ui.ctx());
     }
+}
+
+/// egui's own label colour is too faint on the theme's darker panels: plain labels take the theme's text colour.
+fn theme_text(ui: &mut Ui) {
+    let [r, g, b, a] = Env::of(ui).tokens.color.text.normal.0;
+    let text = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+    if ui.visuals().widgets.noninteractive.fg_stroke.color != text {
+        ui.visuals_mut().widgets.noninteractive.fg_stroke.color = text;
+        ui.ctx().style_mut_of(ui.ctx().theme(), |style| style.visuals.widgets.noninteractive.fg_stroke.color = text);
+    }
+}
+
+/// The look of the window: craft's theme follows the OS's light or dark, and egui's own widgets follow the theme, so
+/// text never lands on a surface of the other mode.
+fn root_env() -> RootEnv {
+    let mut root = RootEnv::default();
+    root.values.set(EguiStyle::Theme);
+    // Read, not named: the type of the mode is in a crate the app does not depend on.
+    if let Ok(system) = serde_json::from_value("system".into()) {
+        root.mode = system;
+    }
+    root
 }
 
 fn main() {

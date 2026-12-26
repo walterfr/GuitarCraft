@@ -39,6 +39,21 @@ const LIGHT_PAGE: u32 = 0xFF_FFFF;
 const LOOP_DARK: u32 = 0x10_B981;
 const LOOP_LIGHT: u32 = 0x05_9669;
 
+/// The score's one keyboard stop: the beat under the editor cursor.
+fn cursor_stop() -> egui::Id {
+    egui::Id::unique("guitarcraft score cursor")
+}
+
+/// Whether nothing but the score has the keyboard focus, so the editing keys act.
+pub fn keys_free(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.focused().is_none_or(|f| f == cursor_stop()))
+}
+
+/// The colour of the playback line on the page: amber shows on ink, not on white, where ink does.
+fn mark(dark: bool) -> Color32 {
+    if dark { AMBER } else { color(INK) }
+}
+
 /// A beat and string the pointer is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Hit {
@@ -531,7 +546,7 @@ impl ScoreView {
     fn page(&self, ui: &mut Ui, page: &ScreenPage, index: usize, marks: PageMarks, drag: &mut DragState) -> Option<Click> {
         let z = self.zoom;
         // A finger drags to scroll; only the mouse drags to select.
-        let sense = if ui.input(|i| i.any_touches()) { Sense::CLICK } else { Sense::click_and_drag() };
+        let sense = if ui.input(|i| i.any_touches()) { Sense::CLICK } else { Sense::CLICK | Sense::DRAG };
         let (rect, response) = ui.allocate_exact_size(Vec2::new(page.width, page.height) * z, sense);
         drag.pages.push(rect);
         response.widget_info(|| {
@@ -560,7 +575,7 @@ impl ScoreView {
             let painter = ui.painter_at(rect);
             self.paint_page(&painter, rect, page);
             if let Some(strip) = active {
-                self.overlays(ui, &painter, rect, (page, strip), marks);
+                self.overlays(&painter, rect, (page, strip), marks);
                 if self.design_mode {
                     self.design_handles(ui, &painter, rect, strip, drag);
                 }
@@ -633,9 +648,9 @@ impl ScoreView {
         }
     }
 
-    fn overlays(&self, ui: &Ui, painter: &egui::Painter, rect: Rect, (page, strip): (&ScreenPage, &TrackStrip), marks: PageMarks) {
+    fn overlays(&self, painter: &egui::Painter, rect: Rect, (page, strip): (&ScreenPage, &TrackStrip), marks: PageMarks) {
         let z = self.zoom;
-        let playback_color = ui.visuals().selection.stroke.color;
+        let playback_color = mark(self.dark);
         let several = page.strips.len() > 1;
         // The line runs through every track of the system.
         let end = |s: Option<&TrackStrip>, y: fn(&BarBox) -> f32| s.and_then(|s| s.bars.first()).map_or(0.0, y);
@@ -674,9 +689,16 @@ impl ScoreView {
             if let Some(c) = marks.cursor.filter(|c| c.bar_index == bar.bar_index)
                 && let Some(beat) = bar.beats_of(c.voice_index).iter().find(|b| b.beat_index == c.beat_index)
             {
-                painter.rect_stroke(beat_rect(bar, beat.x, beat.width, rect.min, z), 2.0, Stroke::new(1.5, AMBER), StrokeKind::Inside);
+                let area = beat_rect(bar, beat.x, beat.width, rect.min, z);
                 let y = rect.min.y + bar.string_y(c.string) * z;
-                painter.circle_stroke(Pos2::new(rect.min.x + beat.center_x * z, y), 7.5 * z, Stroke::new(2.0, AMBER));
+                let (center, radius) = (Pos2::new(rect.min.x + beat.center_x * z, y), 7.5 * z);
+                // On white paper amber alone is faint: ink under it carries the contrast.
+                if !self.dark {
+                    painter.rect_stroke(area, 2.0, Stroke::new(3.5, color(INK)), StrokeKind::Inside);
+                    painter.circle_stroke(center, radius, Stroke::new(4.0, color(INK)));
+                }
+                painter.rect_stroke(area, 2.0, Stroke::new(1.5, AMBER), StrokeKind::Inside);
+                painter.circle_stroke(center, radius, Stroke::new(2.0, AMBER));
             }
         }
     }
@@ -725,8 +747,11 @@ impl ScoreView {
     fn accessibility(&self, ui: &mut Ui, rect: Rect, strip: &TrackStrip, cursor: Option<ScoreCursor>, moved: bool) {
         let Some(track) = self.snapshot.tracks.get(self.track) else { return };
         let z = self.zoom;
-        let cursor_id = ui.scope_id().with("score cursor");
-        let nobody_has_focus = ui.memory(|m| m.focused().is_none_or(|f| f == cursor_id));
+        let cursor_id = cursor_stop();
+        let nobody_has_focus = keys_free(ui.ctx());
+        // The arrows move the score's cursor, not the focus, while the score has it.
+        let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..egui::EventFilter::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(cursor_id, arrows));
         for bar in &strip.bars {
             let bar_rect = Rect::from_min_max(rect.min + Vec2::new(bar.x, bar.top) * z, rect.min + Vec2::new(bar.x + bar.width, bar.bottom) * z);
             if !ui.is_rect_visible(bar_rect) {

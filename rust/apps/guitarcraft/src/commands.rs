@@ -3,11 +3,13 @@
 use crate::dialogs;
 use crate::i18n::{tr, tr_fmt, tr_message};
 use crate::keymap::{self, KeyAction};
-use craft_ui::contract::{Bind, Props as _, Show as _};
+use craft_ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft_ui::dialog::Dialog;
 use craft_ui::menu::{HelpEntry, MenuBar, MenuItem, MenuTitle, SearchIndex, SearchWords, Synonyms};
 use craft_ui::patterns::panels::{CommandPalette, PaletteOutput};
 use craft_ui::runtime::commands::CommandRef;
 use craft_ui::runtime::env::{Env, WordTemplate};
+use craft_ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
 use guitarcraft_edit::FretInputBuffer;
 use guitarcraft_engine::{Command, Document, Param, ParamKind, command, commands, is_enabled, run};
@@ -22,6 +24,10 @@ struct Form {
     command: &'static Command,
     fields: Vec<Field>,
     error: Option<String>,
+    /// Whether the window has been drawn, so its first field has been given the focus.
+    shown: bool,
+    /// What had the focus when the window opened, to give it back.
+    opener: Option<egui::Id>,
 }
 
 struct Field {
@@ -60,7 +66,7 @@ impl Form {
                 on: false,
             })
             .collect();
-        Self { command, fields, error: None }
+        Self { command, fields, error: None, shown: false, opener: None }
     }
 
     /// The JSON arguments the fields hold, or what is wrong with one.
@@ -83,49 +89,51 @@ impl Form {
     }
 
     /// Draws the window; true when the user pressed OK.
-    fn show(&mut self, ctx: &egui::Context) -> Option<bool> {
-        let mut result = None;
-        egui::Window::new(tr(self.command.label)).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
-            ctx,
-            |ui| {
-                for f in &mut self.fields {
-                    ui.label(tr(f.param.description));
-                    match f.param.kind {
+    fn show(&mut self, ui: &mut Ui) -> Option<bool> {
+        // craft's dialog keeps the focus inside, closes on Escape and Enter and gives the focus back.
+        let mut open = true;
+        let first_frame = !std::mem::replace(&mut self.shown, true);
+        if first_frame {
+            self.opener = ui.memory(|m| m.focused());
+        }
+        let shown = Dialog::new(tr(self.command.label))
+            .close_on_enter(true)
+            .buttons([FooterButton::new(tr("OK"), DialogRole::Accept), FooterButton::new(tr("Cancel"), DialogRole::Cancel)])
+            .opened(Bind::bound(&mut open))
+            .show(ui, |ui, _| {
+                for (i, f) in self.fields.iter_mut().enumerate() {
+                    let label = ui.label(tr(f.param.description));
+                    let field = match f.param.kind {
                         ParamKind::Boolean => {
                             let name = f.shown_name();
-                            ui.checkbox(&mut f.on, name);
+                            ui.checkbox(&mut f.on, name)
                         }
                         ParamKind::Choice(options) => {
                             let param = f.param;
-                            egui::ComboBox::from_id_salt(param.name).selected_text(option_label(&param, &f.text)).show_ui(ui, |ui| {
+                            let combo = egui::ComboBox::from_id_salt(param.name).selected_text(option_label(&param, &f.text));
+                            let shown = combo.show_ui(ui, |ui| {
                                 for option in options {
                                     ui.selectable_value(&mut f.text, (*option).to_owned(), option_label(&param, option));
                                 }
                             });
+                            shown.response.labelled_by(label.id)
                         }
                         _ => {
                             let hint = if translated(f.param.description).is_some() { "" } else { f.param.name };
-                            ui.add(egui::TextEdit::singleline(&mut f.text).hint_text(hint));
+                            ui.add(egui::TextEdit::singleline(&mut f.text).hint_text(hint)).labelled_by(label.id)
                         }
+                    };
+                    if i == 0 && first_frame {
+                        field.request_focus();
                     }
                 }
                 if let Some(error) = &self.error {
-                    ui.label(tr_message(error));
+                    let message = tr_message(error);
+                    ui.label(&message);
+                    craft_ui::runtime::access::announce(ui.ctx(), message, craft_ui::runtime::access::Politeness::Assertive);
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(tr("OK")).clicked() {
-                        result = Some(true);
-                    }
-                    if ui.button(tr("Cancel")).clicked() {
-                        result = Some(false);
-                    }
-                });
-            },
-        );
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            result = Some(false);
-        }
-        result
+            });
+        shown.closed.map(|_| shown.picked == Some(0))
     }
 }
 
@@ -135,6 +143,8 @@ pub struct Commands {
     palette_open: bool,
     recents: Vec<CommandRef>,
     form: Option<Form>,
+    /// The focus to give back after a form, and for how many more frames to ask.
+    give_back: Option<(egui::Id, u8)>,
     fret: FretInputBuffer,
     /// Whether the editing palette panel is shown (F2).
     pub panel_open: bool,
@@ -215,7 +225,7 @@ impl Commands {
     /// Applies this frame's key presses. Returns nothing: the keys act on `doc`, the palette and the panel flag.
     pub fn handle_keys(&mut self, ctx: &egui::Context, doc: &mut Document) {
         let (events, mods, now) = ctx.input(|i| (i.events.clone(), i.modifiers, i.time));
-        let typing = ctx.egui_wants_keyboard_input() || self.form.is_some() || self.palette_open;
+        let typing = !crate::score_view::keys_free(ctx) || self.form.is_some() || self.palette_open;
         for action in keymap::actions(&events, mods, typing, doc.editor().selection().is_some()) {
             match action {
                 KeyAction::Command(id) => self.dispatch(doc, id),
@@ -287,7 +297,9 @@ impl Commands {
             }
         }
         if let Some(mut form) = self.form.take() {
-            match form.show(ui.ctx()) {
+            let answer = form.show(ui);
+            let opener = form.opener;
+            match answer {
                 Some(true) => match form.args() {
                     Ok(args) => match run(doc, form.command.id, &args) {
                         Ok(()) => {
@@ -308,6 +320,14 @@ impl Commands {
                 Some(false) => {}
                 None => self.form = Some(form),
             }
+            if self.form.is_none() {
+                self.give_back = opener.map(|id| (id, 3));
+            }
+        } else if let Some((opener, frames)) = self.give_back.take() {
+            // The closing window still covers the app for a frame, which drops a focus asked for under it.
+            ui.memory_mut(|m| m.request_focus(opener));
+            ui.ctx().request_repaint();
+            self.give_back = frames.checked_sub(1).map(|left| (opener, left)).filter(|_| frames > 0);
         }
     }
 }
