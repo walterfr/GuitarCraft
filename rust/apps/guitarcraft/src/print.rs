@@ -268,7 +268,7 @@ fn dialog_body(ui: &mut egui::Ui, panel: &mut UiPrintState, summary: &str, actio
             actions.page_size = PageSize::A4;
         }
         let mut letter = actions.page_size == PageSize::Letter;
-        if ToggleButton::new("Letter", Bind::bound(&mut letter)).enabled(!busy).show(ui).clicks > 0 {
+        if ToggleButton::new(tr("Letter"), Bind::bound(&mut letter)).enabled(!busy).show(ui).clicks > 0 {
             actions.page_size = PageSize::Letter;
         }
     });
