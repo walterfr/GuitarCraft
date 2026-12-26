@@ -1,5 +1,15 @@
-# Brazilian Portuguese (pt-BR) catalog for GuitarCraft.
-# Format: context<TAB>source<TAB>translation
+# Português (Brasil) (pt-br) interface catalog for GuitarCraft.
+# Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
+#   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
+#            word is a label that tells apart two meanings of the same English.
+#   escapes  \n  \t  \\  inside a column. `{name}` placeholders must appear in both columns (in any
+#            order), and a trailing "…" in one needs one in the other.
+#   @plural  English `one|other`; the translation lists this language's plural forms, `|`-separated.
+#   Lines starting with # and blank lines are ignored. A missing entry shows in English.
+#
+# Clean room: every entry was written from the plain meaning of the English text in ordinary
+# computing and music vocabulary. No other product's localisation, string table or translated UI was
+# consulted or copied; add entries the same way.
 
 	File	Arquivo
 	Edit	Editar
@@ -15,14 +25,10 @@
 
 	New	Novo
 	Open…	Abrir…
-	Open recent	Abrir recente
-	Clear recent	Limpar recentes
 	Save	Salvar
 	Save As…	Salvar como…
 	Export…	Exportar…
 	Print…	Imprimir…
-	Use GuitarCraft SoundFont…	Usar SoundFont do GuitarCraft…
-	Use built-in plucked sound	Usar som dedilhado integrado
 
 	Show standard notation	Mostrar notação padrão
 	Hide standard notation	Ocultar notação padrão
@@ -30,22 +36,16 @@
 	Light paper	Papel claro
 	Zoom in	Aumentar zoom
 	Zoom out	Diminuir zoom
-	Reset zoom	Redefinir zoom
 	Language	Idioma
 	Automatic	Automático
 	English	Inglês
 	Português (Brasil)	Português (Brasil)
-	Show palette	Mostrar paleta
-	Hide palette	Ocultar paleta
-	Loop selected bars	Repetir compassos selecionados
 	Loop the selected bars	Repetir os compassos selecionados
 	Stop looping	Parar repetição
 
 	Play	Reproduzir
 	Pause	Pausar
 	Stop	Parar
-	Loop	Loop
-	Click	Click
 	Count-in	Contagem inicial
 	Metronome	Metrônomo
 	Tuner	Afinador
@@ -61,8 +61,8 @@
 	Scale finder	Detector de escalas
 	Chord library	Biblioteca de acordes
 	Bend curve	Curva de bend
-	Whammy bar	Alavanca (Whammy bar)
-	Grace note	Grace note (apojatura)
+	Whammy bar	Alavanca
+	Grace note	Apojatura
 	Tempo and mix change	Alteração de andamento e mix
 	Sections	Seções
 	Lyrics	Letra
@@ -70,8 +70,6 @@
 
 	Note value	Valor da nota
 	Rhythm	Ritmo
-	Note effects	Efeitos de nota
-	Bends	Bends
 	Harmonics	Harmônicos
 	Voice	Voz
 	Undo	Desfazer
@@ -148,7 +146,7 @@
 	Triplet	Tercina
 	Quintuplet	Quintina
 	Septuplet	Septina
-	Sextuplet	Séxtupla
+	Sextuplet	Sextina
 	Nonuplet	Nônupla
 	Rest	Pausa
 	Del note	Apagar nota
@@ -176,8 +174,8 @@
 	Pop	Pop
 	Fade in	Fade in
 	Arpeggio	Arpejo
-	Brush ↓	Rasgueado ↓
-	Brush ↑	Rasgueado ↑
+	Brush ↓	Batida ↓
+	Brush ↑	Batida ↑
 	Pick ↓	Palheta ↓
 	Pick ↑	Palheta ↑
 	Slides	Slides
@@ -232,10 +230,9 @@
 	Clear marker	Limpar marcador
 	Repeat start	Início de repetição
 	Repeat count	Repetições
-	Alternate ending	Casa alternativa
-	Triplet feel	Sensação de tercina
+	Triplet feel	Suingue (tercina)
 	Directions	Direções
-	Free time	Tempo livre
+	Free time	Ritmo livre
 	Pickup bar (anacrusis)	Anacruse
 	Barline	Barra de compasso
 	Default width	Largura padrão
@@ -245,7 +242,6 @@
 	Move up	Mover para cima
 	Move down	Mover para baixo
 	Delete track	Excluir faixa
-	Transpose	Transpor
 	Optimize fingerings	Otimizar digitação
 	Reset FX	Resetar FX
 	Grand staff (treble + bass)	Pauta dupla (sol + fá)
@@ -271,7 +267,7 @@
 	No backing track loaded.	Nenhuma backing track carregada.
 	Backing volume	Volume da backing
 	Backing offset (ms)	Deslocamento da backing (ms)
-	Concert pitch A4 (Hz)	Afinação padrão A4 (Hz)
+	Concert pitch A4 (Hz)	Diapasão A4 (Hz)
 
 # ---- menus, commands, toolbar and files ----
 
@@ -282,7 +278,6 @@
 	Run “{text}” (>bar N, or a chord name)	Executar “{text}” (>bar N ou o nome de um acorde)
 	{name}: enter a whole number	{name}: digite um número inteiro
 	{name}: enter a number	{name}: digite um número
-	{problem}; playing with the built-in sound	{problem}; tocando com o som integrado
 	Drums	Bateria
 	Bar {bar}/{total} · Beat {beat} · V{voice} · {numerator}/{denominator} · {bpm} BPM · {time}	Compasso {bar}/{total} · Tempo {beat} · V{voice} · {numerator}/{denominator} · {bpm} BPM · {time}
 	Toggle Loop	Alternar repetição
@@ -354,7 +349,7 @@
 	Remove tempo / volume / pan change	Remover alteração de andamento / volume / pan
 	Tremolo bar curve	Curva da alavanca
 	Pick stroke	Direção da palhetada
-	Brush stroke	Rasgueado
+	Brush stroke	Batida
 	Tapping	Tapping
 	Song properties	Propriedades da música
 	Transpose song	Transpor música
@@ -385,7 +380,7 @@
 	Bar number, 1 = first bar	Número do compasso, 1 = primeiro compasso
 	Barline style	Estilo da barra de compasso
 	Beat number in the bar	Número do tempo no compasso
-	Brush direction	Direção do rasgueado
+	Brush direction	Direção da batida
 	Finger, none removes it	Dedo, nenhum remove
 	Fret of the grace note	Casa da apojatura
 	Fret, 0 = open string	Casa, 0 = corda solta
@@ -452,6 +447,12 @@
 	dashed	Tracejado
 	invisible	Invisível
 
+@msg	{problem}; playing with the built-in sound	{problem}; tocando com o som integrado
+@msg	Track {track} does not exist: the score has {count} track(s)	A faixa {track} não existe: a partitura tem {count} faixa(s)
+@msg	Tempo factor must be between {min} and {max}, got {value}	O fator de andamento deve estar entre {min} e {max}; recebido: {value}
+@msg	PNG dimensions {width}x{height} exceed limit	As dimensões do PNG ({width}x{height}) excedem o limite
+@msg	PNG dimensions {width}x{height} overflow	As dimensões do PNG ({width}x{height}) são grandes demais
+@msg	PNG scale must be finite	A escala do PNG deve ser um número finito
 @msg	Missing or invalid '{name}'	Argumento '{name}' ausente ou inválido
 @msg	to_bar is before from_bar	to_bar vem antes de from_bar
 @msg	'{name}' must be an integer	'{name}' deve ser um número inteiro
@@ -544,7 +545,7 @@
 	Program {n}	Programa {n}
 	Words	Letrista
 	Music	Compositor
-	Copyright	Direitos autorais
+	Copyright	Copyright
 	No bar.	Nenhum compasso.
 	Beats per bar	Tempos por compasso
 	Beat unit	Unidade de tempo
@@ -562,7 +563,7 @@
 	Track {n} of {count}	Faixa {n} de {count}
 	Name	Nome
 	Instrument	Instrumento
-	Capo	Capo
+	Capo	Capotraste
 	Frets	Casas
 	Transpose:	Transpor:
 	Strings:	Cordas:
@@ -640,8 +641,8 @@
 	Ukulele (G C E A)	Ukulele (G C E A)
 	Ukulele Baritone (D G B E)	Ukulele barítono (D G B E)
 	Mandolin (G D A E)	Bandolim (G D A E)
-	Nylon Guitar	Violão nylon
-	Steel Guitar	Violão aço
+	Nylon Guitar	Violão de nylon
+	Steel Guitar	Violão de aço
 	Jazz Guitar	Guitarra jazz
 	Clean Electric	Guitarra limpa
 	Muted Electric	Guitarra abafada
