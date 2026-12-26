@@ -1009,3 +1009,13 @@
 	Open	Aberto
 	Crash	Ataque
 	Ride	Condução
+	Fewer strings	Menos cordas
+	More strings	Mais cordas
+	String {n}, lower	Corda {n}, abaixar
+	String {n}, higher	Corda {n}, subir
+	looped	em loop
+	Playing	Reproduzindo
+	Paused	Pausado
+	Editing palette	Paleta de edição
+	{name} shown	{name}: exibido
+	{name} hidden	{name}: oculto
