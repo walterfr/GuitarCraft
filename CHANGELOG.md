@@ -19,14 +19,20 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.4` mark the Rust app's pre-releases (work
 - **Rust `guitarcraft-cli`:** `dump-score`, `info`, `convert` (`.gp .musicxml .mid .wav .txt .svg .pdf .png`), `commands`, `edit`, `play`, `mcp` and `--version`.
 - **Lyrics and drums on paper (Kotlin):** PNG and print draw two lines of lyrics under the tablature, and printed drum tracks have their staff above the tablature, as on screen.
 - **D.C. al Coda (Kotlin and Rust):** a bar direction like the other jumps, on the score, in playback and in `.gp`, `.gpx` and MusicXML files; the readers dropped it.
+- **Accessibility (Rust app):** the arrows, digits and Space work while the score has the focus; parameter windows keep the focus and give it back; panels, playback and errors are announced; repeated buttons have names of their own; the backing track waveform moves with the arrows.
+- **Chinese, Japanese and Korean text:** in PDF (both apps; the PDF viewer supplies the glyphs) and in the Rust app's PNG (with fonts installed on the computer).
+- **Notes left out (Kotlin and Rust):** opening a file with notes the score cannot hold (voices past the fourth, notes that fit no string, extra grace notes) says how many, in the apps and the CLIs; so does a MusicXML export for grace notes of drum tracks.
 
 ### Changed
 - **The desktop app is the Rust one:** the Kotlin desktop app is retired, and releases no longer have its JAR or installer. `v2.3.0` was its last stable release. The Android app stays in Kotlin. The Rust installer does not remove an installed Kotlin version; uninstall that one yourself.
 - **SVG and PDF (Kotlin and Rust):** show lyrics under the tablature, grace notes, fingerings and the drum staff, as the Rust score view and PNG do.
 - **Score layout (Kotlin and Rust):** beats widen so that lyrics do not touch, and a bar starts farther right when grace notes, fingerings or several accidentals stand before its first notes.
 - **Score pages:** SVG, PDF, PNG and print (Kotlin and Rust) hold more music on a page, under a centred title. Staff lines are thin, each staff has its own barlines, and heads, stems, beams, clefs, time signatures, rests and accidentals are larger and drawn in proportion. Fret numbers are plain and stand in a break of their line, the rhythm shows under the tablature only when there is no staff above it, tuplets are marked on the staff, bends end above the tablature, and the marks over a system stand in rows that do not overlap. The Rust score view shows the same drawing.
+- **Theme (Rust app):** the window follows the light or dark mode of the system. On a dark system some text was nearly invisible on light panels.
+- **Portuguese (Rust app):** music terms revised (Capotraste, Apojatura, Alavanca, Batida, Sextina) and missing error messages translated; the catalog is in the `craft-i18n` format.
 
 ### Fixed
+- **Linux packages:** `v2.4.0-alpha.4` started only on systems as new as Ubuntu 26.04. Packages are now built on Ubuntu 22.04, declare the glibc they need and `libxkbcommon-x11`, and carry the licences of the embedded fonts and icons, as the Windows and macOS packages do.
 - **MusicXML without a tuning (Kotlin and Rust):** a part that does not fit on a guitar, such as a bass or a piano, gets strings that do; its low notes came in an octave too high.
 - **Marks above the staff (Kotlin screen, PNG and print):** tempo, text, chord names, palm mute, vibrato, repeat counts, endings, section names and directions stand in rows of their own; they crossed the ending bracket and each other. A row takes room only in a system that has such a mark.
 - **Lyrics (Kotlin screen):** syllables use a proportional typeface, so neighbours touch less often.

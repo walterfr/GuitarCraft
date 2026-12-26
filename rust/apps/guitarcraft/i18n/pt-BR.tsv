@@ -1019,3 +1019,7 @@
 	Editing palette	Paleta de edição
 	{name} shown	{name}: exibido
 	{name} hidden	{name}: oculto
+	1 note of this file was left out: GuitarCraft cannot hold it.	1 nota deste arquivo ficou de fora: o GuitarCraft não consegue representá-la.
+	{count} notes of this file were left out: GuitarCraft cannot hold them.	{count} notas deste arquivo ficaram de fora: o GuitarCraft não consegue representá-las.
+	1 grace note of a drum track was left out of the MusicXML file.	1 apojatura de uma faixa de bateria ficou fora do arquivo MusicXML.
+	{count} grace notes of drum tracks were left out of the MusicXML file.	{count} apojaturas de faixas de bateria ficaram fora do arquivo MusicXML.
