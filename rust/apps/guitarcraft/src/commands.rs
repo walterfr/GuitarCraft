@@ -7,6 +7,7 @@ use craft_ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft_ui::dialog::Dialog;
 use craft_ui::menu::{HelpEntry, MenuBar, MenuItem, MenuTitle, SearchIndex, SearchWords, Synonyms};
 use craft_ui::patterns::panels::{CommandPalette, PaletteOutput};
+use craft_ui::runtime::access::{Politeness, announce};
 use craft_ui::runtime::commands::CommandRef;
 use craft_ui::runtime::env::{Env, WordTemplate};
 use craft_ui::sections::{DialogRole, FooterButton};
@@ -128,9 +129,7 @@ impl Form {
                     }
                 }
                 if let Some(error) = &self.error {
-                    let message = tr_message(error);
-                    ui.label(&message);
-                    craft_ui::runtime::access::announce(ui.ctx(), message, craft_ui::runtime::access::Politeness::Assertive);
+                    ui.label(tr_message(error));
                 }
             });
         shown.closed.map(|_| shown.picked == Some(0))
@@ -319,6 +318,12 @@ impl Commands {
                 },
                 Some(false) => {}
                 None => self.form = Some(form),
+            }
+            // Spoken once, when OK fails; the text stays in the window.
+            if answer == Some(true)
+                && let Some(error) = self.form.as_ref().and_then(|form| form.error.as_ref())
+            {
+                announce(ui.ctx(), tr_message(error), Politeness::Assertive);
             }
             if self.form.is_none() {
                 self.give_back = opener.map(|id| (id, 3));
