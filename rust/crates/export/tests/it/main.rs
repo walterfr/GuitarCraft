@@ -301,3 +301,23 @@ fn marks_over_one_beat_stand_in_rows_of_their_own_under_the_ending_bracket() {
         assert!(rows.windows(2).all(|r| r[0].1 < r[1].0), "from the bracket down: {rows:?}");
     }
 }
+
+/// `tests/data/cjk.musicxml` is our own sample; the Kotlin test compares the same hash.
+#[test]
+fn cjk_text_uses_cid_fonts_as_the_kotlin_app_does() {
+    let score = load(&std::fs::read(repo("rust/crates/export/tests/data/cjk.musicxml")).unwrap()).unwrap();
+    let pdf = write_pdf(&render(&score, 0, true, PageSize::A4));
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.starts_with("%PDF-1.5"));
+    // The title's Han and surrogate pair, a hangul lyric, a kana lyric.
+    for wanted in ["<97F3697D> Tj", "D842DFB7", "/UniGB-UTF16-H", "<B178B798> Tj", "/UniKS-UTF16-H", "<3046305F> Tj", "/UniJIS-UTF16-H", "/ToUnicode"]
+    {
+        assert!(text.contains(wanted), "{wanted}");
+    }
+    assert_eq!(sha256(&pdf), std::fs::read_to_string(repo("rust/crates/export/tests/data/cjk.pdf.sha256")).unwrap().trim());
+
+    let latin = load(&std::fs::read(repo("fixtures/formats/json_solo.json")).unwrap()).unwrap();
+    let pdf = write_pdf(&render(&latin, 0, true, PageSize::A4));
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.starts_with("%PDF-1.4") && !text.contains("/Type0"));
+}

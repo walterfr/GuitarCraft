@@ -1,6 +1,14 @@
 //! Stacked RGBA PNG exporter via `craft-png` from a score's display list.
+//!
+//! Text is a built-in 5x7 bitmap font. Chinese, Japanese and Korean characters take their outlines from a font
+//! installed on the machine, read when the image is drawn; without one they stay the box of an unknown character.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use guitarcraft_render::{Anchor, Document, Op, Stroke};
+
+use crate::cjk::{Script, char_script, is_cjk, text_script};
+use crate::glyphs::{Contours, SystemGlyphs};
 
 const DEFAULT_SCALE: f32 = 2.0;
 const MIN_SCALE: f32 = 0.5;
@@ -45,6 +53,8 @@ struct Canvas {
     w: u32,
     h: u32,
     pixels: Vec<u8>,
+    /// Outlines of the document's CJK characters that a font has.
+    cjk: BTreeMap<(char, Script), Contours>,
 }
 
 impl Canvas {
@@ -60,7 +70,7 @@ impl Canvas {
         for _ in 0..count {
             pixels.extend_from_slice(&[r, g, b, 255]);
         }
-        Ok(Self { w, h, pixels })
+        Ok(Self { w, h, pixels, cjk: BTreeMap::new() })
     }
 
     fn blend_pixel(&mut self, x: i32, y: i32, color: u32, alpha: f32) {
@@ -106,6 +116,50 @@ impl Canvas {
         ];
         for (a, b) in segs {
             self.draw_segment(SegmentSpec { a, b, color: stroke.color, width: half * 2.0 });
+        }
+    }
+
+    /// Non-zero winding fill of closed contours, with four sample rows a pixel and exact cover along each.
+    fn fill_contours(&mut self, contours: &[Vec<Pt>], color: u32) {
+        const SAMPLES: u16 = 4;
+        let points = || contours.iter().flatten();
+        let top = points().fold(f32::MAX, |m, p| m.min(p.y)).floor().max(0.0) as i32;
+        let bottom = points().fold(f32::MIN, |m, p| m.max(p.y)).ceil().min(self.h as f32) as i32;
+        let left = points().fold(f32::MAX, |m, p| m.min(p.x)).floor().max(0.0) as i32;
+        let right = points().fold(f32::MIN, |m, p| m.max(p.x)).ceil().min(self.w as f32) as i32;
+        if right <= left {
+            return;
+        }
+        let mut cover = vec![0.0f32; (right - left) as usize];
+        for py in top..bottom {
+            cover.fill(0.0);
+            for sample in 0..SAMPLES {
+                let y = py as f32 + (f32::from(sample) + 0.5) / f32::from(SAMPLES);
+                let mut crossings: Vec<(f32, i32)> = Vec::new();
+                for contour in contours {
+                    for (a, b) in contour.iter().zip(contour.iter().cycle().skip(1)) {
+                        if (a.y <= y) != (b.y <= y) {
+                            crossings.push((a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x), if b.y > a.y { 1 } else { -1 }));
+                        }
+                    }
+                }
+                crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut winding = 0;
+                for pair in crossings.windows(2) {
+                    winding += pair[0].1;
+                    if winding == 0 {
+                        continue;
+                    }
+                    let (from, to) = (pair[0].0.max(left as f32), pair[1].0.min(right as f32));
+                    for px in from.floor() as i32..to.ceil() as i32 {
+                        let part = ((px as f32 + 1.0).min(to) - (px as f32).max(from)).max(0.0);
+                        cover[(px - left) as usize] += part / f32::from(SAMPLES);
+                    }
+                }
+            }
+            for (px, &alpha) in (left..right).zip(&cover) {
+                self.blend_pixel(px, py, color, alpha);
+            }
         }
     }
 
@@ -211,22 +265,43 @@ impl Canvas {
     fn draw_text(&mut self, origin: Pt, text: &str, font_size: f32, bold: bool, color: u32, anchor: Anchor) {
         // A digit or capital is about 0.72 of the font size tall.
         let cell = (font_size * 0.72 / 7.0).max(0.6);
-        let glyphs: Vec<_> = text.chars().map(marked_glyph).collect();
+        // A CJK character with an outline is an em wide; any other takes a cell of the bitmap font.
+        let base = text_script(text);
+        let glyphs: Vec<_> = text.chars().map(|ch| (ch, self.cjk.get(&(ch, char_script(ch, base))).cloned())).collect();
         let advance = cell * 6.0;
-        let total_w = (glyphs.len() as f32) * advance - if glyphs.is_empty() { 0.0 } else { cell };
+        let em = |ch: char| font_size * crate::cjk::width_em(ch);
+        let outlined: f32 = glyphs.iter().filter(|(_, c)| c.is_some()).map(|(ch, _)| em(*ch)).sum();
+        let boxed = glyphs.iter().filter(|(_, c)| c.is_none()).count();
+        let trailing = if glyphs.last().is_some_and(|(_, c)| c.is_none()) { cell } else { 0.0 };
+        let total_w = (boxed as f32) * advance + outlined - trailing;
         let start_x = match anchor {
             Anchor::Left => origin.x,
             Anchor::Center => origin.x - total_w * 0.5,
             Anchor::Right => origin.x - total_w,
         };
         let top_y = origin.y - cell * 7.0;
-        for (i, (cols, mark)) in glyphs.iter().enumerate() {
-            let gx = start_x + (i as f32) * advance;
+        let (mut cells, mut ems) = (0usize, 0.0f32);
+        for (ch, contours) in glyphs {
+            let gx = start_x + (cells as f32) * advance + ems;
             for x in [Some(gx), bold.then(|| gx + (cell * 0.55).max(0.6))].into_iter().flatten() {
-                self.draw_glyph(*cols, Pt { x, y: top_y }, cell, color);
-                if let Some((mark, row)) = mark {
-                    self.draw_glyph(*mark, Pt { x, y: top_y + row * cell }, cell, color);
+                if let Some(contours) = &contours {
+                    let placed: Vec<Vec<Pt>> = contours
+                        .iter()
+                        .map(|c| c.iter().map(|&(px, py)| Pt { x: x + px * font_size, y: origin.y - py * font_size }).collect())
+                        .collect();
+                    self.fill_contours(&placed, color);
+                } else {
+                    let (cols, mark) = marked_glyph(ch);
+                    self.draw_glyph(cols, Pt { x, y: top_y }, cell, color);
+                    if let Some((mark, row)) = mark {
+                        self.draw_glyph(mark, Pt { x, y: top_y + row * cell }, cell, color);
+                    }
                 }
+            }
+            if contours.is_some() {
+                ems += em(ch);
+            } else {
+                cells += 1;
             }
         }
     }
@@ -310,6 +385,16 @@ pub fn write_png(doc: &Document) -> Result<Vec<u8>, String> {
 
 /// Renders all stacked pages of `doc` to RGBA PNG bytes scaled by `scale` (clamped to `0.5..=4.0`).
 pub fn write_png_scaled(doc: &Document, scale: f32) -> Result<Vec<u8>, String> {
+    write_png_reporting(doc, scale).map(|(png, _)| png)
+}
+
+/// [`write_png_scaled`], and the CJK characters no installed font had: the image shows them as boxes.
+pub fn write_png_reporting(doc: &Document, scale: f32) -> Result<(Vec<u8>, Vec<char>), String> {
+    let mut fonts = SystemGlyphs::default();
+    write_png_with(doc, scale, &mut |ch, script| fonts.outline(ch, script))
+}
+
+fn write_png_with(doc: &Document, scale: f32, outline: &mut dyn FnMut(char, Script) -> Option<Contours>) -> Result<(Vec<u8>, Vec<char>), String> {
     if !scale.is_finite() {
         return Err("PNG scale must be finite".to_owned());
     }
@@ -322,6 +407,25 @@ pub fn write_png_scaled(doc: &Document, scale: f32) -> Result<Vec<u8>, String> {
 
     let bg = if pages > 1 { BG_MULTI_PAGE } else { PAGE_WHITE };
     let mut canvas = Canvas::new(page_w, total_h, bg)?;
+    let mut missing = BTreeSet::new();
+    for op in doc.pages.iter().flatten() {
+        let Op::Text { text, .. } = op else { continue };
+        let base = text_script(text);
+        for ch in text.chars().filter(|&c| is_cjk(c)) {
+            let script = char_script(ch, base);
+            if canvas.cjk.contains_key(&(ch, script)) {
+                continue;
+            }
+            match outline(ch, script) {
+                Some(contours) => {
+                    canvas.cjk.insert((ch, script), contours);
+                }
+                None => {
+                    missing.insert(ch);
+                }
+            }
+        }
+    }
     for (i, ops) in doc.pages.iter().enumerate() {
         let y_off = (i as u32).saturating_mul(page_h.saturating_add(gap)) as f32;
         canvas.fill_rect(RectSpec { x: 0.0, y: y_off, w: page_w as f32, h: page_h as f32 }, PAGE_WHITE);
@@ -333,7 +437,7 @@ pub fn write_png_scaled(doc: &Document, scale: f32) -> Result<Vec<u8>, String> {
 
     let mut out = Vec::new();
     craft_png::write_8bit(&mut out, canvas.w, canvas.h, craft_png::Layout::Rgba, &canvas.pixels).map_err(|e| e.to_string())?;
-    Ok(out)
+    Ok((out, missing.into_iter().collect()))
 }
 
 fn rgb(color: u32) -> [u8; 3] {
@@ -507,5 +611,42 @@ mod tests {
             assert!(!seen.contains(&glyph), "{ch}");
             seen.push(glyph);
         }
+    }
+
+    #[test]
+    fn cjk_is_drawn_from_the_font_given_and_reported_without_one() {
+        let text = |text: &str| Document {
+            page_size: guitarcraft_render::PageSize::A4,
+            pages: vec![vec![Op::Text {
+                x: 100.0,
+                baseline_y: 100.0,
+                text: text.to_owned(),
+                font_size: 40.0,
+                bold: false,
+                color: 0,
+                anchor: Anchor::Center,
+            }]],
+        };
+        // A square with a square hole, wound the other way, as font outlines are.
+        let ring = vec![vec![(0.1, 0.0), (0.9, 0.0), (0.9, 0.8), (0.1, 0.8)], vec![(0.3, 0.2), (0.3, 0.6), (0.7, 0.6), (0.7, 0.2)]];
+        let mut asked = Vec::new();
+        let mut font = |ch: char, _| {
+            asked.push(ch);
+            Some(ring.clone())
+        };
+        let (drawn, missing) = write_png_with(&text("A 歌歌"), 1.0, &mut font).unwrap();
+        assert!(missing.is_empty());
+        assert_eq!(asked, ['歌']);
+        let (boxed, missing) = write_png_with(&text("A 歌歌"), 1.0, &mut |_, _| None).unwrap();
+        assert_eq!(missing, ['歌']);
+        assert_ne!(drawn, boxed);
+
+        let mut canvas = Canvas::new(20, 20, PAGE_WHITE).unwrap();
+        let square = |from: f32, to: f32| vec![Pt { x: from, y: from }, Pt { x: to, y: from }, Pt { x: to, y: to }, Pt { x: from, y: to }];
+        let mut hole = square(6.0, 14.0);
+        hole.reverse();
+        canvas.fill_contours(&[square(2.0, 18.0), hole], 0);
+        let red = |x: usize, y: usize| canvas.pixels[(y * 20 + x) * 4];
+        assert!(red(3, 10) < red(10, 10) && red(10, 10) == red(0, 0));
     }
 }

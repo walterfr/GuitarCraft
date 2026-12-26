@@ -2602,6 +2602,7 @@ dependencies = [
 name = "guitarcraft-export"
 version = "2.4.0-alpha.4"
 dependencies = [
+ "craft-font-catalog",
  "craft-png",
  "guitarcraft-formats",
  "guitarcraft-model",
