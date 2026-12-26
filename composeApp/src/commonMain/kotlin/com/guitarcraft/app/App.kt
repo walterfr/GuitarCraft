@@ -396,7 +396,12 @@ fun GuitarCraftApp(
             .onSuccess { bytes ->
                 val baseName = (loadedName.substringBeforeLast('.').ifBlank { "guitarcraft" }) + ".musicxml"
                 onRequestSaveFile(baseName, bytes) { savedName ->
-                    statusMessage = tr("MusicXML exported: %1", savedName)
+                    val exported = tr("MusicXML exported: %1", savedName)
+                    statusMessage = when (val count = MusicXmlWriter().notesLeftOut(s)) {
+                        0 -> exported
+                        1 -> "$exported. " + tr("1 grace note of a drum track was left out of the MusicXML file.")
+                        else -> "$exported. " + tr("%1 grace notes of drum tracks were left out of the MusicXML file.", count)
+                    }
                 }
             }
             .onFailure { err ->
@@ -566,8 +571,15 @@ fun GuitarCraftApp(
 
     val loadBytes: (LoadedScoreFile) -> Unit = remember {
         { file ->
-            runCatching { ScoreLoader().read(file.bytes) }
-                .onSuccess { parsed -> applyScoreToEditor(parsed, file.fileName) }
+            runCatching { ScoreLoader().readCounted(file.bytes) }
+                .onSuccess { loaded ->
+                    applyScoreToEditor(loaded.score, file.fileName)
+                    statusMessage = when (val count = loaded.notesLeftOut) {
+                        0 -> null
+                        1 -> tr("1 note of this file was left out: GuitarCraft cannot hold it.")
+                        else -> tr("%1 notes of this file were left out: GuitarCraft cannot hold them.", count)
+                    }
+                }
                 .onFailure { err ->
                     errorMsg = err.message ?: err::class.simpleName ?: tr("Failed to read score")
                 }

@@ -8,6 +8,8 @@ import kotlin.math.roundToInt
 data class GpifReadResult(
     val score: Score,
     val gpRevision: String,
+    /** Notes of the file that the score does not hold. */
+    val notesLeftOut: Int = 0,
 )
 
 /**
@@ -39,6 +41,7 @@ class GpifReader {
         val trackBars = List(tracksMeta.size) { mutableListOf<Bar>() }
         val trackSyllables = List(tracksMeta.size) { LinkedHashMap<Pair<Int, Int>, List<String>>() }
         val masterBars = mutableListOf<MasterBar>()
+        val leftOut = IntArray(1)
 
         masterBarEls.forEachIndexed { mbIdx, mbEl ->
             val timeParts = mbEl.childText("Time").orEmpty().split('/')
@@ -129,13 +132,13 @@ class GpifReader {
                         rhythmMap = rhythmMap,
                         propertyAutomationPositions = propertyAutomationPositions,
                         syllables = trackSyllables[tIdx].takeIf { s == 0 },
+                        leftOut = leftOut,
                     )
                 }
                 barCursor += meta.staffCount
-                trackBars[tIdx].add(
-                    if (staffBars.size == 1) staffBars[0]
-                    else Bar(mbIdx, staffBars.flatMap { it.voices }.take(4)) // ponytail: >4 merged voices dropped
-                )
+                val voices = staffBars.flatMap { it.voices }
+                leftOut[0] += noteCount(voices.drop(4)) // ponytail: voices past the fourth are left out and counted
+                trackBars[tIdx].add(Bar(mbIdx, voices.take(4)))
             }
         }
 
@@ -166,6 +169,7 @@ class GpifReader {
 
         val tracks = tracksMeta.mapIndexed { idx, meta ->
             val track = GpifPitches.placed(meta.track.copy(bars = trackBars[idx]))
+            leftOut[0] += noteCount(trackBars[idx].flatMap { it.voices }) - noteCount(track.bars.flatMap { it.voices })
             track.copy(lyrics = lyricsOnBeats(track, trackSyllables[idx]))
         }
         val midiChannels = tracksMeta.map { meta ->
@@ -199,7 +203,12 @@ class GpifReader {
             tracks = tracks,
             midiChannels = midiChannels,
         )
-        return GpifReadResult(score = score, gpRevision = gpRevision)
+        return GpifReadResult(score = score, gpRevision = gpRevision, notesLeftOut = leftOut[0])
+    }
+
+    /** Notes and grace notes. */
+    private fun noteCount(voices: List<Voice>): Int = voices.sumOf { voice ->
+        voice.beats.sumOf { beat -> beat.notes.sumOf { if (it.effects.graceNote == null) 1.toInt() else 2 } }
     }
 
     private data class TrackMeta(
@@ -399,9 +408,10 @@ class GpifReader {
         rhythmMap: Map<Int, XmlElement>,
         propertyAutomationPositions: MutableSet<Pair<Int, Int>>,
         syllables: MutableMap<Pair<Int, Int>, List<String>>?,
+        leftOut: IntArray,
     ): Bar {
         if (barEl == null) return Bar(masterBarIndex = mbIdx)
-        val voiceIds = parseIntList(barEl.childText("GcVoices") ?: barEl.childText("Voices")).filter { it >= 0 }.take(4)
+        val voiceIds = parseIntList(barEl.childText("GcVoices") ?: barEl.childText("Voices")).filter { it >= 0 }
         val voices = voiceIds.mapIndexed { vIdx, vId ->
             val vEl = voiceMap[vId]
             val beatIds = parseIntList(vEl?.childText("Beats"))
@@ -422,14 +432,18 @@ class GpifReader {
                 if (graceEl != null) {
                     // Grace notes are a beat of their own here. The model has one a note: the last before it.
                     val onBeat = graceEl.text.equals("OnBeat", ignoreCase = true)
+                    // The model has one grace note a note: one that another follows is left out.
+                    leftOut[0] += graces.size
                     graces = beat.notes.map { it.string to GraceNote(it.fret, beat.duration, onBeat, isHopo = it.effects.hammerOnPullOff) }
                 } else {
                     val lyrics = bEl.child("Lyrics")
                     if (vIdx == 0 && lyrics != null) syllables?.put(mbIdx to beats.size, lyrics.children("Line").map { it.text })
+                    leftOut[0] += gracesWithoutNote(beat, graces)
                     beats.add(withGraceNotes(beat, graces))
                     graces = emptyList()
                 }
             }
+            leftOut[0] += graces.size
             Voice(beats = beats)
         }
         return Bar(masterBarIndex = mbIdx, voices = voices)
@@ -444,6 +458,13 @@ class GpifReader {
             notes[at] = notes[at].copy(effects = notes[at].effects.copy(graceNote = grace))
         }
         return beat.copy(notes = notes)
+    }
+
+    /** The grace notes that [withGraceNotes] has no note for. */
+    private fun gracesWithoutNote(beat: Beat, graces: List<Pair<Int, GraceNote>>): Int {
+        if (beat.notes.any { it.effects.graceNote != null }) return 0
+        if (beat.notes.isEmpty()) return graces.size
+        return graces.size - graces.map { (string, _) -> beat.notes.indexOfFirst { it.string == string }.coerceAtLeast(0) }.distinct().size
     }
 
     private fun parseBeat(

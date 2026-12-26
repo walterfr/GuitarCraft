@@ -8,6 +8,7 @@ data class GpxReadResult(
     val score: Score,
     val gpRevision: String,
     val files: Set<String>,
+    val notesLeftOut: Int = 0,
 )
 
 /**
@@ -30,6 +31,7 @@ class GpxReader {
             score = gpifResult.score,
             gpRevision = gpifResult.gpRevision,
             files = files.keys,
+            notesLeftOut = gpifResult.notesLeftOut,
         )
     }
 

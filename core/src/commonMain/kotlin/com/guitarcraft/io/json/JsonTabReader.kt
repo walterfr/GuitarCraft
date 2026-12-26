@@ -1,5 +1,6 @@
 package com.guitarcraft.io.json
 
+import com.guitarcraft.io.LoadedScore
 import com.guitarcraft.model.Bar
 import com.guitarcraft.model.Beat
 import com.guitarcraft.model.BeatEffects
@@ -31,17 +32,18 @@ class JsonTabReader {
 
     fun read(bytes: ByteArray): Score = read(bytes.decodeToString())
 
-    fun read(json: String): Score {
-        val root = SimpleJsonParser.parse(json)
-        return parseScore(root)
-    }
+    fun read(json: String): Score = readCounted(json).score
+
+    fun readCounted(bytes: ByteArray): LoadedScore = readCounted(bytes.decodeToString())
+
+    private fun readCounted(json: String): LoadedScore = parseScore(SimpleJsonParser.parse(json))
 
     private data class ParsedTrackInput(
         val trackObj: JsonObject,
         val measures: List<JsonObject>,
     )
 
-    private fun parseScore(root: JsonValue): Score {
+    private fun parseScore(root: JsonValue): LoadedScore {
         val scoreObj: JsonObject?
         val trackInputs: List<ParsedTrackInput>
 
@@ -195,7 +197,7 @@ class JsonTabReader {
         val tempoName = scoreObj?.firstString("tempoName").orEmpty()
         val notices = parseNotices(scoreObj?.field("notices"))
 
-        return Score(
+        val score = Score(
             title = title,
             subtitle = subtitle,
             artist = artist,
@@ -212,6 +214,11 @@ class JsonTabReader {
             tracks = tracks,
             midiChannels = midiChannels,
         )
+        // Voices past the fourth and the notes of rests are left out.
+        val written = trackInputs.flatMap { it.measures }.flatMap { collectMeasureBeatObjects(it) }
+            .sumOf { it.field("notes")?.asArray()?.items?.size ?: 0 }
+        val kept = tracks.flatMap { it.bars }.flatMap { it.voices }.flatMap { it.beats }.sumOf { it.notes.size }
+        return LoadedScore(score, (written - kept).coerceAtLeast(0))
     }
 
     private fun extractMeasureObjects(tObj: JsonObject): List<JsonObject> {

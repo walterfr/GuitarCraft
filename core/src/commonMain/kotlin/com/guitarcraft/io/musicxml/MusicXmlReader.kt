@@ -1,5 +1,6 @@
 package com.guitarcraft.io.musicxml
 
+import com.guitarcraft.io.LoadedScore
 import com.guitarcraft.io.gp7.readZipEntry
 import com.guitarcraft.io.xml.SimpleXmlParser
 import com.guitarcraft.io.xml.XmlElement
@@ -12,16 +13,30 @@ import kotlin.math.roundToInt
  */
 class MusicXmlReader {
 
-    fun read(bytes: ByteArray): Score {
+    fun read(bytes: ByteArray): Score = readCounted(bytes).score
+
+    fun readCounted(bytes: ByteArray): LoadedScore {
         val text = decodeUtf8StrippingBom(bytes)
         val root = SimpleXmlParser.parse(text)
         require(root.name == "score-partwise") {
             "Expected <score-partwise> root element, got <${root.name}>"
         }
-        return parseScorePartwise(root)
+        val score = parseScorePartwise(root)
+        return LoadedScore(score, notesLeftOut(root, score))
     }
 
-    fun readMxl(zipBytes: ByteArray): Score {
+    /** The `<note>`s that are not rests, less the notes and grace notes of the score. */
+    private fun notesLeftOut(root: XmlElement, score: Score): Int {
+        val measures = root.children("part").flatMap { it.children("measure") }
+        val written = measures.sumOf { measure -> measure.children("note").count { it.child("rest") == null } }
+        val beats = score.tracks.flatMap { it.bars }.flatMap { it.voices }.flatMap { it.beats }
+        val kept = beats.sumOf { beat -> beat.notes.sumOf { if (it.effects.graceNote == null) 1.toInt() else 2 } }
+        return (written - kept).coerceAtLeast(0)
+    }
+
+    fun readMxl(zipBytes: ByteArray): Score = readMxlCounted(zipBytes).score
+
+    fun readMxlCounted(zipBytes: ByteArray): LoadedScore {
         val containerBytes = readZipEntry(zipBytes, "META-INF/container.xml")
         val rootPath = if (containerBytes != null) {
             extractRootfilePath(containerBytes)
@@ -41,7 +56,7 @@ class MusicXmlReader {
         for (candidate in candidates) {
             val entryBytes = readZipEntry(zipBytes, candidate)
             if (entryBytes != null) {
-                return read(entryBytes)
+                return readCounted(entryBytes)
             }
         }
         error("No MusicXML rootfile found in .mxl archive (tried ${candidates.joinToString()})")
