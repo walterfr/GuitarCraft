@@ -144,13 +144,17 @@ mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
 TARBALL="$OUT_DIR/guitarcraft-${VERSION}-linux-${ARCH}.tar.gz"
-tar -C "$STAGE" -czf "$TARBALL" usr
+# Owned by root, so that extracting into / as root does not hand /usr to the build user.
+tar -C "$STAGE" --owner=0 --group=0 --numeric-owner -czf "$TARBALL" usr
 echo "Created $TARBALL"
 
 if command -v nfpm >/dev/null 2>&1; then
   export VERSION NFPM_ARCH
+  # The packages require the glibc the binaries were linked against (weak references are optional).
+  GLIBC="$(objdump -T "$GUI_BIN" "$CLI_BIN" | awk '$2 != "w"' | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -uV | tail -n 1)"
+  [ -n "$GLIBC" ] || { echo "Failed to read the required glibc version" >&2; exit 1; }
   NFPM_CFG="$WORK_DIR/nfpm.yaml"
-  sed "s|\${STAGE}|${STAGE}|g" "$SCRIPT_DIR/nfpm.yaml" > "$NFPM_CFG"
+  sed -e "s|\${STAGE}|${STAGE}|g" -e "s|\${GLIBC}|${GLIBC}|g" "$SCRIPT_DIR/nfpm.yaml" > "$NFPM_CFG"
   DEB_PKG="$OUT_DIR/guitarcraft-${VERSION}-linux-${NFPM_ARCH}.deb"
   RPM_PKG="$OUT_DIR/guitarcraft-${VERSION}-linux-${NFPM_ARCH}.rpm"
   (cd "$REPO_ROOT" && nfpm package -f "$NFPM_CFG" -p deb -t "$DEB_PKG")
