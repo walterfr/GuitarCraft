@@ -23,6 +23,10 @@ struct TrackInput<'a> {
 
 /// Reads a JSON tab. The shape is guessed from the keys present (`tracks`, `parts`, `measures`, `bars`, ...).
 pub fn read_json_tab(bytes: &[u8]) -> Result<Score> {
+    read_json_tab_counted(bytes).map(|(score, _)| score)
+}
+
+pub(crate) fn read_json_tab_counted(bytes: &[u8]) -> Result<(Score, usize)> {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let root: Value = serde_json::from_slice(bytes).map_err(Error::Json)?;
     let empty = Obj::new();
@@ -59,7 +63,12 @@ pub fn read_json_tab(bytes: &[u8]) -> Result<Score> {
     if inputs.is_empty() {
         return Err(unsupported("no tracks in JSON tab"));
     }
-    Ok(score(score_obj, &inputs))
+    let score = score(score_obj, &inputs);
+    // Voices past the fourth and the notes of rests are left out.
+    let written: usize = inputs.iter().map(|input| note_strings(&input.measures).count()).sum();
+    let beats = score.tracks.iter().flat_map(|track| &track.bars).flat_map(|bar| &bar.voices).flat_map(|voice| &voice.beats);
+    let left_out = written.saturating_sub(beats.map(|beat| beat.notes.len()).sum());
+    Ok((score, left_out))
 }
 
 fn unsupported(what: &str) -> Error {

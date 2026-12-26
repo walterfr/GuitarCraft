@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use craft_zip::{Compression, Writer};
-use guitarcraft_formats::{Error, load, read_json_tab, read_musicxml, write_musicxml};
+use guitarcraft_formats::{Error, load, load_counted, musicxml_left_out, read_json_tab, read_musicxml, write_musicxml};
 use guitarcraft_gp_format::{read_gp, read_gpif, write_gp, write_gpif};
 use guitarcraft_model::{Bar, BarDirection, Beat, Duration, LyricLine, MasterBar, MidiChannel, Note, Score, Track, Voice, dump_score, dynamic_name};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
@@ -217,4 +217,47 @@ fn grand_staff_notes_go_to_their_staff_and_come_back() {
     assert_eq!(sounding(&voices[0]), [72, 64]);
     assert_eq!(sounding(&voices[1]), [48, 36]);
     assert!(voices.iter().flat_map(|v| &v.beats).all(|b| b.duration == Duration::Quarter));
+}
+
+#[test]
+fn notes_that_are_left_out_of_a_file_are_counted() {
+    for (name, bytes) in samples() {
+        assert_eq!(load_counted(&bytes).unwrap().1, 0, "{name}");
+    }
+    for f in fixtures().into_iter().chain(gpx_fixtures()) {
+        for bytes in [write_musicxml(&f.score).into_bytes(), write_gp(&f.score).unwrap(), f.bytes] {
+            assert_eq!(load_counted(&bytes).unwrap().1, 0, "{}", f.name);
+        }
+    }
+
+    let note = |voice: usize, extra: &str| {
+        format!("<note>{extra}<pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>{voice}</voice></note>")
+    };
+    let part = |notes: String, clef: &str| {
+        format!("<score-partwise><part id='P1'><measure number='1'><attributes>{clef}</attributes>{notes}</measure></part></score-partwise>")
+    };
+    let voices: String = (1..=6).map(|v| note(v, "") + "<backup><duration>4</duration></backup>").collect();
+    assert_eq!(load_counted(part(voices, "").as_bytes()).unwrap().1, 2);
+    // A drum part takes no grace notes.
+    let grace = note(1, "<grace/>") + &note(1, "");
+    assert_eq!(load_counted(part(grace.clone(), "").as_bytes()).unwrap().1, 0);
+    assert_eq!(load_counted(part(grace, "<clef><sign>percussion</sign></clef>").as_bytes()).unwrap().1, 1);
+
+    let beat = r#"{"notes": [{"string": 1, "fret": 2}]}"#;
+    let voices = vec![format!("[{beat}]"); 5].join(",");
+    let tab = format!(r#"{{"measures": [{{"voices": [{voices}]}}, {{"beats": [{{"rest": true, "notes": [{{"fret": 1}}]}}]}}]}}"#);
+    assert_eq!(load_counted(tab.as_bytes()).unwrap().1, 2);
+}
+
+#[test]
+fn musicxml_tells_the_grace_notes_of_drum_tracks_it_does_not_write() {
+    let grace = Some(guitarcraft_model::GraceNote { fret: 38, ..Default::default() });
+    let note = Note { string: 1, fret: 36, effects: guitarcraft_model::NoteEffects { grace_note: grace, ..Default::default() }, ..Note::default() };
+    let voices = vec![Voice { beats: vec![Beat { notes: vec![note], ..Beat::default() }] }];
+    let mut track = Track { is_percussion: true, bars: vec![Bar { master_bar_index: 0, voices }], ..Track::default() };
+    let score = |track: &Track| Score { master_bars: vec![Default::default()], tracks: vec![track.clone()], ..Score::default() };
+    assert_eq!(musicxml_left_out(&score(&track)), 1);
+    assert!(!write_musicxml(&score(&track)).contains("<grace"));
+    track.is_percussion = false;
+    assert_eq!(musicxml_left_out(&score(&track)), 0);
 }

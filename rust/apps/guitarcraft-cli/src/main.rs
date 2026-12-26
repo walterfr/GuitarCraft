@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use std::{env, fs, io};
 
 use craft_mcp_server::{Info, Server};
-use guitarcraft_engine::{Document, ExportOptions, export};
+use guitarcraft_engine::{Document, ExportOptions, export, export_left_out};
 use path_policy::PathPolicy;
 use steps::{command_list, run_steps, steps_from_words};
 use tools::{AutomationTools, score_info};
@@ -49,20 +49,25 @@ fn main() -> ExitCode {
 /// Runs one command; returns the exit code. stdout carries only the result or protocol messages.
 fn run(args: &[String], stdin: impl BufRead, mut stdout: impl Write, mut stderr: impl Write) -> u8 {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut warnings = Vec::new();
+    let w = &mut warnings;
     let outcome = match args.as_slice() {
-        ["dump-score", file] => open(file).and_then(|doc| guitarcraft_model::dump_score(doc.score()).map_err(|e| e.to_string())),
-        ["info", file] => open(file).and_then(|doc| score_info(doc.score()).map(|json| json + "\n")),
+        ["dump-score", file] => open(file, w).and_then(|doc| guitarcraft_model::dump_score(doc.score()).map_err(|e| e.to_string())),
+        ["info", file] => open(file, w).and_then(|doc| score_info(&doc).map(|json| json + "\n")),
         ["convert", input, output, flags @ ..] if flags.first().is_none_or(|f| f.starts_with("--")) => {
-            convert_options(flags).and_then(|o| open(input).and_then(|doc| convert(&doc, output, &o)))
+            convert_options(flags).and_then(|o| open(input, w).and_then(|doc| convert(&doc, output, &o, w)))
         }
         ["commands"] => serde_json::to_string_pretty(&command_list()).map(|json| json + "\n").map_err(|e| e.to_string()),
-        ["edit", input, output, words @ ..] if !words.is_empty() => edit(input, output, words),
-        ["play", file] => open(file).and_then(|doc| play::play(&doc, None)),
-        ["play", file, soundfont] => open(file).and_then(|doc| play::play(&doc, Some(soundfont))),
+        ["edit", input, output, words @ ..] if !words.is_empty() => edit(input, output, words, w),
+        ["play", file] => open(file, w).and_then(|doc| play::play(&doc, None)),
+        ["play", file, soundfont] => open(file, w).and_then(|doc| play::play(&doc, Some(soundfont))),
         ["--version" | "-V"] => Ok(format!("guitarcraft-cli {}\n", env!("CARGO_PKG_VERSION"))),
         ["mcp", options @ ..] => return mcp(options, stdin, stdout, &mut stderr),
         _ => return usage(&mut stderr, ""),
     };
+    for warning in warnings {
+        let _ = writeln!(stderr, "Warning: {warning}");
+    }
     match outcome {
         Ok(text) => match stdout.write_all(text.as_bytes()).and_then(|()| stdout.flush()) {
             Ok(()) => 0,
@@ -82,15 +87,18 @@ fn usage(stderr: &mut impl Write, problem: &str) -> u8 {
     2
 }
 
-fn open(file: &str) -> Result<Document, String> {
+fn open(file: &str, warnings: &mut Vec<String>) -> Result<Document, String> {
     let bytes = fs::read(file).map_err(|e| format!("Cannot read {file}: {e}"))?;
-    Document::from_bytes(&bytes).map_err(|e| format!("Cannot read {file}: {e}"))
+    let doc = Document::from_bytes(&bytes).map_err(|e| format!("Cannot read {file}: {e}"))?;
+    warnings.extend(tools::read_warning(&doc));
+    Ok(doc)
 }
 
-fn convert(doc: &Document, output: &str, options: &ExportOptions) -> Result<String, String> {
+fn convert(doc: &Document, output: &str, options: &ExportOptions, warnings: &mut Vec<String>) -> Result<String, String> {
     let extension = Path::new(output).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let bytes = export(doc.score(), &extension, options)?;
     fs::write(output, bytes).map_err(|e| format!("Cannot write {output}: {e}"))?;
+    warnings.extend(tools::write_warning(export_left_out(doc.score(), &extension)));
     Ok(format!("Wrote {output}\n"))
 }
 
@@ -116,11 +124,11 @@ fn convert_options(flags: &[&str]) -> Result<ExportOptions, String> {
     Ok(options)
 }
 
-fn edit(input: &str, output: &str, words: &[&str]) -> Result<String, String> {
+fn edit(input: &str, output: &str, words: &[&str], warnings: &mut Vec<String>) -> Result<String, String> {
     let steps = steps_from_words(words)?;
-    let mut doc = open(input)?;
+    let mut doc = open(input, warnings)?;
     run_steps(&mut doc, &steps)?;
-    convert(&doc, output, &ExportOptions::default())
+    convert(&doc, output, &ExportOptions::default(), warnings)
 }
 
 fn mcp(options: &[&str], stdin: impl BufRead, stdout: impl Write, stderr: &mut impl Write) -> u8 {
@@ -160,6 +168,34 @@ fn existing_dir<'a>(name: &str, value: Option<&'a str>) -> Result<&'a str, Strin
 #[cfg(test)]
 mod tests {
     use super::run;
+
+    /// A bar with the given `<note>`s of five voices on one beat.
+    fn musicxml(voices: usize) -> String {
+        let note =
+            |v| format!("<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>{v}</voice><type>whole</type></note>");
+        let notes: Vec<String> = (1..=voices).map(note).collect();
+        let body = notes.join("<backup><duration>4</duration></backup>");
+        format!(
+            "<score-partwise><part-list><score-part id=\"P1\"><part-name>A</part-name></score-part></part-list><part id=\"P1\"><measure number=\"1\">{body}</measure></part></score-partwise>"
+        )
+    }
+
+    #[test]
+    fn notes_left_out_of_a_file_are_told_on_stderr_and_in_info() {
+        let dir = std::env::temp_dir().join(format!("guitarcraft-left-out-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (voices, left_out) in [(4, false), (5, true)] {
+            let file = dir.join(format!("{voices}.musicxml"));
+            std::fs::write(&file, musicxml(voices)).unwrap();
+            let args = ["info".to_owned(), file.to_string_lossy().into_owned()];
+            let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+            assert_eq!(run(&args, std::io::empty(), &mut stdout, &mut stderr), 0);
+            let (stdout, stderr) = (String::from_utf8_lossy(&stdout), String::from_utf8_lossy(&stderr));
+            assert_eq!(stdout.contains("\"notesLeftOut\":1"), left_out, "{stdout}");
+            assert_eq!(stderr.contains("Warning: 1 note(s)"), left_out, "{stderr}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn version_flag_prints_package_version() {

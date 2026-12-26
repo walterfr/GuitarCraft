@@ -3,7 +3,7 @@
 //! Every file dialog and message box goes through `craft-dialogs`: a request is queued with its continuation ([`Then`]),
 //! shown at the end of the frame and answered on a later one, so nothing blocks the event loop.
 
-use crate::i18n::tr_fmt;
+use crate::i18n::{tr, tr_fmt};
 use crate::settings::Prefs;
 use crate::{Open, State};
 use craft_dialogs::{Answer, Dialogs, FileDialog, Message, MessageButtons, MessageLevel, MessageResult, Wake};
@@ -15,7 +15,7 @@ use craft_ui::contract::{Show as _, Trigger};
 use craft_ui::menu::Menu;
 use egui::{Context, Key, KeyboardShortcut, Modifiers, Ui, ViewportCommand};
 use guitarcraft_edit::ScoreEditor;
-use guitarcraft_engine::{Document, EXPORT_EXTENSIONS, ExportOptions, export};
+use guitarcraft_engine::{Document, EXPORT_EXTENSIONS, ExportOptions, export, export_left_out};
 use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -170,6 +170,24 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
+/// What to tell after opening a file with notes the score does not hold.
+fn left_out_on_open(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(tr("1 note of this file was left out: GuitarCraft cannot hold it.")),
+        _ => Some(tr_fmt("{count} notes of this file were left out: GuitarCraft cannot hold them.", &[("count", &count.to_string())])),
+    }
+}
+
+/// What to tell after an export that does not write every note.
+fn left_out_on_export(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(tr("1 grace note of a drum track was left out of the MusicXML file.")),
+        _ => Some(tr_fmt("{count} grace notes of drum tracks were left out of the MusicXML file.", &[("count", &count.to_string())])),
+    }
+}
+
 /// A dialog parent for `show_pending` when the window handle is not reachable from `ShellApp::ui`: the dialogs show
 /// unowned (modal on Windows and Linux; macOS needs a parent for Save and message sheets).
 struct NoParent;
@@ -228,6 +246,9 @@ impl State {
                 open.path = Some(path.to_path_buf());
             }
             self.change_prefs(|p| p.remember(path));
+            if self.problem.is_none() {
+                self.problem = self.open.as_ref().and_then(|open| left_out_on_open(open.doc.left_out_notes()));
+            }
         }
     }
 
@@ -388,9 +409,14 @@ impl State {
             tempo_scale: (self.transport.settings.tempo_pct / 100.0) as f32,
             ..ExportOptions::default()
         };
+        let left_out = left_out_on_export(export_left_out(open.doc.score(), &ext));
         let written = export(open.doc.score(), &ext, &options).and_then(|bytes| write_file(&target, &bytes));
         if self.report(written).is_some() {
-            self.problem = Some(format!("Exported {}", target.display()));
+            let exported = format!("Exported {}", target.display());
+            self.problem = Some(match left_out {
+                Some(warning) => format!("{exported}. {warning}"),
+                None => exported,
+            });
         }
     }
 
@@ -617,6 +643,27 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         state.pick_backing();
         assert_eq!(state.files.dialogs.queued(), 1, "the picker is asked for");
+    }
+
+    #[test]
+    fn opening_a_file_with_notes_left_out_says_how_many() {
+        let dir = std::env::temp_dir().join(format!("guitarcraft-left-out-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let note = r#"{"string": 1, "fret": 3}"#;
+        let voice = format!(r#"{{"beats": [{{"duration": 4, "notes": [{note}]}}]}}"#);
+        let open = |voices: usize| {
+            let file = dir.join(format!("{voices}.json"));
+            let voices = vec![voice.as_str(); voices].join(",");
+            std::fs::write(&file, format!(r#"{{"measures": [{{"voices": [{voices}]}}]}}"#)).expect("write tab");
+            let mut state = State::default();
+            state.open_file(&file);
+            assert!(state.open.is_some());
+            state.problem
+        };
+        assert_eq!(open(4), None);
+        assert!(open(5).is_some_and(|p| p.starts_with("1 note ") || p.starts_with("1 nota ")));
+        assert!(open(6).is_some_and(|p| p.starts_with("2 ")));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

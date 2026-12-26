@@ -48,6 +48,14 @@ fn esc(s: &str) -> String {
     out
 }
 
+/// Notes of the score that [`write_musicxml`] does not write: the grace notes of drum tracks, which have no pitch.
+pub fn musicxml_left_out(score: &Score) -> usize {
+    let drums = score.tracks.iter().filter(|track| track.is_percussion);
+    let beats = drums.flat_map(|track| &track.bars).flat_map(|bar| &bar.voices).flat_map(|voice| &voice.beats);
+    let written = beats.filter(|beat| !beat.is_rest && !beat.is_empty);
+    written.flat_map(|beat| &beat.notes).filter(|note| note.effects.grace_note.is_some()).count()
+}
+
 fn work_and_identification(out: &mut String, score: &Score) {
     if !score.title.is_empty() {
         line!(out, "  <work>\n    <work-title>{}</work-title>\n  </work>", esc(&score.title));
