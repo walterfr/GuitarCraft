@@ -648,3 +648,145 @@ fn the_status_line_of_the_display_is_above_the_track_strip() {
         assert!(last.right() <= width, "{width}: {last:?} is past the window's edge");
     }
 }
+
+/// Whether some node of the accessibility tree, the live status node among them, says `text`.
+fn tree_says(fixture: &Fixture, text: &str) -> bool {
+    fixture.tree().update().nodes.iter().any(|(_, node)| format!("{node:?}").contains(text))
+}
+
+fn cursor_beat(app: &Rc<RefCell<App>>) -> (usize, usize) {
+    let borrowed = app.borrow();
+    let c = borrowed.state.open.as_ref().expect("open score").doc.editor().cursor();
+    (c.bar_index, c.beat_index)
+}
+
+#[test]
+fn the_arrows_and_the_digits_edit_the_score_while_it_has_the_focus() {
+    let (app, mut fixture) = window(true);
+    let start = cursor_beat(&app);
+    for _ in 0..2 {
+        press(&mut fixture, Key::ArrowRight, Modifiers::NONE);
+    }
+    assert!(cursor_beat(&app) > start, "the arrows move the cursor");
+    press(&mut fixture, Key::ArrowDown, Modifiers::NONE);
+    press(&mut fixture, Key::Num9, Modifiers::NONE);
+    assert_eq!(cursor_info(&app).2, Some(9), "the digit enters a fret after the arrows");
+    assert!(crate::score_view::keys_free(fixture.ctx()), "the arrows did not move the focus off the score");
+}
+
+#[test]
+fn a_command_form_keeps_the_focus_until_it_closes_and_then_gives_it_back() {
+    let (app, mut fixture) = window(true);
+    let opener = fixture.by_label("Toggle Loop").expect("a studio button");
+    fixture.access(AccessActionKind::Focus, &opener).settle();
+    let before = craft_ui::testing::access::focused_key(fixture.tree());
+    {
+        let mut borrowed = app.borrow_mut();
+        let state = &mut borrowed.state;
+        state.commands.dispatch(&mut state.open.as_mut().expect("open score").doc, "navigate.select_voice");
+    }
+    fixture.idle(2).settle();
+    assert!(dialog_open(&fixture), "the form is a dialog");
+    let name = |fixture: &Fixture| {
+        let key = craft_ui::testing::access::focused_key(fixture.tree());
+        craft_ui::testing::access::name(fixture.tree(), key).map(str::to_owned)
+    };
+    let focused = craft_ui::testing::access::focused_key(fixture.tree());
+    assert!(format!("{:?}", fixture.tree().role_of(focused)).contains("TextInput"), "the field has the focus");
+    for _ in 0..6 {
+        press(&mut fixture, Key::Tab, Modifiers::NONE);
+        assert_ne!(name(&fixture).as_deref(), Some("Toggle Loop"), "Tab stays in the form");
+    }
+    press(&mut fixture, Key::Escape, Modifiers::NONE);
+    fixture.idle(2).settle();
+    assert!(!dialog_open(&fixture), "Escape closes the form");
+    assert!(craft_ui::testing::access::focused_key(fixture.tree()) == before, "the focus is back where it was");
+}
+
+#[test]
+fn a_panel_opened_by_its_shortcut_is_announced() {
+    let (_, mut fixture) = window(true);
+    assert!(!tree_says(&fixture, "Inspector shown"));
+    fixture.key(Key::F5, Modifiers::NONE);
+    fixture.idle(1);
+    assert!(tree_says(&fixture, "Inspector shown"));
+}
+
+#[test]
+fn the_tuning_buttons_say_which_string_they_change() {
+    let (_, mut fixture) = window_sized(true, Vec2::new(1400.0, 1800.0));
+    press(&mut fixture, Key::F5, Modifiers::NONE);
+    click_label(&mut fixture, "Track tab");
+    for name in ["String 1, lower", "String 6, higher", "Fewer strings", "More strings"] {
+        assert!(fixture.by_label(name).is_some(), "{name}");
+    }
+}
+
+/// The texts painted under `shape`, each with its colour and the colour of what is painted behind it.
+fn painted_on(
+    shape: &egui::Shape,
+    clip: egui::Rect,
+    fills: &mut Vec<(egui::Rect, egui::Color32)>,
+    out: &mut Vec<(String, egui::Color32, egui::Color32)>,
+) {
+    use egui::{Color32, Shape};
+    let over = |top: Color32, under: Color32| {
+        let k = 1.0 - f32::from(top.a()) / 255.0;
+        let mix = |t: u8, u: u8| (f32::from(t) + f32::from(u) * k).round().min(255.0) as u8;
+        Color32::from_rgb(mix(top.r(), under.r()), mix(top.g(), under.g()), mix(top.b(), under.b()))
+    };
+    match shape {
+        Shape::Vec(shapes) => shapes.iter().for_each(|s| painted_on(s, clip, fills, out)),
+        Shape::Rect(r) if r.fill.a() > 0 && r.blur_width == 0.0 => fills.push((r.rect.intersect(clip), r.fill)),
+        Shape::Text(t) => {
+            let at = t.visual_bounding_rect().center();
+            let Some(section) = t.galley.job.sections.first() else { return };
+            if !clip.contains(at) || t.galley.text().trim().is_empty() {
+                return;
+            }
+            let behind = fills.iter().filter(|(r, _)| r.contains(at)).fold(Color32::BLACK, |under, (_, fill)| over(*fill, under));
+            let mut color = t.override_text_color.unwrap_or(section.format.color);
+            if color == Color32::PLACEHOLDER {
+                color = t.fallback_color;
+            }
+            out.push((t.galley.text().to_owned(), over(color.gamma_multiply(t.opacity_factor), behind), behind));
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn text_stays_readable_on_its_panel_in_the_light_and_the_dark_mode() {
+    let ratio = |a: egui::Color32, b: egui::Color32| {
+        let light = |c: egui::Color32| {
+            let linear = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * linear(c.r()) + 0.7152 * linear(c.g()) + 0.0722 * linear(c.b())
+        };
+        (light(a).max(light(b)) + 0.05) / (light(a).min(light(b)) + 0.05)
+    };
+    for mode in ["light", "dark"] {
+        for (keys, click) in [(Key::F5, None), (Key::F8, None), (Key::F5, Some("Toggle Tools"))] {
+            let (_, mut fixture) = window_sized(true, Vec2::new(1400.0, 1800.0));
+            let mut root = crate::root_env();
+            root.mode = serde_json::from_value(mode.into()).expect("a mode");
+            fixture.root(root).idle(3).settle();
+            press(&mut fixture, keys, Modifiers::NONE);
+            if let Some(label) = click {
+                click_label(&mut fixture, label);
+            }
+            fixture.idle(5).settle();
+            let (mut fills, mut texts) = (Vec::new(), Vec::new());
+            for (clip, shape) in fixture.frame_clipped_shapes() {
+                painted_on(&shape, clip, &mut fills, &mut texts);
+            }
+            assert!(!texts.is_empty());
+            // Stop is disabled until something plays, and disabled text has no minimum.
+            for (text, color, behind) in texts.iter().filter(|(text, ..)| text != "Stop") {
+                assert!(ratio(*color, *behind) >= 4.5, "{mode} {keys:?} {click:?}: {text:?} is {color:?} on {behind:?}");
+            }
+        }
+    }
+}
