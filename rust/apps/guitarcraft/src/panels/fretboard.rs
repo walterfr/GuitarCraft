@@ -124,8 +124,16 @@ pub fn show(ui: &mut Ui, doc: &mut Document, state: &mut State) -> Outcome {
         }
     });
     egui::ScrollArea::horizontal().auto_shrink([false, true]).show(ui, |ui| {
-        let (rect, response) = ui.allocate_exact_size(geometry.size(), Sense::click());
+        // No Tab stop: a key press could not pick a fret; the string and fret fields and their button do that.
+        let (rect, response) = ui.allocate_exact_size(geometry.size(), Sense::CLICK);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, crate::i18n::tr("Fretboard: click a fret to enter that note")));
+        let notes: Vec<String> = active
+            .iter()
+            .map(|(string, fret)| {
+                crate::i18n::tr_fmt("fret {fret} on string {string}", &[("fret", &fret.to_string()), ("string", &string.to_string())])
+            })
+            .collect();
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(notes.join(", ")));
         paint(ui, rect, geometry, &track, &active, state.overlay);
         if let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked()) {
             entered = Some(geometry.hit(pos - rect.min));

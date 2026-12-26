@@ -4,6 +4,7 @@
 use super::Outcome;
 use crate::settings::{SavedTuning, save_tuning};
 use craft_ui::buttons::{Button, ToggleButton};
+use craft_ui::choice::Checkbox;
 use craft_ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _};
 use craft_ui::sections::Section;
 use craft_ui::text::TextField;
@@ -263,7 +264,9 @@ fn bar_marker_and_repeats(ui: &mut Ui, mb: &MasterBar, update: &mut MasterBarUpd
         ui.label(crate::i18n::tr("Alternate ending:"));
         for n in 1..=4 {
             let active = mb.alternate_ending_mask & (1 << (n - 1)) != 0;
-            if super::check(ui, &n.to_string(), active).is_some() {
+            let mut on = active;
+            Checkbox::new(Bind::bound(&mut on)).label(n.to_string()).description(crate::i18n::tr("Alternate ending")).show(ui);
+            if on != active {
                 update.alternate_ending_mask = Some(toggle_alternate_ending(mb.alternate_ending_mask, n));
             }
         }
@@ -516,11 +519,13 @@ fn track_tuning(ui: &mut Ui, doc: &mut Document, strings: &[i32], tunings: &mut 
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::i18n::tr("Strings:"));
         ui.push_id("string-count-stepper", |ui| {
-            if Button::new("-").enabled(strings.len() > 1).show(ui).clicked() {
+            let fewer = Button::new(crate::i18n::tr("Fewer strings")).painted("-");
+            if fewer.enabled(strings.len() > 1).show(ui).clicked() {
                 next = Some(with_string_count(strings, strings.len() - 1));
             }
             ui.label(strings.len().to_string());
-            if Button::new("+").enabled(strings.len() < MAX_STRINGS).show(ui).clicked() {
+            let more = Button::new(crate::i18n::tr("More strings")).painted("+");
+            if more.enabled(strings.len() < MAX_STRINGS).show(ui).clicked() {
                 next = Some(with_string_count(strings, strings.len() + 1));
             }
         });
@@ -529,11 +534,14 @@ fn track_tuning(ui: &mut Ui, doc: &mut Document, strings: &[i32], tunings: &mut 
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("{}:", i + 1));
             ui.push_id(("string-tune", i), |ui| {
-                if Button::new("-").enabled(pitch > 0).show(ui).clicked() {
+                let n = (i + 1).to_string();
+                let lower = Button::new(crate::i18n::tr_fmt("String {n}, lower", &[("n", &n)])).painted("-");
+                if lower.enabled(pitch > 0).show(ui).clicked() {
                     next = step_string_pitch(strings, i, -1);
                 }
                 ui.label(note_name(pitch));
-                if Button::new("+").enabled(pitch < 127).show(ui).clicked() {
+                let higher = Button::new(crate::i18n::tr_fmt("String {n}, higher", &[("n", &n)])).painted("+");
+                if higher.enabled(pitch < 127).show(ui).clicked() {
                     next = step_string_pitch(strings, i, 1);
                 }
             });

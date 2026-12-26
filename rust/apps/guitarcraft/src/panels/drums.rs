@@ -61,7 +61,8 @@ fn draw_pad(ui: &mut Ui, midi: i32, accent: Color32, drum_track: bool, lit: bool
     let piece = percussion_piece(midi);
     let sense = if drum_track { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(PAD_SIZE, sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, drum_track, format!("{} ({midi})", crate::i18n::tr(&piece.name))));
+    // Selected: the drum is on the cursor's beat.
+    response.widget_info(|| WidgetInfo::selected(Role::Button, drum_track, lit, format!("{} ({midi})", crate::i18n::tr(&piece.name))));
 
     if ui.is_rect_visible(rect) {
         let v = ui.visuals();
@@ -73,7 +74,8 @@ fn draw_pad(ui: &mut Ui, midi: i32, accent: Color32, drum_track: bool, lit: bool
             v.faint_bg_color
         };
         let border = if lit {
-            Stroke::new(1.5, INK)
+            // The text colour stands out on the panel in both themes, where amber alone is faint on a light one.
+            Stroke::new(1.5, v.text_color())
         } else if drum_track && response.hovered() {
             Stroke::new(1.5, AMBER)
         } else {

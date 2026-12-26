@@ -4,7 +4,7 @@ use crate::i18n::{tr, tr_fmt, tr_message};
 use crate::panels::{AMBER, DockTab, INK};
 use crate::transport::Transport;
 use craft_ui::buttons::Button;
-use craft_ui::contract::Show as _;
+use craft_ui::contract::{Props as _, Show as _};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Label, Layout, Margin, Painter, Pos2, Rect, Response, RichText, Role, ScrollArea, Sense,
     Slider, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2,
@@ -279,7 +279,7 @@ pub fn icon_response(ui: &mut Ui, kind: IconKind, label: &str, tooltip: &str, ac
     });
     let visuals = ui.visuals();
     let (fill, stroke, icon_color) = if active {
-        (AMBER, Stroke::new(1.0, AMBER), INK)
+        (AMBER, Stroke::new(1.5, visuals.text_color()), INK)
     } else if response.hovered() || response.has_focus() {
         (visuals.widgets.hovered.bg_fill, visuals.widgets.hovered.bg_stroke, visuals.text_color())
     } else {
@@ -426,7 +426,7 @@ fn track_chip(ui: &mut Ui, label: &str, active: bool) -> bool {
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, active, label));
     let visuals = ui.visuals();
     let (fill, stroke, text_color) = if active {
-        (AMBER, Stroke::new(1.0, AMBER), INK)
+        (AMBER, Stroke::new(1.5, visuals.text_color()), INK)
     } else if response.hovered() || response.has_focus() {
         (visuals.widgets.hovered.bg_fill, visuals.widgets.hovered.bg_stroke, visuals.text_color())
     } else {
@@ -442,12 +442,24 @@ fn track_chip(ui: &mut Ui, label: &str, active: bool) -> bool {
 
 fn paint_waveform(ui: &mut Ui, name: &str, peaks: &[f32], fraction: Option<f32>) -> Option<f32> {
     let width = ui.available_width().max(120.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, WAVEFORM_HEIGHT), Sense::click_and_drag());
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, WAVEFORM_HEIGHT), Sense::click_and_drag());
     let label = match fraction {
         Some(f) => tr_fmt("Backing track waveform for {name}, at {percent}%", &[("name", name), ("percent", &format!("{:.0}", f * 100.0))]),
         None => tr_fmt("Backing track waveform for {name}", &[("name", name)]),
     };
-    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, label.clone()));
+    // A slider: Left and Right seek in steps of a twentieth, as a click does anywhere.
+    let at = fraction.unwrap_or(0.0);
+    response.widget_info(|| WidgetInfo::slider(true, f64::from(at * 100.0), label.clone()));
+    let mut step = None;
+    if response.has_focus() {
+        let arrows = egui::EventFilter { horizontal_arrows: true, ..egui::EventFilter::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
+        step = ui.input(|i| {
+            let by = if i.key_pressed(egui::Key::ArrowRight) { 0.05 } else { -0.05 };
+            (i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowLeft)).then(|| (at + by).clamp(0.0, 1.0))
+        });
+        response = response.highlight();
+    }
     let visuals = ui.visuals();
     let painter = ui.painter_at(rect);
     painter.rect(rect, CornerRadius::same(4), visuals.extreme_bg_color, visuals.widgets.noninteractive.bg_stroke, StrokeKind::Inside);
@@ -474,12 +486,15 @@ fn paint_waveform(ui: &mut Ui, name: &str, peaks: &[f32], fraction: Option<f32>)
     if let Some(px) = play_x {
         painter.line_segment([pos2(px, rect.top() + 1.0), pos2(px, rect.bottom() - 1.0)], Stroke::new(2.0, AMBER));
     }
+    if response.has_focus() {
+        ui.painter().rect_stroke(rect, CornerRadius::same(4), ui.visuals().selection.stroke, StrokeKind::Outside);
+    }
     if (response.clicked() || response.dragged())
         && let Some(pos) = response.interact_pointer_pos()
     {
         return Some(((pos.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0));
     }
-    None
+    step
 }
 
 fn show_waveform_bar(ui: &mut Ui, score: &Score, transport: &mut Transport, action: &mut StudioAction) {
@@ -502,7 +517,8 @@ fn show_waveform_bar(ui: &mut Ui, score: &Score, transport: &mut Transport, acti
             action.problem = Some(err);
         }
         let prev_vol = volume;
-        ui.add_sized([76.0, 18.0], Slider::new(&mut volume, 0.0..=1.0).show_value(false));
+        let slider = ui.add_sized([76.0, 18.0], Slider::new(&mut volume, 0.0..=1.0).show_value(false));
+        ui.ctx().accesskit_node_builder(slider.id, |node| node.set_label(tr("Backing volume")));
         ui.label(RichText::new(format!("{:.0}%", volume * 100.0)).monospace().small());
         if (volume - prev_vol).abs() > f64::EPSILON
             && let Some(b) = &mut transport.settings.backing
@@ -511,15 +527,15 @@ fn show_waveform_bar(ui: &mut Ui, score: &Score, transport: &mut Transport, acti
             transport.apply_live();
         }
         for (label, delta) in [("-50ms", -50.0), ("-10ms", -10.0)] {
-            if Button::new(label).show(ui).clicked() {
+            if Button::new(label).description(tr("Backing offset (ms)")).show(ui).clicked() {
                 transport.nudge_backing_offset_ms(delta);
             }
         }
-        if Button::new("0ms").show(ui).clicked() {
+        if Button::new("0ms").description(tr("Backing offset (ms)")).show(ui).clicked() {
             transport.reset_backing_offset();
         }
         for (label, delta) in [("+10ms", 10.0), ("+50ms", 50.0)] {
-            if Button::new(label).show(ui).clicked() {
+            if Button::new(label).description(tr("Backing offset (ms)")).show(ui).clicked() {
                 transport.nudge_backing_offset_ms(delta);
             }
         }
