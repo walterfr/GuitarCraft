@@ -94,6 +94,10 @@
       <Component Id="LegalLicenseMpl" Directory="LICENSESFOLDER" Guid="060B4824-423C-496A-B740-6973209CAE23">
         <File Id="LicenseMplFile" Source="$(var.BinDir)\licenses\MPL-2.0.txt" KeyPath="yes" />
       </Component>
+
+      <Component Id="LegalLicenseFonts" Directory="LICENSESFOLDER" Guid="1817B127-EAFE-489F-9AC7-E5B2D4325EE7">
+        <File Id="LicenseFontsFile" Source="$(var.BinDir)\licenses\Fonts-and-icons.txt" KeyPath="yes" />
+      </Component>
     </ComponentGroup>
 
     <ComponentGroup Id="RegistryComponents" Directory="INSTALLFOLDER">

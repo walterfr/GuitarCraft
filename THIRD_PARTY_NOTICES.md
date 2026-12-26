@@ -24,6 +24,10 @@ File readers and writers (`Gp3Gp4Reader`, `Gp5Reader`, `GpxReader`, `GpifReader`
 
 The Gradle modules declare Kotlin Standard Library, Compose Multiplatform runtime, foundation, Material 3, and UI, plus AndroidX Activity Compose. These libraries are distributed under Apache License 2.0; its text is in `licenses/Apache-2.0.txt`. Exact versions are in `gradle/libs.versions.toml`; this direct-dependency list is not a substitute for a resolved transitive dependency inventory when adding or changing packaged libraries. A summary notice is in the root `NOTICE`.
 
+## Rust desktop app: fonts and icons
+
+The desktop app embeds, through `craft-ui` and egui: the fonts Inter (OFL-1.1), Noto Emoji (OFL-1.1), Ubuntu Light (Ubuntu Font Licence 1.0), Hack (MIT and Bitstream Vera License) and emoji-icon-font (MIT); and the icon sets Lucide (ISC and MIT), Phosphor (MIT), Tabler (MIT) and IBM Carbon (Apache-2.0). Copyright lines and licence texts are in `licenses/Fonts-and-icons.txt`, which ships in every Rust package.
+
 ## Rust desktop app: MPL-2.0 components
 
 The Rust desktop app (`guitarcraft`) and CLI (`guitarcraft-cli`), packaged from `rust/`, link the following crates under the Mozilla Public License 2.0 (MPL-2.0). They are used **unmodified**, exactly as published on crates.io and pinned in `rust/Cargo.lock`; the MPL-2.0 obligations therefore apply only to those files as received, not to GuitarCraft's own code. The same set is linked on `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin`.

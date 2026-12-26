@@ -97,7 +97,7 @@ cp "$CLI_BIN" "$APP_BUNDLE/Contents/MacOS/guitarcraft-cli"
 chmod 0755 "$APP_BUNDLE/Contents/MacOS/GuitarCraft" "$APP_BUNDLE/Contents/MacOS/guitarcraft-cli"
 
 cp "$REPO_ROOT/assets/app-icon/guitarcraft.icns" "$APP_BUNDLE/Contents/Resources/GuitarCraft.icns"
-for doc in NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md THIRD_PARTY_NOTICES.md licenses/MPL-2.0.txt; do
+for doc in NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md THIRD_PARTY_NOTICES.md licenses/MPL-2.0.txt licenses/Fonts-and-icons.txt; do
   mkdir -p "$(dirname "$APP_BUNDLE/Contents/Resources/$doc")"
   cp "$REPO_ROOT/$doc" "$APP_BUNDLE/Contents/Resources/$doc"
 done

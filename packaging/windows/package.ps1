@@ -148,7 +148,7 @@ Write-Host "Verifying PE headers in $BinSourceDir..."
 Assert-PeBinary -Path $GuiExeSrc -ExpectedMachine $ExpectedMachine -ExpectedSubsystem 2
 Assert-PeBinary -Path $CliExeSrc -ExpectedMachine $ExpectedMachine -ExpectedSubsystem 3
 
-$LegalFiles = @('NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE', 'ATTRIBUTION.md', 'THIRD_PARTY_NOTICES.md', 'licenses\MPL-2.0.txt')
+$LegalFiles = @('NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE', 'ATTRIBUTION.md', 'THIRD_PARTY_NOTICES.md', 'licenses\MPL-2.0.txt', 'licenses\Fonts-and-icons.txt')
 foreach ($f in $LegalFiles) {
     $p = Join-Path $Root $f
     if (-not (Test-Path -LiteralPath $p)) {
