@@ -2517,7 +2517,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "craft-audio",
  "craft-behavior",
@@ -2548,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-audio-out"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "cpal",
  "guitarcraft-playback",
@@ -2557,7 +2557,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-cli"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "craft-mcp-server",
  "craft-sf2",
@@ -2576,7 +2576,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-edit"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "guitarcraft-formats",
  "guitarcraft-model",
@@ -2585,7 +2585,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-engine"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "guitarcraft-edit",
  "guitarcraft-export",
@@ -2600,7 +2600,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-export"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "craft-font-catalog",
  "craft-png",
@@ -2614,7 +2614,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-formats"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "craft-xml",
  "craft-zip",
@@ -2627,7 +2627,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-gp-format"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "craft-codepage",
  "craft-xml",
@@ -2638,7 +2638,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-model"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -2646,7 +2646,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-notation"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "guitarcraft-formats",
  "guitarcraft-model",
@@ -2655,7 +2655,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-playback"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "craft-sf2",
  "guitarcraft-formats",
@@ -2666,7 +2666,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-render"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "guitarcraft-model",
  "guitarcraft-notation",
@@ -2675,7 +2675,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-testkit"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "guitarcraft-gp-format",
  "guitarcraft-model",
@@ -2684,7 +2684,7 @@ dependencies = [
 
 [[package]]
 name = "guitarcraft-tuner"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 
 [[package]]
 name = "half"
@@ -7189,7 +7189,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "2.4.0-alpha.4"
+version = "2.4.0-alpha.5"
 dependencies = [
  "serde_json",
 ]

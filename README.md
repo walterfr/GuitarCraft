@@ -8,7 +8,7 @@
 
 Clean-room guitar tablature and standard score editor, player, and practice studio for the **desktop** (Windows, Linux, macOS) and **Android**.
 
-The desktop app is written in **Rust** (egui, shared Craft libraries) and lives in [`rust/`](rust/README.md); it is a pre-release (`2.4.0-alpha.4` in `rust/Cargo.toml`). The Android app is written in **Kotlin** (Compose Multiplatform). The Kotlin desktop app is retired: `v2.3.0` was its last stable release, and its code stays only to run and test the interface that Android shares. Plan and status: [`docs/rust-migration-plan.md`](docs/rust-migration-plan.md).
+The desktop app is written in **Rust** (egui, shared Craft libraries) and lives in [`rust/`](rust/README.md); it is a pre-release (`2.4.0-alpha.5` in `rust/Cargo.toml`). The Android app is written in **Kotlin** (Compose Multiplatform). The Kotlin desktop app is retired: `v2.3.0` was its last stable release, and its code stays only to run and test the interface that Android shares. Plan and status: [`docs/rust-migration-plan.md`](docs/rust-migration-plan.md).
 
 ---
 

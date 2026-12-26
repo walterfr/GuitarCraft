@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.4` mark the Rust app's pre-releases (workspace version in `rust/Cargo.toml`); the Kotlin app has had no tag since `2.3.0`.
+Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.5` mark the Rust app's pre-releases (workspace version in `rust/Cargo.toml`); the Kotlin app has had no tag since `2.3.0`.
 
 ### Added
 - **Score on screen, PNG and print (Kotlin):** lighter staff and string lines, a barline per staff, larger heads, longer stems, thicker beams, staff-high time signatures and larger plain fret numbers. The rhythm under the tablature shows only without standard notation, and tuplet numbers now also stand on the notation. Bends rise above the tablature, bar numbers stand on the barline, and printed pages hold more bars under a centred title.
