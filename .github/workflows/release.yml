@@ -219,7 +219,8 @@ jobs:
   build-rust-linux:
     name: Build Linux Packages (.tar.gz, .deb, .rpm)
     needs: [verify, gate-kotlin, gate-rust]
-    runs-on: ubuntu-latest
+    # The oldest runner: the app needs at least the glibc it was built with.
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
