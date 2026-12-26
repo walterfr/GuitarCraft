@@ -62,9 +62,12 @@ pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
     });
     let whites = (MIN_MIDI..=MAX_MIDI).filter(|&m| !is_black(m)).count() as f32;
     egui::ScrollArea::horizontal().auto_shrink([false, true]).show(ui, |ui| {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(whites * WHITE_WIDTH, WHITE_HEIGHT), Sense::click());
+        // No Tab stop: a key press could not pick a key; the MIDI pitch field and its button do that.
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(whites * WHITE_WIDTH, WHITE_HEIGHT), Sense::CLICK);
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, crate::i18n::tr("Piano keyboard: click a key to enter its pitch")));
+        let pitches: Vec<String> = lit.iter().map(|&m| name(m)).collect();
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(pitches.join(", ")));
         if ui.is_rect_visible(rect) {
             paint(ui, rect, &lit);
         }

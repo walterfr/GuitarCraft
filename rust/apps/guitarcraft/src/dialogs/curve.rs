@@ -110,7 +110,8 @@ impl Curve {
     /// Draws the plot and applies a click (add or select a point) or a drag (move the point under the press).
     fn plot(&mut self, ui: &mut Ui) {
         let width = ui.available_width().max(200.0);
-        let (outer, response) = ui.allocate_exact_size(Vec2::new(width, PLOT_HEIGHT), Sense::click_and_drag());
+        // No Tab stop: the point fields below do everything the pointer does here.
+        let (outer, response) = ui.allocate_exact_size(Vec2::new(width, PLOT_HEIGHT), Sense::CLICK | Sense::DRAG);
         let name =
             tr_fmt("Curve editor, {count} points, peak {peak}", &[("count", &self.points.len().to_string()), ("peak", &self.peak().to_string())]);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &name));

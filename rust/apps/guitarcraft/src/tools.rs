@@ -7,6 +7,7 @@ use crate::transport::{BackingState, Transport, click_sequence};
 use craft_ui::buttons::{Button, ToggleButton};
 use craft_ui::contract::{Bind, Props as _, Show as _};
 use craft_ui::form::SliderField;
+use craft_ui::runtime::access::{Politeness, announce};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 use guitarcraft_audio_out::{AudioIn, AudioOut};
 use guitarcraft_playback::{BackingTrack, Player, PluckSynth};
@@ -156,7 +157,7 @@ impl Tools {
             }
         });
         if let Some(problem) = &self.backing_problem {
-            ui.colored_label(ui.visuals().error_fg_color, tr_message(problem));
+            error(ui, "backing problem", tr_message(problem));
         }
         let fraction = transport.backing_fraction();
         let Some(b) = &mut transport.settings.backing else {
@@ -191,7 +192,7 @@ impl Tools {
             self.reading = None;
         }
         if let Some(problem) = &self.tuner_problem {
-            ui.colored_label(ui.visuals().error_fg_color, tr_message(problem));
+            error(ui, "tuner problem", tr_message(problem));
         }
         let a4 = self.a4_hz.get_or_insert(f64::from(A4_HZ));
         SliderField::new(tr("Concert pitch A4 (Hz)"), Bind::bound(a4), 415.0..=466.0).step(1.0).show(ui);
@@ -217,6 +218,13 @@ impl Tools {
         }
         match (&self.reading, self.tuner.is_some()) {
             (Some(r), _) => {
+                // Spoken when the note or the way to tune changes, not on every change of the cents.
+                let heard = format!("{}{} {}", r.note_name, r.octave, cents_word(r));
+                let id = egui::Id::unique("tuner heard");
+                if ui.data(|d| d.get_temp::<String>(id)).as_ref() != Some(&heard) {
+                    announce(ui.ctx(), heard.clone(), Politeness::Polite);
+                    ui.data_mut(|d| d.insert_temp(id, heard));
+                }
                 ui.label(tr_fmt(
                     "{note} · {hz} Hz · {cents} cents · {word}",
                     &[
@@ -296,7 +304,7 @@ impl Tools {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
         }
         if let Some(problem) = problem {
-            ui.colored_label(ui.visuals().error_fg_color, tr_message(&problem));
+            error(ui, "metronome problem", tr_message(&problem));
         }
         let bpm = self.metronome_bpm.unwrap_or(bpm);
         if (bpm - before).abs() > f64::EPSILON
@@ -330,6 +338,16 @@ fn beat_lights(ui: &mut Ui, beats: u32, lit: Option<i32>) {
     }
 }
 
+/// An error in text, spoken when it first shows.
+fn error(ui: &mut Ui, source: &str, message: String) {
+    let id = egui::Id::unique(source);
+    if ui.data(|d| d.get_temp::<String>(id)).as_ref() != Some(&message) {
+        announce(ui.ctx(), message.clone(), Politeness::Assertive);
+        ui.data_mut(|d| d.insert_temp(id, message.clone()));
+    }
+    ui.colored_label(ui.visuals().error_fg_color, message);
+}
+
 fn cents_word(r: &TunerReading) -> String {
     if r.in_tune {
         tr("in tune")
@@ -357,10 +375,12 @@ fn target_string_pills(ui: &mut Ui, preset_index: usize, reading: Option<&TunerR
     ui.horizontal_wrapped(|ui| {
         for (i, label) in preset.string_labels.iter().enumerate().rev() {
             let active = nearest == Some(i);
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(34.0, 20.0), Sense::hover());
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(34.0, 20.0), Sense::hover());
+            // Selected: the string nearest to the note heard.
+            response.widget_info(|| WidgetInfo::selected(Role::Label, true, active, *label));
             let v = ui.visuals();
             let fill = if active { AMBER } else { v.faint_bg_color };
-            let border = if active { Stroke::new(1.5, INK) } else { Stroke::new(1.0, v.text_color().gamma_multiply(0.35)) };
+            let border = if active { Stroke::new(1.5, v.text_color()) } else { Stroke::new(1.0, v.text_color().gamma_multiply(0.35)) };
             let fg = if active { INK } else { v.text_color() };
             let p = ui.painter();
             p.rect(rect, 10.0, fill, border, StrokeKind::Inside);

@@ -106,10 +106,14 @@ fn ask(out: &mut Outcome, id: &'static str, args: Value) {
     out.request = Some(Request { id, args });
 }
 
-/// One toggle button showing `on`; true when it was clicked.
-fn toggle(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, label: &str, on: bool, enabled: bool) -> bool {
+/// One toggle button showing `on`; true when it was clicked. `about` tells apart labels that repeat ("p", "1").
+fn toggle(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, label: &str, (on, enabled): (bool, bool), about: &str) -> bool {
     let mut value = on;
-    ToggleButton::new(crate::i18n::tr(label), Bind::bound(&mut value)).id_salt(salt).enabled(enabled).show(ui).clicks > 0
+    let mut button = ToggleButton::new(crate::i18n::tr(label), Bind::bound(&mut value)).id_salt(salt).enabled(enabled);
+    if !about.is_empty() {
+        button = button.description(crate::i18n::tr(about));
+    }
+    button.show(ui).clicks > 0
 }
 
 fn action_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
@@ -122,7 +126,12 @@ fn group(ui: &mut Ui, scope: &str, heading: &str, buttons: &[(&str, bool, bool)]
         ui.label(crate::i18n::tr(heading));
     }
     ui.horizontal_wrapped(|ui| {
-        buttons.iter().enumerate().filter_map(|(i, (label, on, enabled))| toggle(ui, (scope, heading, i), label, *on, *enabled).then_some(i)).last()
+        let about = if scope == "dynamics" { "Dynamics" } else { heading };
+        buttons
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (label, on, enabled))| toggle(ui, (scope, heading, i), label, (*on, *enabled), about).then_some(i))
+            .last()
     })
     .inner
 }
@@ -197,7 +206,7 @@ fn section_frets(ui: &mut Ui, doc: &Document, note: Option<&Note>, out: &mut Out
     ui.horizontal_wrapped(|ui| {
         for fret in 0..=PALETTE_FRETS {
             let active = note.is_some_and(|n| n.fret == fret);
-            if toggle(ui, ("fret", fret), &fret.to_string(), active, fret_enabled && fret <= frets) {
+            if toggle(ui, ("fret", fret), &fret.to_string(), (active, fret_enabled && fret <= frets), "Fret") {
                 ask(out, "note.set_fret", json!({ "fret": fret }));
             }
         }
@@ -219,7 +228,7 @@ fn section_frets(ui: &mut Ui, doc: &Document, note: Option<&Note>, out: &mut Out
             ask(out, "note.shift_string_down", json!({}));
         }
         let acc_on = note.is_some_and(|n| n.forced_accidental != ForcedAccidental::None);
-        if toggle(ui, ("frets", "accidental"), "Accidental", acc_on, is_enabled(doc, "note.cycle_accidental")) {
+        if toggle(ui, ("frets", "accidental"), "Accidental", (acc_on, is_enabled(doc, "note.cycle_accidental")), "") {
             ask(out, "note.cycle_accidental", json!({}));
         }
     });

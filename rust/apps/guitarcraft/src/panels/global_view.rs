@@ -244,10 +244,10 @@ fn paint_cell(ui: &Ui, rect: Rect, response: &Response, face: &CellFace) {
     focus_ring(ui, response, rect);
 }
 
-fn cell_label(track: &str, bar: usize, face: &CellFace) -> String {
+fn cell_label(track: &str, bar: usize, face: &CellFace, looped: bool) -> String {
     let args = [("track", track), ("bar", &(bar + 1).to_string())];
     let mut label = if face.filled { tr_fmt("{track}, bar {bar}, has notes", &args) } else { tr_fmt("{track}, bar {bar}, empty", &args) };
-    for (on, word) in [(face.here, tr("current")), (face.selected, tr("selected"))] {
+    for (on, word) in [(face.here, tr("current")), (face.selected, tr("selected")), (looped, tr("looped"))] {
         if on {
             label = format!("{label}, {word}");
         }
@@ -270,7 +270,14 @@ fn track_cells(ui: &Ui, grid: &Grid, shown: &Shown<'_>, (t, track): (usize, &Tra
         let fill = if filled { color } else { empty_cell(ui) };
         let ends = shown.selected.map_or((false, false), |(track, from, to)| (track == t && from == bar, track == t && to == bar));
         let face = CellFace { fill, filled, here: shown.current == (t, bar), selected: shown.selects(t, bar), ends };
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, face.here || face.selected, cell_label(&track.name, bar, &face)));
+        response.widget_info(|| {
+            WidgetInfo::selected(
+                Role::Button,
+                true,
+                face.here || face.selected,
+                cell_label(&track.name, bar, &face, in_loop_range(bar, shown.loop_bars)),
+            )
+        });
         paint_cell(ui, rect, &response, &face);
         let dragged = response.drag_started_by(PointerButton::Primary);
         if dragged || response.double_clicked() {
@@ -289,11 +296,14 @@ fn paint_grid_lines(ui: &Ui, grid: &Grid, shown: &Shown<'_>) {
         let (first, last) = (grid.cell(0, bar), grid.cell(grid.tracks.saturating_sub(1), bar));
         if in_loop_range(bar, shown.loop_bars) {
             for t in 0..grid.tracks {
-                painter.rect_filled(grid.cell(t, bar).with_min_y(grid.cell(t, bar).bottom() - 2.0).expand2(vec2(0.5, 0.0)), 0.0, AMBER);
+                let line = grid.cell(t, bar).with_min_y(grid.cell(t, bar).bottom() - 3.0).expand2(vec2(0.5, 0.0));
+                painter.rect_filled(line, 0.0, AMBER);
+                painter.hline(line.x_range(), line.top(), Stroke::new(1.0, INK));
             }
         }
         if shown.playing(bar) {
-            painter.rect_filled(Rect::from_min_max(first.min, pos2(first.left() + 2.5, last.bottom())), 0.0, AMBER);
+            let line = Rect::from_min_max(first.min, pos2(first.left() + 2.5, last.bottom()));
+            painter.rect(line, 0.0, AMBER, Stroke::new(1.0, INK), StrokeKind::Outside);
         }
     }
 }
@@ -362,7 +372,8 @@ fn header_bars(ui: &Ui, grid: &Grid, shown: &Shown<'_>) -> Option<Ask> {
         }
         if bar == mark {
             let (x, y) = (rect.center().x, rect.top() + 1.0);
-            ui.painter().add(Shape::convex_polygon(vec![pos2(x - 5.0, y), pos2(x + 5.0, y), pos2(x, y + 6.0)], AMBER, Stroke::NONE));
+            let edge = Stroke::new(1.0, ui.visuals().strong_text_color());
+            ui.painter().add(Shape::convex_polygon(vec![pos2(x - 5.0, y), pos2(x + 5.0, y), pos2(x, y + 6.0)], AMBER, edge));
         }
         if response.clicked() {
             ask = Some(Ask::Bar(track, bar));
@@ -423,7 +434,7 @@ fn name_button(ui: &Ui, grid: &Grid, t: usize, track: &Track, current: bool) -> 
     }
     painter.rect_filled(row.with_max_x(row.left() + STRIPE), 0.0, track_color(track.color_rgb, t));
     let font = FontId::proportional(12.0);
-    painter.text(pos2(rect.left() + 20.0, rect.center().y), Align2::RIGHT_CENTER, t + 1, font.clone(), dim_text(ui));
+    painter.text(pos2(rect.left() + 20.0, rect.center().y), Align2::RIGHT_CENTER, t + 1, font.clone(), ui.visuals().strong_text_color());
     let color = ui.visuals().strong_text_color();
     let mut job = egui::text::LayoutJob::simple_singleline(track.name.clone(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 28.0);
