@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use guitarcraft_gp_format::{Error, read_gp, read_gpif, read_gpx, write_gp, write_gpif};
+use guitarcraft_gp_format::{Error, read_gp, read_gpif, read_gpif_counted, read_gpx, write_gp, write_gpif};
 use guitarcraft_model::{
     Bar, BarDirection, BarlineStyle, Beat, BeatAutomation, BendPoint, Duration, ForcedAccidental, GraceNote, LeftHandFinger, LyricLine, MasterBar,
     MidiChannel, Note, NoteEffects, RightHandFinger, Score, SlideType, Track, TrackFx, TripletFeel, Voice, dump_score,
@@ -120,6 +120,10 @@ fn both_jump_spellings_and_chord_working_sets_are_read() {
 
 /// Pitches of one bar of quarter notes, a trailing `~` for a tie, as a track without strings.
 fn read_pitches(instrument: &str, beats: &[&str]) -> Score {
+    read_pitches_counted(instrument, beats).0
+}
+
+fn read_pitches_counted(instrument: &str, beats: &[&str]) -> (Score, usize) {
     let mut notes = String::new();
     let mut beat_list = String::new();
     let mut id = 0;
@@ -145,7 +149,7 @@ fn read_pitches(instrument: &str, beats: &[&str]) -> Score {
          <Voices><Voice id='0'><Beats>{}</Beats></Voice></Voices><Beats>{beat_list}</Beats><Notes>{notes}</Notes>",
         ids.join(" ")
     );
-    read_gpif(&gpif(&format!("<Track id='0'><Name>Solo</Name><Instrument ref='{instrument}'/></Track>"), &body)).unwrap()
+    read_gpif_counted(&gpif(&format!("<Track id='0'><Name>Solo</Name><Instrument ref='{instrument}'/></Track>"), &body)).unwrap()
 }
 
 fn sounding(score: &Score) -> Vec<Vec<i32>> {
@@ -180,6 +184,24 @@ fn notes_without_a_string_keep_their_pitch() {
     let low = read_pitches("a-piano-gs", &["5 60", "5"]);
     assert_eq!(sounding(&low), [vec![60], vec![]]);
     assert!(low.tracks[0].bars[0].voices[0].beats[1].is_rest);
+}
+
+#[test]
+fn notes_that_are_left_out_are_counted() {
+    assert_eq!(read_pitches_counted("flt-c", &["64", "79 67 72"]).1, 0);
+    // Too low for any tuning, and more notes in a beat than there are strings that reach the key (four).
+    assert_eq!(read_pitches_counted("a-piano-gs", &["5 60", "5"]).1, 2);
+    assert_eq!(read_pitches_counted("a-piano-gs", &["60 60 60 60 60 60 60 60 60 60 60 60"]).1, 12 - 4);
+    // A fifth voice, and a grace note that another one follows before their note.
+    let body =
+        "<MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars><Bars><Bar id='0'><Voices>0 0 0 0 0</Voices></Bar></Bars>
+         <Voices><Voice id='0'><Beats>1 1 0</Beats></Voice></Voices>
+         <Beats><Beat id='0'><Notes>0</Notes></Beat><Beat id='1'><GraceNotes>BeforeBeat</GraceNotes><Notes>0</Notes></Beat></Beats>
+         <Notes><Note id='0'/></Notes>";
+    let (score, left_out) = read_gpif_counted(&gpif("<Track id='0'><Name>Solo</Name></Track>", body)).unwrap();
+    assert_eq!(score.tracks[0].bars[0].voices.len(), 4);
+    // One grace note in each of the four voices; the fifth has a note and two grace notes.
+    assert_eq!(left_out, 4 + 3);
 }
 
 fn bent(points: &[(i32, i32)]) -> Score {

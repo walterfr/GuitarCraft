@@ -23,6 +23,11 @@ type Position = (usize, usize);
 type Sung = BTreeMap<Position, Vec<String>>;
 
 pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
+    read_gpif_counted(bytes).map(|(score, _)| score)
+}
+
+/// [`read_gpif`], with the number of notes in the file that the score does not hold.
+pub fn read_gpif_counted(bytes: &[u8]) -> Result<(Score, usize)> {
     let limits = Limits { max_input: MAX_GPIF_BYTES, max_nodes: 8_000_000, max_attrs_total: 8_000_000, ..Limits::DEFAULT };
     let options = Options { limits, unknown_entity: UnknownEntity::Literal, drop_blank_text: true, ..Options::default() };
     let root = options.parse(bytes)?;
@@ -43,6 +48,7 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
         notes: Index::new(&root, "Notes", "Note"),
         rhythms: Index::new(&root, "Rhythms", "Rhythm"),
         own_automation: HashSet::new(),
+        left_out: 0,
         budget: REFERENCE_BUDGET,
     };
 
@@ -58,7 +64,7 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
         let mut ids = int_list(text(el, "Bars").as_deref()).into_iter();
         for ((track, meta), sung) in tracks.iter_mut().zip(&metas).zip(&mut sung) {
             // The bars of a two-staff (piano) track follow each other: they become the voices of one bar.
-            // ponytail: voices past the fourth are dropped.
+            // ponytail: voices past the fourth are left out and counted.
             let mut voices = Vec::new();
             let staves: Vec<_> = (0..meta.staff_count).map(|_| ids.next()).collect();
             // In our own files one of the two has the voices as they were.
@@ -66,12 +72,15 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
             for (staff, id) in own.map_or(&staves[..], std::slice::from_ref).iter().enumerate() {
                 voices.extend(reader.bar(i, *id, meta, (staff == 0).then_some(&mut *sung))?);
             }
-            voices.truncate(MAX_VOICES);
+            reader.left_out += voices.drain(MAX_VOICES.min(voices.len())..).map(|voice| note_count(&voice.beats)).sum::<usize>();
             track.bars.push(Bar { master_bar_index: int(i), voices });
         }
     }
     for (track, sung) in tracks.iter_mut().zip(&sung) {
+        let count = |track: &Track| track.bars.iter().flat_map(|bar| &bar.voices).map(|voice| note_count(&voice.beats)).sum::<usize>();
+        let before = count(track);
         gpif_pitches::place(track);
+        reader.left_out += before - count(track);
         track.lyrics = lyrics_on_beats(track, sung);
     }
     if let Some(track) = tracks.first_mut() {
@@ -80,7 +89,7 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
 
     let info = root.child("Score");
     let info = |tag| info.and_then(|el| text(el, tag)).unwrap_or_default();
-    Ok(Score {
+    let score = Score {
         title: info("Title"),
         subtitle: info("SubTitle"),
         artist: info("Artist"),
@@ -96,7 +105,13 @@ pub fn read_gpif(bytes: &[u8]) -> Result<Score> {
         master_bars,
         tracks,
         midi_channels: metas.iter().map(|meta| midi_channel(meta.program)).collect(),
-    })
+    };
+    Ok((score, reader.left_out))
+}
+
+/// Notes and grace notes.
+fn note_count(beats: &[Beat]) -> usize {
+    beats.iter().flat_map(|beat| &beat.notes).map(|note| 1 + usize::from(note.effects.grace_note.is_some())).sum()
 }
 
 fn midi_channel(instrument: i32) -> MidiChannel {
@@ -435,6 +450,8 @@ struct Reader<'a> {
     rhythms: Index<'a>,
     /// Beats, of any track, with their own automation.
     own_automation: HashSet<Position>,
+    /// Notes of the file that the score does not hold.
+    left_out: usize,
     budget: usize,
 }
 
@@ -460,7 +477,8 @@ impl<'a> Reader<'a> {
         self.charge(64)?;
         let Some(el) = id.map(|id| self.look_up(|r| &r.bars, id)).transpose()?.flatten() else { return Ok(Vec::new()) };
         let mut voices = Vec::new();
-        for id in int_list(text(el, "GcVoices").or_else(|| text(el, "Voices")).as_deref()).into_iter().filter(|id| *id >= 0).take(MAX_VOICES) {
+        for id in int_list(text(el, "GcVoices").or_else(|| text(el, "Voices")).as_deref()).into_iter().filter(|id| *id >= 0) {
+            self.charge(64)?;
             let mut beats = Vec::new();
             let mut sung = sung.take();
             if let Some(el) = self.look_up(|r| &r.voices, id)? {
@@ -469,15 +487,18 @@ impl<'a> Reader<'a> {
                     let Some(el) = self.look_up(|r| &r.beats, id)? else { continue };
                     let mut beat = self.beat((bar, beats.len()), el, meta)?;
                     if let Some(kind) = text(el, "GraceNotes") {
+                        // The model has one grace note a note: one that another follows is left out.
+                        self.left_out += graces.len();
                         graces = grace_beat(&beat, kind.eq_ignore_ascii_case("OnBeat"));
                     } else {
                         if let (Some(sung), Some(lyrics)) = (&mut sung, el.child("Lyrics")) {
                             sung.insert((bar, beats.len()), lyrics.children("Line").map(|el| el.text().trim().to_owned()).collect());
                         }
-                        add_grace_notes(&mut beat, std::mem::take(&mut graces));
+                        self.left_out += add_grace_notes(&mut beat, std::mem::take(&mut graces));
                         beats.push(beat);
                     }
                 }
+                self.left_out += graces.len();
             }
             voices.push(Voice { beats });
         }
@@ -539,16 +560,19 @@ fn grace_beat(beat: &Beat, on_beat: bool) -> Vec<(i32, GraceNote)> {
 }
 
 /// Puts each grace note (by string) on the note of its string, else on the first note. Our own `GraceNote` properties win.
-fn add_grace_notes(beat: &mut Beat, graces: Vec<(i32, GraceNote)>) {
+/// Returns how many grace notes found no note of their own.
+fn add_grace_notes(beat: &mut Beat, graces: Vec<(i32, GraceNote)>) -> usize {
     if beat.notes.iter().any(|note| note.effects.grace_note.is_some()) {
-        return;
+        return 0;
     }
+    let mut left_out = 0;
     for (string, grace) in graces {
         let at = beat.notes.iter().position(|note| note.string == string).unwrap_or(0);
-        if let Some(note) = beat.notes.get_mut(at) {
-            note.effects.grace_note = Some(grace);
+        if beat.notes.get_mut(at).is_none_or(|note| note.effects.grace_note.replace(grace).is_some()) {
+            left_out += 1;
         }
     }
+    left_out
 }
 
 fn beat_effects(el: &El, properties: &Properties<'_>) -> BeatEffects {

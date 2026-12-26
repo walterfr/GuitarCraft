@@ -10,11 +10,16 @@ import com.guitarcraft.io.json.JsonTabReader
 import com.guitarcraft.io.musicxml.MusicXmlReader
 import com.guitarcraft.model.Score
 
+/** A score read from a file, with the number of notes in the file that it does not hold. */
+data class LoadedScore(val score: Score, val notesLeftOut: Int = 0)
+
 /**
  * Unified clean-room score loader detecting format from file magic bytes or text prefix.
  */
 class ScoreLoader {
-    fun read(bytes: ByteArray): Score {
+    fun read(bytes: ByteArray): Score = readCounted(bytes).score
+
+    fun readCounted(bytes: ByteArray): LoadedScore {
         require(bytes.size >= 4) { "File too small (${bytes.size} bytes)" }
 
         // .gp (GP7/GP8) or .mxl (compressed MusicXML): ZIP local file header PK\x03\x04
@@ -24,20 +29,20 @@ class ScoreLoader {
             bytes[3] == 0x04.toByte()
         ) {
             if (readZipEntry(bytes, "Content/score.gpif") != null || readZipEntry(bytes, "score.gpif") != null) {
-                return Gp7Reader().read(bytes)
+                return Gp7Reader().readCounted(bytes)
             }
             if (readZipEntry(bytes, "META-INF/container.xml") != null ||
                 readZipEntry(bytes, "score.xml") != null ||
                 readZipEntry(bytes, "musicxml.xml") != null
             ) {
-                return MusicXmlReader().readMxl(bytes)
+                return MusicXmlReader().readMxlCounted(bytes)
             }
-            return Gp7Reader().read(bytes)
+            return Gp7Reader().readCounted(bytes)
         }
 
         // .gpx (GP6): BCFZ or BCFS
         if (GpxReader.hasMagic(bytes, "BCFZ") || GpxReader.hasMagic(bytes, "BCFS")) {
-            return GpxReader().read(bytes)
+            return GpxReader().readWithDiagnostics(bytes).let { LoadedScore(it.score, it.notesLeftOut) }
         }
 
         // .gp3 / .gp4 / .gp5: byte-length prefixed header "FICHIER GUITAR PRO v..."
@@ -47,9 +52,9 @@ class ScoreLoader {
                 for (i in 1..headerLen) append((bytes[i].toInt() and 0xFF).toChar())
             }
             return when {
-                header.startsWith("FICHIER GUITAR PRO v5.") -> Gp5Reader().read(bytes)
+                header.startsWith("FICHIER GUITAR PRO v5.") -> LoadedScore(Gp5Reader().read(bytes))
                 header.startsWith("FICHIER GUITAR PRO v3.") ||
-                    header.startsWith("FICHIER GUITAR PRO v4.") -> Gp3Gp4Reader().read(bytes)
+                    header.startsWith("FICHIER GUITAR PRO v4.") -> LoadedScore(Gp3Gp4Reader().read(bytes))
                 else -> throw IllegalArgumentException("Unsupported Guitar Pro version header: '$header'")
             }
         }
@@ -59,7 +64,7 @@ class ScoreLoader {
         if (startOffset < bytes.size) {
             val firstByte = bytes[startOffset].toInt() and 0xFF
             when (firstByte.toChar()) {
-                '{' , '[' -> return JsonTabReader().read(bytes)
+                '{' , '[' -> return JsonTabReader().readCounted(bytes)
                 '<' -> {
                     val sample = bytes.decodeToString(
                         startIndex = startOffset,
@@ -67,10 +72,10 @@ class ScoreLoader {
                     )
                     val rootStart = findXmlRootStart(sample)
                     if (sample.startsWith("<score-partwise", ignoreCase = true, startIndex = rootStart)) {
-                        return MusicXmlReader().read(bytes)
+                        return MusicXmlReader().readCounted(bytes)
                     }
                     if (sample.startsWith("<GPIF", ignoreCase = true, startIndex = rootStart)) {
-                        return GpifReader().read(bytes)
+                        return GpifReader().readWithDiagnostics(bytes).let { LoadedScore(it.score, it.notesLeftOut) }
                     }
                 }
             }

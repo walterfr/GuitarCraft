@@ -2,6 +2,7 @@ package com.guitarcraft.cli
 
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.gp7.Gp7Writer
+import com.guitarcraft.io.json.SimpleJsonParser
 import com.guitarcraft.io.json.dumpScore
 import com.guitarcraft.model.*
 import java.io.ByteArrayInputStream
@@ -44,6 +45,20 @@ class CliTest {
         assertTrue(startExit("mcp", "--automation-write-root", writeRoot.toString()).first != 0)
         val (code, err) = startExit("mcp", "--automation-read-root", readRoot.toString(), "--automation-write-root", tmp.resolve("missing").toString())
         assertTrue(code != 0 && "Usage" in err)
+    }
+
+    @Test
+    fun aFileWithNotesLeftOutIsToldOnStderrAndInTheInfo() {
+        for ((voices, told) in listOf(4 to false, 5 to true)) {
+            val voice = """[{"notes": [{"string": 1, "fret": 2}]}]"""
+            val json = """{"measures": [{"voices": [${List(voices) { voice }.joinToString(",")}]}]}"""
+            val file = Files.write(readRoot.resolve("$voices.json"), json.toByteArray())
+            val (code, err) = startExit("dump-score", file.toString())
+            assertEquals(0, code)
+            assertEquals(told, "Warning: 1 note(s)" in err, err)
+            val info = Tools(policy).call("score_info", SimpleJsonParser.parse("""{"path": "$voices.json"}""").asObject()!!)
+            assertEquals(told, "\"notesLeftOut\":1" in info, info)
+        }
     }
 
     @Test

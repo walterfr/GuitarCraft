@@ -13,10 +13,10 @@ mod reader;
 use std::fmt;
 
 pub use binary::{BinaryScore, read_binary};
-pub use gp::{read_gp, write_gp};
-pub use gpif_read::read_gpif;
+pub use gp::{read_gp, read_gp_counted, write_gp};
+pub use gpif_read::{read_gpif, read_gpif_counted};
 pub use gpif_write::write_gpif;
-pub use gpx::read_gpx;
+pub use gpx::{read_gpx, read_gpx_counted};
 
 /// Most bytes a compressed score may expand to.
 const MAX_GPIF_BYTES: usize = 64 << 20;

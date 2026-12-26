@@ -6,4 +6,4 @@ mod document;
 
 pub use commands::{Command, Param, ParamKind, command, commands, is_enabled, run};
 
-pub use document::{Document, EXPORT_EXTENSIONS, ExportOptions, export};
+pub use document::{Document, EXPORT_EXTENSIONS, ExportOptions, export, export_left_out};

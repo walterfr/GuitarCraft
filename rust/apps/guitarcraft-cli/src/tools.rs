@@ -3,8 +3,7 @@
 use std::fs;
 
 use craft_mcp_server::{Effect, Tools, check_arguments, object, string, text_result, tool};
-use guitarcraft_engine::{Document, ExportOptions, export};
-use guitarcraft_model::Score;
+use guitarcraft_engine::{Document, ExportOptions, export, export_left_out};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -25,10 +24,10 @@ impl AutomationTools {
 
     fn run(&self, name: &str, args: &Value) -> Result<String, String> {
         match name {
-            "score_info" => score_info(self.load(string_arg(args, "path")?)?.score()),
+            "score_info" => score_info(&self.load(string_arg(args, "path")?)?),
             "convert" => {
                 let doc = self.load(string_arg(args, "input")?)?;
-                self.write(doc.score(), string_arg(args, "output")?, &export_options(args)?)
+                self.write(&doc, string_arg(args, "output")?, &export_options(args)?)
             }
             "transpose" => {
                 let semitones = args["semitones"].as_i64().ok_or("Missing integer 'semitones'")?;
@@ -40,14 +39,14 @@ impl AutomationTools {
                 }
                 let mut doc = self.load(string_arg(args, "input")?)?;
                 doc.editor_mut().transpose_score(semitones);
-                self.write(doc.score(), output, &ExportOptions::default())
+                self.write(&doc, output, &ExportOptions::default())
             }
             "list_commands" => serde_json::to_string(&command_list()).map_err(|e| e.to_string()),
             "edit" => {
                 let output = string_arg(args, "output")?;
                 let mut doc = self.load(string_arg(args, "input")?)?;
                 let count = run_steps(&mut doc, &args["steps"])?;
-                self.write(doc.score(), output, &ExportOptions::default()).map(|wrote| format!("Ran {count} command(s). {wrote}"))
+                self.write(&doc, output, &ExportOptions::default()).map(|wrote| format!("Ran {count} command(s). {wrote}"))
             }
             _ => Err(format!("Unknown tool: {name}")),
         }
@@ -62,11 +61,13 @@ impl AutomationTools {
         Document::from_bytes(&bytes)
     }
 
-    fn write(&self, score: &Score, raw: &str, options: &ExportOptions) -> Result<String, String> {
-        let bytes = export(score, &extension(raw), options)?;
+    fn write(&self, doc: &Document, raw: &str, options: &ExportOptions) -> Result<String, String> {
+        let bytes = export(doc.score(), &extension(raw), options)?;
         let path = self.policy.writable(raw)?;
         fs::write(&path, bytes).map_err(|e| format!("Cannot write {raw}: {e}"))?;
-        Ok(format!("Wrote {}", display(&path)))
+        let warnings = [read_warning(doc), write_warning(export_left_out(doc.score(), &extension(raw)))];
+        let warnings: String = warnings.into_iter().flatten().map(|w| format!("\nWarning: {w}")).collect();
+        Ok(format!("Wrote {}{warnings}", display(&path)))
     }
 }
 
@@ -142,6 +143,15 @@ impl Tools for AutomationTools {
     }
 }
 
+pub fn read_warning(doc: &Document) -> Option<String> {
+    let count = doc.left_out_notes();
+    (count > 0).then(|| format!("{count} note(s) of the file were left out: GuitarCraft cannot hold them."))
+}
+
+pub fn write_warning(count: usize) -> Option<String> {
+    (count > 0).then(|| format!("{count} grace note(s) of drum tracks were left out of the MusicXML file."))
+}
+
 /// The optional `track` (1-based), `tabs_only` and `tempo` (speed factor, `.wav`) arguments of `convert`.
 fn export_options(args: &Value) -> Result<ExportOptions, String> {
     let mut options = ExportOptions::default();
@@ -186,10 +196,14 @@ struct ScoreInfo<'a> {
     artist: &'a str,
     tempo: i32,
     tracks: Vec<TrackInfo<'a>>,
+    /// Only when the file has notes the score does not hold.
+    #[serde(rename = "notesLeftOut", skip_serializing_if = "Option::is_none")]
+    notes_left_out: Option<usize>,
 }
 
 /// The `score_info` JSON (field order as the Kotlin CLI printed it).
-pub fn score_info(score: &Score) -> Result<String, String> {
+pub fn score_info(doc: &Document) -> Result<String, String> {
+    let score = doc.score();
     let tracks = score
         .tracks
         .iter()
@@ -202,5 +216,7 @@ pub fn score_info(score: &Score) -> Result<String, String> {
             notes: t.bars.iter().flat_map(|b| &b.voices).flat_map(|v| &v.beats).map(|b| b.notes.len()).sum(),
         })
         .collect();
-    serde_json::to_string(&ScoreInfo { title: &score.title, artist: &score.artist, tempo: score.tempo, tracks }).map_err(|e| e.to_string())
+    let notes_left_out = Some(doc.left_out_notes()).filter(|n| *n > 0);
+    serde_json::to_string(&ScoreInfo { title: &score.title, artist: &score.artist, tempo: score.tempo, tracks, notes_left_out })
+        .map_err(|e| e.to_string())
 }

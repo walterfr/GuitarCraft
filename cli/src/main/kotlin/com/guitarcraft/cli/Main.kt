@@ -24,7 +24,9 @@ fun run(args: Array<String>, stdin: InputStream, stdout: OutputStream, stderr: O
     val err = PrintStream(stderr, true, "UTF-8")
     if (args.firstOrNull() == "dump-score" && args.size == 2) {
         val json = try {
-            dumpScore(ScoreLoader().read(Files.readAllBytes(Paths.get(args[1]))))
+            val loaded = ScoreLoader().readCounted(Files.readAllBytes(Paths.get(args[1])))
+            readWarning(loaded.notesLeftOut)?.let { err.println(it) }
+            dumpScore(loaded.score)
         } catch (e: Exception) {
             err.println("Cannot read ${args[1]}: $e")
             return 1

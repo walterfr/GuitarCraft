@@ -10,9 +10,9 @@ mod musicxml_write;
 use std::fmt;
 
 pub use json::read_json_tab;
-pub use loader::load;
+pub use loader::{load, load_counted};
 pub use musicxml_read::{read_musicxml, read_mxl};
-pub use musicxml_write::write_musicxml;
+pub use musicxml_write::{musicxml_left_out, write_musicxml};
 
 /// Most bytes of XML a score is read from.
 const MAX_XML_BYTES: usize = 64 << 20;

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use guitarcraft_model::Score;
 
-use crate::{Error, MAX_GPIF_BYTES, Result, read_gpif};
+use crate::{Error, MAX_GPIF_BYTES, Result, read_gpif_counted};
 
 const SECTOR: usize = 0x1000;
 /// Offsets in a file or directory entry: the content length, then the numbers of the sectors that hold the content.
@@ -14,6 +14,11 @@ const DIRECTORY: i32 = 1;
 const FILE: i32 = 2;
 
 pub fn read_gpx(bytes: &[u8]) -> Result<Score> {
+    read_gpx_counted(bytes).map(|(score, _)| score)
+}
+
+/// [`read_gpx`], with the number of notes in the file that the score does not hold.
+pub fn read_gpx_counted(bytes: &[u8]) -> Result<(Score, usize)> {
     let unpacked;
     let file_system = if let Some(stream) = bytes.strip_prefix(b"BCFZ") {
         unpacked = decompress(stream)?;
@@ -22,7 +27,7 @@ pub fn read_gpx(bytes: &[u8]) -> Result<Score> {
         bytes
     };
     let sectors = file_system.strip_prefix(b"BCFS").ok_or(Error::Corrupt("not a .gpx container"))?;
-    read_gpif(&score_file(sectors)?)
+    read_gpif_counted(&score_file(sectors)?)
 }
 
 /// The content of `score.gpif`, found from the root directory in sector 1. Never scan the sectors instead: a sector of

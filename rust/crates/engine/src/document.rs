@@ -16,16 +16,29 @@ pub struct Document {
     pub(crate) clipboard: Vec<Beat>,
     /// The bar copied by `bar.copy`.
     pub(crate) bar_clipboard: Option<Bar>,
+    left_out: usize,
 }
 
 impl Document {
     pub fn new(score: Score) -> Self {
-        Self { saved: score.clone(), editor: ScoreEditor::new(score, ScoreCursor::default()), clipboard: Vec::new(), bar_clipboard: None }
+        Self {
+            saved: score.clone(),
+            editor: ScoreEditor::new(score, ScoreCursor::default()),
+            clipboard: Vec::new(),
+            bar_clipboard: None,
+            left_out: 0,
+        }
     }
 
     /// Reads any format the loader knows (`.gp3 .gp4 .gp5 .gpx .gp .musicxml .xml .mxl .json`).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
-        guitarcraft_formats::load(bytes).map(Self::new).map_err(|e| e.to_string())
+        let (score, left_out) = guitarcraft_formats::load_counted(bytes).map_err(|e| e.to_string())?;
+        Ok(Self { left_out, ..Self::new(score) })
+    }
+
+    /// Notes of the file read by [`Self::from_bytes`] that the score does not hold.
+    pub fn left_out_notes(&self) -> usize {
+        self.left_out
     }
 
     pub fn score(&self) -> &Score {
@@ -69,6 +82,11 @@ impl Default for ExportOptions {
     fn default() -> Self {
         Self { track: 0, standard_notation: true, page_size: PageSize::A4, mix: TrackMixState::default(), tempo_scale: 1.0 }
     }
+}
+
+/// Notes of `score` that [`export`] does not write in the format of `extension`.
+pub fn export_left_out(score: &Score, extension: &str) -> usize {
+    if extension.eq_ignore_ascii_case("musicxml") { guitarcraft_formats::musicxml_left_out(score) } else { 0 }
 }
 
 /// The score written in the format of `extension` (case ignored, no dot); `.txt` has 4 bars a line, `.wav` is 44.1 kHz stereo.

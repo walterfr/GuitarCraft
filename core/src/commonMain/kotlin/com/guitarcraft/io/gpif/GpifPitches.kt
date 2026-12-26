@@ -30,7 +30,7 @@ internal object GpifPitches {
         fun notes(voice: Int, notes: List<Note>): List<Note> {
             // The fret of a drum note is its key.
             if (track.isPercussion) return notes.map { if (it.string == PITCH_ONLY) it.copy(string = 1) else it }
-            // ponytail: a note that fits on no free string (past the range, or too many in a beat) is left out.
+            // ponytail: a note that fits on no free string (past the range, or too many in a beat) is left out; the reader counts it.
             val placed = chord(notes, strings, track.capo, held[voice].orEmpty())
             held[voice] = notes.zip(placed).mapNotNull { (from, to) -> to?.let { from.fret to it.string } }.toMap()
             return placed.filterNotNull()

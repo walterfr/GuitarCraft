@@ -10,6 +10,10 @@ import kotlin.math.roundToInt
  */
 class MusicXmlWriter {
 
+    /** Notes of [score] that [write] does not write: the grace notes of drum tracks, which have no pitch. */
+    fun notesLeftOut(score: Score): Int = score.tracks.filter { it.isPercussion }.flatMap { it.bars }.flatMap { it.voices }
+        .flatMap { it.beats }.filter { !it.isRest && !it.isEmpty }.sumOf { beat -> beat.notes.count { it.effects.graceNote != null } }
+
     fun write(score: Score): ByteArray {
         val sb = StringBuilder(16384)
         sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")

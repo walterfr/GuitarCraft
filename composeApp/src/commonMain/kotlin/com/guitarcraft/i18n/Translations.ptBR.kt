@@ -520,4 +520,8 @@ internal val ptBR: Map<String, String> = mapOf(
     "%1 section" to "%1 seção",
     "%1 sections" to "%1 seções",
     "Fretboard (%1)" to "Braço (%1)",
+    "1 note of this file was left out: GuitarCraft cannot hold it." to "1 nota deste arquivo ficou de fora: o GuitarCraft não consegue representá-la.",
+    "%1 notes of this file were left out: GuitarCraft cannot hold them." to "%1 notas deste arquivo ficaram de fora: o GuitarCraft não consegue representá-las.",
+    "1 grace note of a drum track was left out of the MusicXML file." to "1 grace note de uma faixa de bateria ficou fora do arquivo MusicXML.",
+    "%1 grace notes of drum tracks were left out of the MusicXML file." to "%1 grace notes de faixas de bateria ficaram fora do arquivo MusicXML.",
 )

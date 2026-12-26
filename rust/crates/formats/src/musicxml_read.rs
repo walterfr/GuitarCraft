@@ -20,15 +20,34 @@ const WIDE_STRINGS: [i32; 10] = [88, 76, 67, 59, 52, 45, 40, 33, 28, 21];
 const MAX_VOICES: usize = 4;
 
 pub fn read_musicxml(bytes: &[u8]) -> Result<Score> {
+    read_musicxml_counted(bytes).map(|(score, _)| score)
+}
+
+pub(crate) fn read_musicxml_counted(bytes: &[u8]) -> Result<(Score, usize)> {
     let root = parse(bytes)?;
     if root.name != "score-partwise" {
         return Err(Error::Unsupported(format!("expected <score-partwise>, got <{}>", root.name)));
     }
-    Ok(score_partwise(&root))
+    let score = score_partwise(&root);
+    let left_out = left_out(&root, &score);
+    Ok((score, left_out))
+}
+
+/// The `<note>`s that are not rests, less the notes and grace notes of the score.
+fn left_out(root: &El, score: &Score) -> usize {
+    let measures = root.children("part").flat_map(|part| part.children("measure"));
+    let written = measures.flat_map(|measure| measure.children("note")).filter(|note| note.child("rest").is_none()).count();
+    let beats = score.tracks.iter().flat_map(|track| &track.bars).flat_map(|bar| &bar.voices).flat_map(|voice| &voice.beats);
+    let kept = beats.flat_map(|beat| &beat.notes).map(|note| 1 + usize::from(note.effects.grace_note.is_some())).sum();
+    written.saturating_sub(kept)
 }
 
 /// A `.mxl` archive: the rootfile named by `META-INF/container.xml`, else `score.xml` or `musicxml.xml`.
 pub fn read_mxl(bytes: &[u8]) -> Result<Score> {
+    read_mxl_counted(bytes).map(|(score, _)| score)
+}
+
+pub(crate) fn read_mxl_counted(bytes: &[u8]) -> Result<(Score, usize)> {
     let mut zip = Archive::open(bytes, ZIP_LIMITS)?;
     let names: Vec<String> = zip.names().map(Into::into).collect();
     let find =
@@ -49,7 +68,7 @@ pub fn read_mxl(bytes: &[u8]) -> Result<Score> {
     for candidate in &candidates {
         if let Some(name) = find(candidate) {
             let entry = zip.read(&name, ZIP_LIMITS.max_total_bytes)?.ok_or(Error::Unsupported("unreadable MusicXML entry".into()))?;
-            return read_musicxml(&entry);
+            return read_musicxml_counted(&entry);
         }
     }
     Err(Error::Unsupported(format!("no MusicXML rootfile in .mxl archive (tried {})", candidates.join(", "))))

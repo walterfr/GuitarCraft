@@ -6,6 +6,7 @@ import com.guitarcraft.edit.ScoreEditor
 import com.guitarcraft.export.ScoreAsciiWriter
 import com.guitarcraft.export.ScorePdfWriter
 import com.guitarcraft.export.ScoreSvgWriter
+import com.guitarcraft.io.LoadedScore
 import com.guitarcraft.io.ScoreLoader
 import com.guitarcraft.io.gp7.Gp7Writer
 import com.guitarcraft.io.json.JsonObject
@@ -13,6 +14,9 @@ import com.guitarcraft.io.musicxml.MusicXmlWriter
 import com.guitarcraft.model.Score
 import java.nio.file.Files
 import java.nio.file.Path
+
+internal fun readWarning(count: Int): String? =
+    "Warning: $count note(s) of the file were left out: GuitarCraft cannot hold them.".takeIf { count > 0 }
 
 /** The three automation tools; every path goes through [policy]. */
 class Tools(private val policy: PathPolicy) {
@@ -29,25 +33,36 @@ class Tools(private val policy: PathPolicy) {
     fun call(name: String, args: JsonObject): String = when (name) {
         "score_info" -> encodeJson(info(load(args.str("path"))))
         "convert" -> {
-            val score = load(args.str("input"))
-            val out = write(score, args.str("output"))
-            "Wrote $out"
+            val loaded = load(args.str("input"))
+            written(loaded, loaded.score, args.str("output"))
         }
         "transpose" -> {
             val semis = args["semitones"]?.asInt() ?: throw IllegalArgumentException("Missing integer 'semitones'")
             val outRaw = args.str("output")
             require(ext(outRaw) in setOf("gp", "musicxml")) { "transpose output must be .gp or .musicxml" }
-            val editor = ScoreEditor(load(args.str("input")))
+            val loaded = load(args.str("input"))
+            val editor = ScoreEditor(loaded.score)
             editor.transposeScore(semis)
-            "Wrote ${write(editor.score, outRaw)}"
+            written(loaded, editor.score, outRaw)
         }
         else -> throw IllegalArgumentException("Unknown tool: $name")
     }
 
-    private fun load(raw: String): Score {
+    /** Writes [score], read as [loaded], and tells what neither the reader nor the writer kept. */
+    private fun written(loaded: LoadedScore, score: Score, raw: String): String {
+        val path = write(score, raw)
+        val drums = if (ext(raw) == "musicxml") MusicXmlWriter().notesLeftOut(score) else 0
+        return listOfNotNull(
+            "Wrote $path",
+            readWarning(loaded.notesLeftOut),
+            "Warning: $drums grace note(s) of drum tracks were left out of the MusicXML file.".takeIf { drums > 0 },
+        ).joinToString("\n")
+    }
+
+    private fun load(raw: String): LoadedScore {
         val path = policy.readable(raw)
         require(Files.isRegularFile(path)) { "Not a file: $raw" }
-        return ScoreLoader().read(Files.readAllBytes(path))
+        return ScoreLoader().readCounted(Files.readAllBytes(path))
     }
 
     private fun write(score: Score, raw: String): Path {
@@ -67,7 +82,7 @@ class Tools(private val policy: PathPolicy) {
         return path
     }
 
-    private fun info(s: Score): Map<String, Any?> = mapOf(
+    private fun info(loaded: LoadedScore): Map<String, Any?> = loaded.score.let { s -> mapOf<String, Any?>(
         "title" to s.title, "artist" to s.artist, "tempo" to s.tempo,
         "tracks" to s.tracks.map { t ->
             mapOf(
@@ -79,7 +94,7 @@ class Tools(private val policy: PathPolicy) {
                 "notes" to t.bars.sumOf { b -> b.voices.sumOf { v -> v.beats.sumOf { it.notes.size } } },
             )
         },
-    )
+    ) } + if (loaded.notesLeftOut > 0) mapOf("notesLeftOut" to loaded.notesLeftOut) else emptyMap()
 
     private fun ext(path: String) = path.substringAfterLast('.', "").lowercase()
 

@@ -36,7 +36,7 @@ pub fn place(track: &mut Track) {
                 beat.notes.iter_mut().filter(|note| note.string == PITCH_ONLY).for_each(|note| note.string = 1);
                 continue;
             }
-            // ponytail: a note that fits on no free string (past the range, or too many in a beat) is left out.
+            // ponytail: a note that fits on no free string (past the range, or too many in a beat) is left out; the reader counts it.
             let placed = chord(&beat.notes, &track.strings, capo, held);
             *held = beat.notes.iter().zip(&placed).filter_map(|(from, to)| Some((from.fret, to.as_ref()?.string))).collect();
             beat.notes = placed.into_iter().flatten().collect();
