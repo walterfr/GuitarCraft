@@ -106,7 +106,7 @@ jobs:
         run: cargo xtask ci
 
   build-android-and-tests:
-    name: Build Android APK & Desktop JAR
+    name: Build Android APK
     needs: [verify, gate-kotlin, gate-rust]
     runs-on: ubuntu-latest
     steps:
@@ -148,7 +148,7 @@ jobs:
           HAS_SIGNING: ${{ steps.signing.outputs.has_signing }}
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          TASKS=":core:jvmTest :composeApp:desktopJar :androidApp:assembleDebug"
+          TASKS=":core:jvmTest :androidApp:assembleDebug"
           if [ "$HAS_SIGNING" = "true" ]; then
             TASKS="$TASKS :androidApp:assembleRelease :androidApp:bundleRelease"
           fi
@@ -162,8 +162,6 @@ jobs:
         run: |
           mkdir -p release-assets
           cp androidApp/build/outputs/apk/debug/androidApp-debug.apk "release-assets/GuitarCraft-v${VERSION}-android-debug.apk"
-          DESKTOP_JAR=$(ls composeApp/build/libs/*.jar | head -n 1)
-          cp "$DESKTOP_JAR" "release-assets/GuitarCraft-v${VERSION}-desktop.jar"
           if [ "$HAS_SIGNING" = "true" ]; then
             if [ -f androidApp/build/outputs/apk/release/androidApp-release.apk ]; then
               cp androidApp/build/outputs/apk/release/androidApp-release.apk "release-assets/GuitarCraft-v${VERSION}-android-release.apk"
