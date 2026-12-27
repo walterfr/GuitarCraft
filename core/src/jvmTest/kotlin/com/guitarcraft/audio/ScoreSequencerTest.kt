@@ -692,4 +692,29 @@ class ScoreSequencerTest {
         val offCounts = seq.events.filterIsInstance<MidiEvent.NoteOff>().groupingBy { it.channel to it.pitch }.eachCount()
         assertEquals(onCounts, offCounts)
     }
+
+    @Test
+    fun beatsAreFoundInTheRhythmOfEachTrack() {
+        fun track(index: Int, duration: Duration, count: Int) = Track(
+            index = index,
+            name = "Track $index",
+            isPercussion = false,
+            strings = listOf(64, 59, 55, 50, 45, 40),
+            bars = List(2) { bar ->
+                Bar(bar, listOf(Voice(List(count) { Beat(duration = duration, notes = listOf(Note(string = 1, fret = it))) })))
+            },
+        )
+        val quarters = track(0, Duration.QUARTER, 4)
+        val halves = track(1, Duration.HALF, 2)
+        val score = Score(tempo = 120, masterBars = List(2) { MasterBar(index = it) }, tracks = listOf(quarters, halves))
+        val seq = sequencer.sequence(score)
+        val bar = 4L * PPQ
+
+        assertEquals(1 to 1, seq.beatAt(quarters, bar + PPQ))
+        assertEquals(1 to 0, seq.beatAt(halves, bar + PPQ))
+        assertEquals(1 to 1, seq.beatAt(halves, bar + 2 * PPQ))
+        assertEquals(1 to 3, seq.beatAt(quarters, 9 * bar))
+        assertEquals(bar + PPQ, seq.tickForBeat(quarters, 1, 1))
+        assertEquals(bar + 2 * PPQ, seq.tickForBeat(halves, 1, 1))
+    }
 }

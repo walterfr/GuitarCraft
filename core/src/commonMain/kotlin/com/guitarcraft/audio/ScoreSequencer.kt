@@ -123,6 +123,43 @@ data class SequencedScore(
         }
         return startTick to endTick
     }
+
+    /**
+     * The bar at [tick] and the beat of voice 1 of [track] that began last there; null before the first bar.
+     * A [MidiEvent.BeatMarker] cannot tell: it counts the beats of one track, and the others have a rhythm of their own.
+     */
+    fun beatAt(track: Track, tick: Long): Pair<Int, Int>? {
+        val range = barTickRanges.lastOrNull { it.startTick <= tick } ?: return null
+        val beats = findBar(track, range.barIndex)?.voices?.firstOrNull()?.beats.orEmpty()
+        var end = range.startTick
+        val beat = beats.indexOfFirst {
+            end += beatTicks(it)
+            tick < end
+        }
+        return range.barIndex to if (beat >= 0) beat else beats.lastIndex.coerceAtLeast(0)
+    }
+
+    /** The tick of a beat of voice 1 of [track], the first time its bar plays. */
+    fun tickForBeat(track: Track, barIndex: Int, beatIndex: Int): Long {
+        val range = barTickRanges.firstOrNull { it.barIndex == barIndex } ?: return 0L
+        val beats = findBar(track, barIndex)?.voices?.firstOrNull()?.beats.orEmpty()
+        return (range.startTick + beats.take(beatIndex.coerceAtLeast(0)).sumOf { beatTicks(it) })
+            .coerceIn(range.startTick, (range.endTick - 1L).coerceAtLeast(range.startTick))
+    }
+}
+
+private fun findBar(track: Track, masterBarIndex: Int) =
+    track.bars.getOrNull(masterBarIndex)?.takeIf { it.masterBarIndex == masterBarIndex }
+        ?: track.bars.firstOrNull { it.masterBarIndex == masterBarIndex }
+
+private fun beatTicks(beat: Beat): Long {
+    var ticks = (PPQ * 4L) / beat.duration.denominator.coerceAtLeast(1).toLong()
+    ticks = beat.augment(ticks)
+    val tuplet = beat.tuplet
+    if (tuplet != null && tuplet.enters > 0 && tuplet.times > 0) {
+        ticks = (ticks * tuplet.times.toLong()) / tuplet.enters.toLong()
+    }
+    return ticks.coerceAtLeast(1L)
 }
 
 class ScoreSequencer {
@@ -751,25 +788,13 @@ class ScoreSequencer {
         return (midiChannel?.instrument ?: 25).coerceIn(0, 127)
     }
 
-    private fun findBar(track: Track, masterBarIndex: Int) =
-        track.bars.getOrNull(masterBarIndex)?.takeIf { it.masterBarIndex == masterBarIndex }
-            ?: track.bars.firstOrNull { it.masterBarIndex == masterBarIndex }
-
     private fun computeNominalBarTicks(masterBar: MasterBar): Long {
         val num = masterBar.timeSignature.numerator.coerceAtLeast(1).toLong()
         val den = masterBar.timeSignature.denominator.coerceAtLeast(1).toLong()
         return ((PPQ * 4L * num) / den).coerceAtLeast(1L)
     }
 
-    internal fun computeBeatTicks(beat: Beat): Long {
-        var ticks = (PPQ * 4L) / beat.duration.denominator.coerceAtLeast(1).toLong()
-        ticks = beat.augment(ticks)
-        val tuplet = beat.tuplet
-        if (tuplet != null && tuplet.enters > 0 && tuplet.times > 0) {
-            ticks = (ticks * tuplet.times.toLong()) / tuplet.enters.toLong()
-        }
-        return ticks.coerceAtLeast(1L)
-    }
+    internal fun computeBeatTicks(beat: Beat): Long = beatTicks(beat)
 
     private fun computeMidiPitch(track: Track, note: Note): Int? {
         if (track.isPercussion) {

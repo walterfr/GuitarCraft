@@ -5,7 +5,8 @@ use guitarcraft_model::{
     Track, Tuplet,
 };
 use guitarcraft_playback::{
-    MidiEvent, PPQ, SpeedTrainerConfig, TrackMixState, compute_beat_ticks, expand_play_order, format_playback_time, notes_at, sequence, ticks_to_ms,
+    MidiEvent, PPQ, SpeedTrainerConfig, TrackMixState, beat_at, beat_offset, compute_beat_ticks, expand_play_order, format_playback_time, notes_at,
+    sequence, ticks_to_ms,
 };
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 
@@ -405,6 +406,10 @@ fn notes_at_a_tick_follow_the_rhythm_of_each_track_and_voice() {
     };
     assert_eq!(at(0, 1), [(1, 2)]);
     assert_eq!(at(0, 3), [(1, 4), (6, 9)], "both voices");
+    let beat = |track, quarter: i64| beat_at(&score, &seq.bar_tick_ranges, track, quarter * i64::from(PPQ) + 1);
+    assert_eq!((beat(0, 1), beat(1, 1), beat(1, 2)), (Some((0, 1)), Some((0, 0)), Some((0, 1))), "each track counts its own beats");
+    assert_eq!(beat(0, 9), Some((0, 3)), "past the end: the last beat");
+    assert_eq!((beat_offset(&score, 0, 0, 1), beat_offset(&score, 1, 0, 1)), (i64::from(PPQ), 2 * i64::from(PPQ)));
     assert_eq!(at(1, 1), [(2, 7)], "the second quarter of the first track is still the first beat here");
     assert!(at(1, 2).is_empty(), "a rest");
     assert!(at(0, 4).is_empty() && at(5, 0).is_empty(), "past the end, or no such track");

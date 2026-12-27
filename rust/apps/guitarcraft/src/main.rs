@@ -297,9 +297,10 @@ impl State {
         }
     }
 
-    /// The (bar, beat), both from 0, while playing or paused.
+    /// The bar and the beat of the current track, both from 0, while playing or paused.
     fn playback_position(&self) -> Option<(i32, i32)> {
-        if self.transport.active() { self.transport.position() } else { None }
+        let editor = self.open.as_ref()?.doc.editor();
+        self.transport.position(editor.score(), editor.cursor().track_index)
     }
 
     /// The (string, fret) of the current track's notes at the playhead, while playing or paused with the cursor left alone.
@@ -661,10 +662,10 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
         state.docks.mix.follow(&sources);
     }
     // A click on a beat moves the playhead there, or where the next Play starts (Kotlin `onCellTap`: only with the palette closed).
-    if let Some((bar, beat)) = open.view.tapped()
+    if let Some(place) = open.view.tapped()
         && (!state.commands.panel_open || state.transport.active())
     {
-        state.transport.seek(i32::try_from(bar).unwrap_or(i32::MAX), i32::try_from(beat).unwrap_or(i32::MAX));
+        state.transport.seek(open.doc.score(), open.track, place);
     }
     if let Some(track) = switched_track {
         state.set_track(track);

@@ -9,8 +9,8 @@ use egui::Ui;
 use guitarcraft_audio_out::AudioOut;
 use guitarcraft_model::Score;
 use guitarcraft_playback::{
-    BackingTrack, BarTickRange, MidiEvent, Player, PluckSynth, Sampler, SequencedScore, SpeedTrainerConfig, Synth, TrackMixState,
-    format_playback_time, notes_at, sequence, ticks_to_ms,
+    BackingTrack, BarTickRange, MidiEvent, Player, PluckSynth, Sampler, SequencedScore, SpeedTrainerConfig, Synth, TrackMixState, beat_at,
+    beat_offset, format_playback_time, notes_at, sequence, ticks_to_ms,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -90,9 +90,9 @@ pub struct Transport {
     /// The open device; the player it renders is `player`. Tests hold a player without one.
     out: Option<AudioOut>,
     player: Option<Arc<Mutex<Player>>>,
-    /// Where the next Play starts while there is no player: (bar, beat), 0-based. Set by a click on the score or by an edit
+    /// Where the next Play starts while there is no player: the bar, from 0, and the ticks into it. Set by a click on the score or by an edit
     /// that closed the player; the Kotlin app seeks the same way (`App.kt` `onCellTap`, `player.seekTo`).
-    start_at: Option<(i32, i32)>,
+    start_at: Option<(i32, i64)>,
     pub settings: Settings,
     /// Tick count, tempo and resolution of the loaded sequence, for the time display.
     timing: Option<(i64, i32, i32)>,
@@ -128,9 +128,9 @@ impl Transport {
     }
 
     /// The start left by a click or an edit, kept inside a score of `bars` bars (bars may have been deleted since).
-    fn take_start(&mut self, bars: usize) -> Option<(i32, i32)> {
+    fn take_start(&mut self, bars: usize) -> Option<(i32, i64)> {
         let last = i32::try_from(bars.saturating_sub(1)).unwrap_or(i32::MAX);
-        self.start_at.take().map(|(bar, beat)| (bar.clamp(0, last), beat.max(0)))
+        self.start_at.take().map(|(bar, offset)| (bar.clamp(0, last), offset.max(0)))
     }
 
     /// Opens the output with `score` loaded, stopped at its start or where a click or an edit left the playhead.
@@ -143,7 +143,7 @@ impl Transport {
         self.bars.clone_from(&seq.bar_tick_ranges);
         let settings = self.settings.clone();
         let (font, mix) = (self.font.clone(), self.mix.clone());
-        let start = self.take_start(score.master_bars.len());
+        let start = self.take_start(score.master_bars.len()).and_then(|at| self.tick_in_bar(at));
         let (out, player) = AudioOut::start(|rate| {
             let synth: Box<dyn Synth> = match font {
                 Some(font) => Box::new(Sampler::new(font, rate)),
@@ -153,8 +153,8 @@ impl Transport {
             player.load(seq);
             player.set_mix_state(mix);
             settings.apply(&mut player);
-            if let Some((bar, beat)) = start {
-                player.seek_to(bar, beat);
+            if let Some(tick) = start {
+                player.seek_to_tick(tick);
             }
             Ok(player)
         })?;
@@ -180,18 +180,30 @@ impl Transport {
     }
 
     /// Closes the output because the score changed (its sequence is stale) but keeps the playhead: the next Play continues
-    /// from the same bar and beat. Kotlin stops and rewinds here; keeping the place is a deliberate difference.
+    /// from the same place in the bar. Kotlin stops and rewinds here; keeping the place is a deliberate difference.
     pub fn interrupt(&mut self) {
-        if let Some((bar, beat)) = self.with_player(|p| (!p.is_finished()).then(|| p.current_position())).flatten() {
-            self.start_at = Some((bar, beat));
+        if let Some(tick) = self.with_player(|p| (!p.is_finished()).then(|| p.current_tick())).flatten()
+            && let Some(range) = self.bars.iter().rev().find(|r| r.start_tick <= tick)
+        {
+            self.start_at = Some((range.bar_index, tick - range.start_tick));
         }
         (self.out, self.player) = (None, None);
     }
 
-    /// Moves the playhead to `bar`, `beat` (0-based), as a click on the score does; with no player yet, the next Play starts there.
-    pub fn seek(&mut self, bar: i32, beat: i32) {
-        if self.with_player(|p| p.seek_to(bar, beat)).is_none() {
-            self.start_at = Some((bar, beat));
+    /// The tick `offset` ticks into the first time a bar plays, kept inside the bar.
+    fn tick_in_bar(&self, (bar, offset): (i32, i64)) -> Option<i64> {
+        let range = self.bars.iter().find(|r| r.bar_index == bar)?;
+        Some((range.start_tick + offset).min(range.end_tick - 1).max(range.start_tick))
+    }
+
+    /// Moves the playhead to a beat of voice 1 of `track` (all from 0), as a click on the score does; with no player yet, the
+    /// next Play starts there.
+    pub fn seek(&mut self, score: &Score, track: usize, (bar, beat): (usize, usize)) {
+        let at = (i32::try_from(bar).unwrap_or(i32::MAX), beat_offset(score, track, bar, beat));
+        if !self.active() {
+            self.start_at = Some(at);
+        } else if let Some(tick) = self.tick_in_bar(at) {
+            self.with_player(|p| p.seek_to_tick(tick));
         }
     }
 
@@ -257,9 +269,9 @@ impl Transport {
         self.with_player(|p| p.set_loop_range(bars.map(|b| b.0), bars.map(|b| b.1)));
     }
 
-    /// The (bar, beat), 0-based, of the playhead.
-    pub fn position(&self) -> Option<(i32, i32)> {
-        self.with_player(|p| p.current_position())
+    /// The bar and the beat of voice 1 of `track`, from 0, at the playhead.
+    pub fn position(&self, score: &Score, track: usize) -> Option<(i32, i32)> {
+        beat_at(score, &self.bars, track, self.with_player(|p| p.current_tick())?)
     }
 
     /// The (string, fret) of the notes of `track` at the playhead; `None` with no player or once the score played to its end.
@@ -418,13 +430,15 @@ mod tests {
     fn an_edit_closes_the_player_but_the_next_play_continues_from_the_same_beat() {
         let score = sample();
         let mut t = Transport::headless(&score);
-        t.seek(3, 1);
-        assert_eq!(t.position(), Some((3, 1)));
+        t.seek(&score, 0, (3, 1));
+        assert_eq!(t.position(&score, 0), Some((3, 1)));
         t.interrupt();
         assert!(!t.active(), "the stale player is closed");
-        assert_eq!(t.take_start(score.master_bars.len()), Some((3, 1)));
+        let place = (3, beat_offset(&score, 0, 3, 1));
+        assert!(place.1 > 0);
+        assert_eq!(t.take_start(score.master_bars.len()), Some(place));
         // A click while there is no player is remembered for the next Play, and Stop forgets it.
-        t.seek(2, 0);
+        t.seek(&score, 0, (2, 0));
         assert_eq!(t.start_at, Some((2, 0)));
         t.stop();
         assert_eq!(t.take_start(score.master_bars.len()), None);

@@ -71,6 +71,7 @@ import com.guitarcraft.audio.MidiWriter
 import com.guitarcraft.audio.PPQ
 import com.guitarcraft.audio.ScoreAudioPlayer
 import com.guitarcraft.audio.ScoreSequencer
+import com.guitarcraft.audio.SequencedScore
 import com.guitarcraft.audio.SpeedTrainerConfig
 import com.guitarcraft.audio.TrackMixState
 import com.guitarcraft.audio.WavAudioRenderer
@@ -218,6 +219,7 @@ fun GuitarCraftApp(
     var activeBeatIndex by remember { mutableStateOf<Int?>(null) }
     var currentPlayTick by remember { mutableStateOf(0L) }
     var totalSeqTicks by remember { mutableStateOf(0L) }
+    var loadedSequence by remember { mutableStateOf<SequencedScore?>(null) }
     var sequencedDirty by remember { mutableStateOf(true) }
     var loopStartBar by remember { mutableStateOf<Int?>(null) }
     var loopEndBar by remember { mutableStateOf<Int?>(null) }
@@ -259,11 +261,22 @@ fun GuitarCraftApp(
         }
     }
 
-    // Poll playback clock smoothly while playing
-    LaunchedEffect(isPlaying) {
+    // The playhead is the beat of the current track at the player's tick.
+    fun followPlayer() {
+        val track = score?.tracks?.getOrNull(selectedTrackIndex) ?: return
+        val (bar, beat) = loadedSequence?.beatAt(track, player.currentTick()) ?: return
+        activeBarIndex = bar
+        activeBeatIndex = beat
+    }
+
+    LaunchedEffect(isPlaying, selectedTrackIndex) {
+        if (activeBarIndex != null) followPlayer()
         while (isPlaying) {
             currentPlayTick = player.currentTick()
-            delay(120L)
+            repeat(3) {
+                if (isPlaying) followPlayer()
+                delay(40L)
+            }
         }
     }
 
@@ -299,6 +312,7 @@ fun GuitarCraftApp(
         if (sequencedDirty) {
             val seq = sequencer.sequence(currentScore)
             totalSeqTicks = seq.totalTicks
+            loadedSequence = seq
             player.load(seq)
             player.setTempoScale(currentTempoScale)
             player.setMixState(mixState)
@@ -321,10 +335,7 @@ fun GuitarCraftApp(
             val resumeTick = player.currentTick()
             isPlaying = true
             player.play(
-                onPosition = { bar, beat ->
-                    activeBarIndex = bar
-                    activeBeatIndex = beat
-                },
+                onPosition = { _, _ -> },
                 onFinished = {
                     backingPlayer.stop()
                     isPlaying = false
@@ -479,6 +490,11 @@ fun GuitarCraftApp(
             .onFailure { err ->
                 statusMessage = tr("PNG error: %1", err.message)
             }
+    }
+
+    fun seekToBeat(barIdx: Int, beatIdx: Int) {
+        val track = score?.tracks?.getOrNull(selectedTrackIndex) ?: return
+        player.seekToTick(loadedSequence?.tickForBeat(track, barIdx, beatIdx) ?: return)
     }
 
     fun jumpToBarAndSeek(barIdx: Int) {
@@ -1379,7 +1395,7 @@ fun GuitarCraftApp(
                                                     fretBuffer.reset()
                                                 } else {
                                                     ensureSequenceLoaded(currentScore)
-                                                    player.seekTo(barIdx, beatIdx)
+                                                    seekToBeat(barIdx, beatIdx)
                                                     activeBarIndex = barIdx
                                                     activeBeatIndex = beatIdx
                                                     currentPlayTick = player.currentTick()
@@ -1715,7 +1731,7 @@ fun GuitarCraftApp(
                                                 fretBuffer.reset()
                                             } else {
                                                 ensureSequenceLoaded(currentScore)
-                                                player.seekTo(barIdx, beatIdx)
+                                                seekToBeat(barIdx, beatIdx)
                                                 activeBarIndex = barIdx
                                                 activeBeatIndex = beatIdx
                                                 val tick = player.currentTick()

@@ -807,7 +807,7 @@ fn the_instrument_follows_the_playhead_until_the_cursor_moves() {
         state.transport = crate::transport::Transport::headless(open.doc.score());
         let first = state.sounding().expect("the notes at the playhead");
         assert_eq!(first, panels::cursor_notes(&state.open.as_ref().expect("open score").doc));
-        state.transport.seek(0, 1);
+        state.transport.seek(state.open.as_ref().expect("open score").doc.score(), 0, (0, 1));
         assert!(state.sounding().is_some_and(|notes| !notes.is_empty() && notes != first), "the playhead moved on, the cursor did not");
     }
     press(&mut fixture, Key::ArrowRight, Modifiers::NONE);

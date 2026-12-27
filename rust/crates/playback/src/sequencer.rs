@@ -637,7 +637,7 @@ fn resolve_program(score: &Score, track: &Track) -> i32 {
 /// The notes of `track` (its place in the score) whose beat holds `tick`, in every voice, with `ranges` from [`sequence`].
 /// A beat marker cannot tell: it counts the beats of one track, and the others have a rhythm of their own.
 pub fn notes_at<'a>(score: &'a Score, ranges: &[BarTickRange], track: usize, tick: i64) -> Vec<&'a Note> {
-    let playing = ranges.partition_point(|r| r.start_tick <= tick).checked_sub(1).and_then(|i| ranges.get(i)).filter(|r| tick < r.end_tick);
+    let playing = range_at(ranges, tick).filter(|r| tick < r.end_tick);
     let bar = playing.and_then(|r| find_bar(score.tracks.get(track)?, usize::try_from(r.bar_index).ok()?).map(|bar| (bar, r.start_tick)));
     let Some((bar, start)) = bar else { return Vec::new() };
     let beat_of = |beats: &'a [Beat]| {
@@ -648,6 +648,30 @@ pub fn notes_at<'a>(score: &'a Score, ranges: &[BarTickRange], track: usize, tic
         })
     };
     bar.voices.iter().filter_map(|v| beat_of(&v.beats)).filter(|b| !b.is_rest && !b.is_empty).flat_map(|b| &b.notes).collect()
+}
+
+/// The bar at `tick` and the beat of voice 1 of `track` that began last there, both from 0; `None` before the first bar.
+pub fn beat_at(score: &Score, ranges: &[BarTickRange], track: usize, tick: i64) -> Option<(i32, i32)> {
+    let range = range_at(ranges, tick)?;
+    let bar = usize::try_from(range.bar_index).ok()?;
+    let mut end = range.start_tick;
+    let beats = score.tracks.get(track).and_then(|t| voice0_beats(t, bar)).map_or(&[][..], Vec::as_slice);
+    let ended = beats.iter().take_while(|beat| {
+        end += compute_beat_ticks(beat);
+        end <= tick
+    });
+    let beat = ended.count().min(beats.len().saturating_sub(1));
+    Some((range.bar_index, i32::try_from(beat).ok()?))
+}
+
+/// How far into bar `bar` beat `beat` of voice 1 of `track` begins, in ticks.
+pub fn beat_offset(score: &Score, track: usize, bar: usize, beat: usize) -> i64 {
+    let beats = score.tracks.get(track).and_then(|t| voice0_beats(t, bar));
+    beats.map_or(0, |beats| beats.iter().take(beat).map(compute_beat_ticks).sum())
+}
+
+fn range_at(ranges: &[BarTickRange], tick: i64) -> Option<&BarTickRange> {
+    ranges.get(ranges.partition_point(|r| r.start_tick <= tick).checked_sub(1)?)
 }
 
 fn find_bar(track: &Track, master_bar_index: usize) -> Option<&guitarcraft_model::Bar> {
