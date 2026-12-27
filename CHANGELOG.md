@@ -22,8 +22,11 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.5` mark the Rust app's pre-releases (work
 - **Accessibility (Rust app):** the arrows, digits and Space work while the score has the focus; parameter windows keep the focus and give it back; panels, playback and errors are announced; repeated buttons have names of their own; the backing track waveform moves with the arrows.
 - **Chinese, Japanese and Korean text:** in PDF (both apps; the PDF viewer supplies the glyphs) and in the Rust app's PNG (with fonts installed on the computer).
 - **Notes left out (Kotlin and Rust):** opening a file with notes the score cannot hold (voices past the fourth, notes that fit no string, extra grace notes) says how many, in the apps and the CLIs; so does a MusicXML export for grace notes of drum tracks.
+- **New version notice (Android):** once a day the app asks GitHub for a newer release and offers its download page; "Skip this version" silences it. The app now asks for the internet permission, used only for this.
 
 ### Changed
+- **Tracks beside an instrument (Rust app):** the tracks page opens together with the fretboard, the piano or the drum pads, under them. "Hide panels" closes them all.
+- **Piano (Rust app):** its keys go from B0 to E6 and hold every note of a bass or a 24-fret guitar; they went from C2 to B5.
 - **The desktop app is the Rust one:** the Kotlin desktop app is retired, and releases no longer have its JAR or installer. `v2.3.0` was its last stable release. The Android app stays in Kotlin. The Rust installer does not remove an installed Kotlin version; uninstall that one yourself.
 - **SVG and PDF (Kotlin and Rust):** show lyrics under the tablature, grace notes, fingerings and the drum staff, as the Rust score view and PNG do.
 - **Score layout (Kotlin and Rust):** beats widen so that lyrics do not touch, and a bar starts farther right when grace notes, fingerings or several accidentals stand before its first notes.
@@ -32,6 +35,9 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.5` mark the Rust app's pre-releases (work
 - **Portuguese (Rust app):** music terms revised (Capotraste, Apojatura, Alavanca, Batida, Sextina) and missing error messages translated; the catalog is in the `craft-i18n` format.
 
 ### Fixed
+- **Fretboard, piano and drum pads (Rust app):** they show the notes of the current track as they play, each track in its own rhythm; they stayed at the cursor.
+- **Updates of the `.deb` and `.rpm` (Rust app):** the files are named `linux-x86_64`, as the updater expects; it did not find them as `linux-amd64`.
+- **Special spaces in PNG (Rust app):** a non-breaking or thin space is blank; it was an empty box.
 - **Linux packages:** `v2.4.0-alpha.4` started only on systems as new as Ubuntu 26.04. Packages are now built on Ubuntu 22.04, declare the glibc they need and `libxkbcommon-x11`, and carry the licences of the embedded fonts and icons, as the Windows and macOS packages do.
 - **MusicXML without a tuning (Kotlin and Rust):** a part that does not fit on a guitar, such as a bass or a piano, gets strings that do; its low notes came in an octave too high.
 - **Marks above the staff (Kotlin screen, PNG and print):** tempo, text, chord names, palm mute, vibrato, repeat counts, endings, section names and directions stand in rows of their own; they crossed the ending bracket and each other. A row takes room only in a system that has such a mark.
