@@ -698,6 +698,18 @@ fn a_screen_reader_follows_the_cursor() {
 }
 
 #[test]
+fn arrows_in_consecutive_frames_stay_on_the_score() {
+    let (app, mut fixture) = window(true);
+    let start = cursor_beat(&app);
+    for _ in 0..3 {
+        fixture.frame(vec![craft_ui::testing::input::key_press(Key::ArrowRight, Modifiers::NONE)]);
+    }
+    fixture.settle();
+    assert!(crate::score_view::keys_free(fixture.ctx()), "a held arrow moved the focus off the score");
+    assert_eq!(cursor_beat(&app), (start.0, start.1 + 3), "every arrow moved the cursor");
+}
+
+#[test]
 fn a_command_form_keeps_the_focus_until_it_closes_and_then_gives_it_back() {
     let (app, mut fixture) = window(true);
     let opener = fixture.by_label("Toggle Loop").expect("a studio button");

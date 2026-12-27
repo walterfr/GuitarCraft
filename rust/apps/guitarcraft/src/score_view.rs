@@ -764,12 +764,12 @@ impl ScoreView {
     fn focus_cursor(&self, beat: &egui::Response, said: String, string: i32) {
         let ctx = &beat.ctx;
         let old = cursor_stop(ctx).filter(|old| old.id == beat.id);
+        // The arrows move the score's cursor, not the focus, while the score has it: from the next frame on, for a held arrow.
+        let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..egui::EventFilter::default() };
         if self.claims_focus.take() {
-            beat.request_focus();
+            ctx.memory_mut(|m| m.request_focus_with_filter(beat.id, arrows));
         }
         if beat.has_focus() {
-            // The arrows move the score's cursor, not the focus, while the score has it.
-            let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..egui::EventFilter::default() };
             ctx.memory_mut(|m| m.set_focus_lock_filter(beat.id, arrows));
             if let Some(old) = old {
                 if old.said != said {

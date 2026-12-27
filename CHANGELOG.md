@@ -35,6 +35,7 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.7` mark the Rust app's pre-releases (work
 - **Portuguese (Rust app):** music terms revised (Capotraste, Apojatura, Alavanca, Batida, Sextina) and missing error messages translated; the catalog is in the `craft-i18n` format.
 
 ### Fixed
+- **Held arrows (Rust app):** they stay on the score; in `2.4.0-alpha.7` a held or fast arrow moved the focus to a toolbar button.
 - **Screen readers (Rust app):** they can read the desktop app; the link to the system was left out of the build, up to `2.4.0-alpha.6`. The only note of a beat is no longer read twice. A score just opened has the keyboard focus, the focus follows the cursor from beat to beat, and another string or fret in the same beat is announced.
 - **Playhead (Android and Rust app):** the line on the score, and a tap that moves it, follow the rhythm of the track shown. They counted the beats of the first track with notes, so the line was in the wrong place on the others; so were the fretboard, piano and drum pads on Android.
 - **Fretboard, piano and drum pads (Rust app):** they show the notes of the current track as they play, each track in its own rhythm; they stayed at the cursor.
