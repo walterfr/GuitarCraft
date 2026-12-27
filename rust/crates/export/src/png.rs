@@ -496,6 +496,7 @@ fn glyph_5x7(ch: char) -> [u8; 5] {
         '\u{2018}' | '\u{2019}' => glyph_5x7('\''),
         '\u{201C}' | '\u{201D}' => glyph_5x7('"'),
         c if (' '..='~').contains(&c) => ASCII_5X7[(c as usize) - 0x20],
+        c if c.is_whitespace() => [0; 5],
         _ => [0x7F, 0x41, 0x41, 0x41, 0x7F],
     }
 }
@@ -610,6 +611,13 @@ mod tests {
             let glyph = marked_glyph(ch);
             assert!(!seen.contains(&glyph), "{ch}");
             seen.push(glyph);
+        }
+    }
+
+    #[test]
+    fn special_spaces_are_blank() {
+        for ch in ['\u{A0}', '\u{2009}', '\u{202F}'] {
+            assert_eq!(marked_glyph(ch), marked_glyph(' '), "{ch:?}");
         }
     }
 
