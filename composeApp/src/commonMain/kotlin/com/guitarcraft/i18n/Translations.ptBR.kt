@@ -524,4 +524,9 @@ internal val ptBR: Map<String, String> = mapOf(
     "%1 notes of this file were left out: GuitarCraft cannot hold them." to "%1 notas deste arquivo ficaram de fora: o GuitarCraft não consegue representá-las.",
     "1 grace note of a drum track was left out of the MusicXML file." to "1 grace note de uma faixa de bateria ficou fora do arquivo MusicXML.",
     "%1 grace notes of drum tracks were left out of the MusicXML file." to "%1 grace notes de faixas de bateria ficaram fora do arquivo MusicXML.",
+    "New version" to "Nova versão",
+    "GuitarCraft %1 is available. You have %2." to "O GuitarCraft %1 está disponível. Você tem o %2.",
+    "Open download page" to "Abrir página de download",
+    "Later" to "Mais tarde",
+    "Skip this version" to "Pular esta versão",
 )

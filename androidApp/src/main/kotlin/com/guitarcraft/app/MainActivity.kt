@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
         AppPreferences.init(applicationContext)
         I18n.language = AppPreferences.getLanguage()
         recentFiles = AppPreferences.loadRecentFiles()
+        if (savedInstanceState == null) checkForUpdate()
         val initialLightPaper = AppPreferences.getLightPaperTheme()
 
         val initial = runCatching {

@@ -3,7 +3,7 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v")?.ifBlank { null } ?: "2.0.0"
+val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v")?.ifBlank { null } ?: "2.0.0-dev"
 
 fun signingSetting(envName: String, propName: String): String? =
     System.getenv(envName)?.takeIf { it.isNotBlank() }
