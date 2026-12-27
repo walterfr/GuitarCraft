@@ -1,6 +1,7 @@
 //! The score's pages for one track or all of them, drawn from the same display list the SVG and PDF exports write, with the editor
 //! cursor, the selection and the playback position on top, mouse placement of the cursor and screen reader names.
 
+use craft_ui::runtime::access::{Politeness, announce};
 use egui::epaint::{CircleShape, CubicBezierShape, PathShape, QuadraticBezierShape, RectShape};
 use egui::{
     Align, Align2, Color32, CursorIcon, FontId, Key, Modifiers, PointerButton, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
@@ -10,6 +11,7 @@ use guitarcraft_edit::{BeatSelection, ScoreCursor, ScoreEditor};
 use guitarcraft_model::{Bar, Beat, Duration, MasterBar, Note, Score, Track};
 use guitarcraft_notation::legend_summary;
 use guitarcraft_render::{Anchor, BarBox, Op, ScreenPage, ScreenView, TrackStrip, note_head, render_screen};
+use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
@@ -39,14 +41,26 @@ const LIGHT_PAGE: u32 = 0xFF_FFFF;
 const LOOP_DARK: u32 = 0x10_B981;
 const LOOP_LIGHT: u32 = 0x05_9669;
 
-/// The score's one keyboard stop: the beat under the editor cursor.
-fn cursor_stop() -> egui::Id {
+/// The score's one keyboard stop, the beat under the editor cursor, as last drawn, and what a screen reader heard of it.
+#[derive(Clone)]
+struct CursorStop {
+    id: egui::Id,
+    said: String,
+    string: i32,
+}
+
+fn cursor_stop_key() -> egui::Id {
     egui::Id::unique("guitarcraft score cursor")
+}
+
+fn cursor_stop(ctx: &egui::Context) -> Option<CursorStop> {
+    ctx.data(|d| d.get_temp(cursor_stop_key()))
 }
 
 /// Whether nothing but the score has the keyboard focus, so the editing keys act.
 pub fn keys_free(ctx: &egui::Context) -> bool {
-    ctx.memory(|m| m.focused().is_none_or(|f| f == cursor_stop()))
+    let stop = cursor_stop(ctx).map(|stop| stop.id);
+    ctx.memory(|m| m.focused().is_none_or(|f| Some(f) == stop))
 }
 
 /// The colour of the playback line on the page: amber shows on ink, not on white, where ink does.
@@ -220,6 +234,8 @@ pub struct ScoreView {
     /// Where each track was before tracks were added, deleted or moved, until the app takes it.
     renumbered: Option<Vec<Option<usize>>>,
     seen_cursor: Option<ScoreCursor>,
+    /// Whether the beat under the cursor takes the keyboard focus once it is drawn: a scroll may bring it later.
+    claims_focus: Cell<bool>,
     seen_playback: Option<(i32, i32)>,
 }
 
@@ -246,6 +262,7 @@ impl ScoreView {
             snapshot: score.clone(),
             renumbered: None,
             seen_cursor: None,
+            claims_focus: Cell::new(false),
             seen_playback: None,
         };
         view.rebuild();
@@ -471,6 +488,7 @@ impl ScoreView {
         let selection = editor.selection().filter(|s| s.track_index == self.track);
         let follow = playback.is_some() && playback != self.seen_playback;
         let moved = cursor != self.seen_cursor;
+        self.claims_focus.set(keys_free(ui.ctx()) && (moved || self.claims_focus.get()));
         let mut drag = DragState { active: self.drag_bar.take(), committed: None, pages: Vec::new() };
         let mut click = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
@@ -579,7 +597,7 @@ impl ScoreView {
                 if self.design_mode {
                     self.design_handles(ui, &painter, rect, strip, drag);
                 }
-                self.accessibility(ui, rect, strip, marks.cursor, marks.moved);
+                self.accessibility(ui, rect, strip, marks.cursor);
             }
         }
         if let Some(strip) = active {
@@ -742,16 +760,33 @@ impl ScoreView {
         }
     }
 
+    /// Moves the focus along with the cursor, which a screen reader follows, and announces what changes in the same beat.
+    fn focus_cursor(&self, beat: &egui::Response, said: String, string: i32) {
+        let ctx = &beat.ctx;
+        let old = cursor_stop(ctx).filter(|old| old.id == beat.id);
+        if self.claims_focus.take() {
+            beat.request_focus();
+        }
+        if beat.has_focus() {
+            // The arrows move the score's cursor, not the focus, while the score has it.
+            let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..egui::EventFilter::default() };
+            ctx.memory_mut(|m| m.set_focus_lock_filter(beat.id, arrows));
+            if let Some(old) = old {
+                if old.said != said {
+                    announce(ctx, said.clone(), Politeness::Polite);
+                } else if old.string != string {
+                    announce(ctx, crate::i18n::tr_fmt("String {n}", &[("n", &string.to_string())]), Politeness::Polite);
+                }
+            }
+        }
+        ctx.data_mut(|d| d.insert_temp(cursor_stop_key(), CursorStop { id: beat.id, said, string }));
+    }
+
     /// One screen reader node per bar, per beat of every drawn voice on screen, and per note of a chord. Only the beat under the
     /// cursor can take the keyboard focus, so Tab stops once on the score and the focus follows the cursor.
-    fn accessibility(&self, ui: &mut Ui, rect: Rect, strip: &TrackStrip, cursor: Option<ScoreCursor>, moved: bool) {
+    fn accessibility(&self, ui: &mut Ui, rect: Rect, strip: &TrackStrip, cursor: Option<ScoreCursor>) {
         let Some(track) = self.snapshot.tracks.get(self.track) else { return };
         let z = self.zoom;
-        let cursor_id = cursor_stop();
-        let nobody_has_focus = keys_free(ui.ctx());
-        // The arrows move the score's cursor, not the focus, while the score has it.
-        let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..egui::EventFilter::default() };
-        ui.memory_mut(|m| m.set_focus_lock_filter(cursor_id, arrows));
         for bar in &strip.bars {
             let bar_rect = Rect::from_min_max(rect.min + Vec2::new(bar.x, bar.top) * z, rect.min + Vec2::new(bar.x + bar.width, bar.bottom) * z);
             if !ui.is_rect_visible(bar_rect) {
@@ -768,15 +803,11 @@ impl ScoreView {
                 let r = beat_rect(bar, bb.x, bb.width, rect.min, z);
                 let here =
                     cursor.is_some_and(|c| c.bar_index == bar.bar_index && bar.shown_voice(c.voice_index) == voice && c.beat_index == bb.beat_index);
-                let (id, sense) = if here {
-                    (cursor_id, Sense::focusable_noninteractive())
-                } else {
-                    (ui.scope_id().with(("beat", bar.bar_index, voice, bb.beat_index)), Sense::hover())
-                };
-                let response = ui.interact(r, id, sense);
+                let id = ui.scope_id().with(("beat", bar.bar_index, voice, bb.beat_index));
+                let response = ui.interact(r, id, if here { Sense::focusable_noninteractive() } else { Sense::hover() });
                 response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, here, beat_label(bar.bar_index, voice, bb.beat_index, beat)));
-                if here && moved && nobody_has_focus {
-                    response.request_focus();
+                if let Some(cursor) = cursor.filter(|_| here) {
+                    self.focus_cursor(&response, beat_label(bar.bar_index, voice, bb.beat_index, beat), cursor.string);
                 }
                 // The beat already says its only note; a tie is said here alone.
                 for note in beat.notes.iter().filter(|note| beat.notes.len() > 1 || note.is_tied) {

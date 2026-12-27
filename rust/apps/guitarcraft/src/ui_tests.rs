@@ -677,6 +677,27 @@ fn the_arrows_and_the_digits_edit_the_score_while_it_has_the_focus() {
 }
 
 #[test]
+fn a_screen_reader_follows_the_cursor() {
+    let (_, mut fixture) = window(true);
+    let focused = |fixture: &Fixture| {
+        let key = craft_ui::testing::access::focused_key(fixture.tree());
+        (key, craft_ui::testing::access::name(fixture.tree(), key).unwrap_or_default().to_owned())
+    };
+    let (first, name) = focused(&fixture);
+    assert!(name.starts_with("Bar 1, beat 1"), "the score just opened has the focus, not {name:?}");
+    for beat in ["Bar 1, beat 2", "Bar 1, beat 3"] {
+        let (before, _) = focused(&fixture);
+        press(&mut fixture, Key::ArrowRight, Modifiers::NONE);
+        let (key, name) = focused(&fixture);
+        assert!(name.starts_with(beat), "{name:?}");
+        assert!(key != before && key != first, "the focus goes to another node: only that is read");
+    }
+    fixture.key(Key::ArrowDown, Modifiers::NONE);
+    fixture.idle(1);
+    assert!(tree_says(&fixture, "\"String 2\""), "another string of the same beat is announced");
+}
+
+#[test]
 fn a_command_form_keeps_the_focus_until_it_closes_and_then_gives_it_back() {
     let (app, mut fixture) = window(true);
     let opener = fixture.by_label("Toggle Loop").expect("a studio button");

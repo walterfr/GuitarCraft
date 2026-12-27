@@ -1011,6 +1011,7 @@
 	Ride	Condução
 	Fewer strings	Menos cordas
 	More strings	Mais cordas
+	String {n}	Corda {n}
 	String {n}, lower	Corda {n}, abaixar
 	String {n}, higher	Corda {n}, subir
 	looped	em loop
