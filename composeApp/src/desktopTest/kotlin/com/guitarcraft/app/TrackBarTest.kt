@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -118,6 +119,34 @@ class TrackBarTest {
         assertCopies(16)
         cell("Bass", 5).assertIsSelected()
         cell("Bass", 11).assertIsNotSelected()
+    }
+
+    @Test
+    fun thePlayheadMovesWhileAScoreJustOpenedPlays() {
+        val saved = I18n.language
+        try {
+            I18n.language = "en"
+            // Rests only: it plays in silence.
+            val track = Track(
+                index = 0,
+                name = "Rests",
+                isPercussion = false,
+                strings = listOf(64, 59, 55, 50, 45, 40),
+                bars = List(4) { b -> Bar(b, listOf(Voice(List(4) { Beat(isRest = true) }))) },
+            )
+            val score = Score(tempo = 240, masterBars = List(4) { MasterBar(it) }, tracks = listOf(track))
+            runDesktopComposeUiTest(width = 1280, height = 800) {
+                setContent {
+                    GuitarCraftApp(initialFile = LoadedScoreFile("t.gp", Gp7Writer().write(score)), onRequestOpenFile = {})
+                }
+                waitForIdle()
+                onNodeWithText("Bar 1/4", substring = true).assertExists()
+                onRoot().performKeyInput { pressKey(Key.Spacebar) }
+                waitUntil(timeoutMillis = 15_000) { onAllNodesWithText("Bar 2/4", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+        } finally {
+            I18n.language = saved
+        }
     }
 
     @Test

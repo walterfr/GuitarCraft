@@ -363,13 +363,7 @@ fun GuitarCraftApp(
         mixState = TrackMixState()
         hiddenTracks = emptySet()
         syncFromEditor(markSequenceDirty = true)
-        val seq = sequencer.sequence(parsed)
-        totalSeqTicks = seq.totalTicks
-        player.load(seq)
-        player.setTempoScale(currentTempoScale)
-        player.setMixState(mixState)
-        player.setLoopRange(null, null)
-        sequencedDirty = false
+        ensureSequenceLoaded(parsed)
     }
 
     fun saveGpFile() {
