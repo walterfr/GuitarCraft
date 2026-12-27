@@ -18,6 +18,8 @@ craft-settings.workspace = true
 craft-sf2.workspace = true
 craft-ui = { workspace = true, features = ["app"] }
 craft-update = { workspace = true, features = ["ui"] }
+# Not used in code: craft-ui builds eframe without the feature that hands the interface to screen readers.
+eframe = { version = "0.37", default-features = false, features = ["accesskit"] }
 egui.workspace = true
 guitarcraft-audio-out.workspace = true
 guitarcraft-edit.workspace = true

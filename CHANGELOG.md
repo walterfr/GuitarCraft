@@ -35,6 +35,7 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.6` mark the Rust app's pre-releases (work
 - **Portuguese (Rust app):** music terms revised (Capotraste, Apojatura, Alavanca, Batida, Sextina) and missing error messages translated; the catalog is in the `craft-i18n` format.
 
 ### Fixed
+- **Screen readers (Rust app):** they can read the desktop app; the link to the system was left out of the build, up to `2.4.0-alpha.6`. The only note of a beat is no longer read twice.
 - **Playhead (Android and Rust app):** the line on the score, and a tap that moves it, follow the rhythm of the track shown. They counted the beats of the first track with notes, so the line was in the wrong place on the others; so were the fretboard, piano and drum pads on Android.
 - **Fretboard, piano and drum pads (Rust app):** they show the notes of the current track as they play, each track in its own rhythm; they stayed at the cursor.
 - **Updates of the `.deb` and `.rpm` (Rust app):** the files are named `linux-x86_64`, as the updater expects; it did not find them as `linux-amd64`.

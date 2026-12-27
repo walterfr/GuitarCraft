@@ -742,7 +742,7 @@ impl ScoreView {
         }
     }
 
-    /// One screen reader node per bar, and per beat and note of every drawn voice on screen. Only the beat under the
+    /// One screen reader node per bar, per beat of every drawn voice on screen, and per note of a chord. Only the beat under the
     /// cursor can take the keyboard focus, so Tab stops once on the score and the focus follows the cursor.
     fn accessibility(&self, ui: &mut Ui, rect: Rect, strip: &TrackStrip, cursor: Option<ScoreCursor>, moved: bool) {
         let Some(track) = self.snapshot.tracks.get(self.track) else { return };
@@ -778,7 +778,8 @@ impl ScoreView {
                 if here && moved && nobody_has_focus {
                     response.request_focus();
                 }
-                for note in &beat.notes {
+                // The beat already says its only note; a tie is said here alone.
+                for note in beat.notes.iter().filter(|note| beat.notes.len() > 1 || note.is_tied) {
                     let c = Pos2::new(rect.min.x + bb.center_x * z, rect.min.y + bar.string_y(note.string) * z);
                     let note_id = ui.scope_id().with(("note", bar.bar_index, voice, bb.beat_index, note.string));
                     ui.interact(Rect::from_center_size(c, Vec2::new(8.0, bar.tab_line_spacing) * z), note_id, Sense::hover())
