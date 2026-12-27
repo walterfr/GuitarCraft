@@ -155,8 +155,9 @@ if command -v nfpm >/dev/null 2>&1; then
   [ -n "$GLIBC" ] || { echo "Failed to read the required glibc version" >&2; exit 1; }
   NFPM_CFG="$WORK_DIR/nfpm.yaml"
   sed -e "s|\${STAGE}|${STAGE}|g" -e "s|\${GLIBC}|${GLIBC}|g" "$SCRIPT_DIR/nfpm.yaml" > "$NFPM_CFG"
-  DEB_PKG="$OUT_DIR/guitarcraft-${VERSION}-linux-${NFPM_ARCH}.deb"
-  RPM_PKG="$OUT_DIR/guitarcraft-${VERSION}-linux-${NFPM_ARCH}.rpm"
+  # The in-app updater looks for the same architecture name as in the tarball.
+  DEB_PKG="$OUT_DIR/guitarcraft-${VERSION}-linux-${ARCH}.deb"
+  RPM_PKG="$OUT_DIR/guitarcraft-${VERSION}-linux-${ARCH}.rpm"
   (cd "$REPO_ROOT" && nfpm package -f "$NFPM_CFG" -p deb -t "$DEB_PKG")
   (cd "$REPO_ROOT" && nfpm package -f "$NFPM_CFG" -p rpm -t "$RPM_PKG")
   echo "Created $DEB_PKG and $RPM_PKG"
