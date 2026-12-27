@@ -114,13 +114,14 @@ fn draw_pad(ui: &mut Ui, midi: i32, accent: Color32, drum_track: bool, lit: bool
     drum_track && response.clicked()
 }
 
-pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
+pub fn show(ui: &mut Ui, doc: &mut Document, sounding: Option<Vec<(i32, i32)>>) -> Outcome {
     let c = doc.editor().cursor();
     let drum_track = doc.score().tracks.get(c.track_index).is_some_and(|t| t.is_percussion);
     if !drum_track {
         ui.label(crate::i18n::tr("Drum pads enter notes on a drum track: pick a track made for drums."));
     }
-    let active = active_beat_drum_notes(doc);
+    let playing = sounding.filter(|_| drum_track).map(|notes| notes.iter().map(|n| n.1).collect());
+    let active: Vec<i32> = playing.unwrap_or_else(|| active_beat_drum_notes(doc));
     let mut entered = None;
     egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
         for (title, accent, pads) in GROUPS {

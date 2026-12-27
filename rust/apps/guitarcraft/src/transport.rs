@@ -10,7 +10,7 @@ use guitarcraft_audio_out::AudioOut;
 use guitarcraft_model::Score;
 use guitarcraft_playback::{
     BackingTrack, BarTickRange, MidiEvent, Player, PluckSynth, Sampler, SequencedScore, SpeedTrainerConfig, Synth, TrackMixState,
-    format_playback_time, sequence, ticks_to_ms,
+    format_playback_time, notes_at, sequence, ticks_to_ms,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -96,6 +96,8 @@ pub struct Transport {
     pub settings: Settings,
     /// Tick count, tempo and resolution of the loaded sequence, for the time display.
     timing: Option<(i64, i32, i32)>,
+    /// When each bar of the loaded sequence plays.
+    bars: Vec<BarTickRange>,
     /// The SoundFont the next output plays with; the plucked-string synth without one.
     pub font: Option<Arc<craft_sf2::SoundFont>>,
     /// The mixer's mute, solo and volume.
@@ -103,6 +105,16 @@ pub struct Transport {
 }
 
 impl Transport {
+    /// A transport that plays into nothing.
+    #[cfg(test)]
+    pub fn headless(score: &Score) -> Self {
+        let mut player = Player::new(Box::new(PluckSynth::new(8000)), 8000);
+        let seq = sequence(score);
+        let bars = seq.bar_tick_ranges.clone();
+        player.load(seq);
+        Self { player: Some(Arc::new(Mutex::new(player))), bars, ..Self::default() }
+    }
+
     pub fn playing(&self) -> bool {
         self.with_player(|p| p.is_playing()).unwrap_or(false)
     }
@@ -128,6 +140,7 @@ impl Transport {
         }
         let seq = sequence(score);
         self.timing = Some((seq.total_ticks, seq.tempo_bpm, seq.ppq));
+        self.bars.clone_from(&seq.bar_tick_ranges);
         let settings = self.settings.clone();
         let (font, mix) = (self.font.clone(), self.mix.clone());
         let start = self.take_start(score.master_bars.len());
@@ -247,6 +260,12 @@ impl Transport {
     /// The (bar, beat), 0-based, of the playhead.
     pub fn position(&self) -> Option<(i32, i32)> {
         self.with_player(|p| p.current_position())
+    }
+
+    /// The (string, fret) of the notes of `track` at the playhead; `None` with no player or once the score played to its end.
+    pub fn notes_at_playhead(&self, score: &Score, track: usize) -> Option<Vec<(i32, i32)>> {
+        let tick = self.with_player(|p| (!p.is_finished()).then(|| p.current_tick())).flatten()?;
+        Some(notes_at(score, &self.bars, track, tick).iter().map(|n| (n.string, n.fret)).collect())
     }
 
     /// "mm:ss / mm:ss" at the current tempo.
@@ -390,12 +409,6 @@ mod tests {
         assert_eq!(scales, [60, 80, 100], "two loops per step, then held at the maximum");
     }
 
-    fn headless(score: &Score) -> Transport {
-        let mut player = Player::new(Box::new(PluckSynth::new(8000)), 8000);
-        player.load(sequence(score));
-        Transport { player: Some(Arc::new(Mutex::new(player))), ..Transport::default() }
-    }
-
     fn sample() -> Score {
         let bytes = include_bytes!("../../../../composeApp/src/desktopMain/resources/sample.gp");
         guitarcraft_engine::Document::from_bytes(bytes).map(|d| d.score().clone()).expect("sample opens")
@@ -404,7 +417,7 @@ mod tests {
     #[test]
     fn an_edit_closes_the_player_but_the_next_play_continues_from_the_same_beat() {
         let score = sample();
-        let mut t = headless(&score);
+        let mut t = Transport::headless(&score);
         t.seek(3, 1);
         assert_eq!(t.position(), Some((3, 1)));
         t.interrupt();

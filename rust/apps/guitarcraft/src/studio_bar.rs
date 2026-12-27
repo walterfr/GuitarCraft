@@ -62,7 +62,8 @@ pub struct StudioInfo<'a> {
     pub zoom: f32,
     pub palette_open: bool,
     pub inspector_open: bool,
-    pub dock: Option<DockTab>,
+    /// The open pages of the bottom dock.
+    pub docks: Vec<DockTab>,
     pub tools_open: bool,
     pub problem: Option<&'a str>,
 }
@@ -345,7 +346,6 @@ fn show_lcd_card(ui: &mut Ui, transport: &Transport, info: Option<&StudioInfo<'_
 }
 
 fn show_right_toggles(ui: &mut Ui, info: Option<&StudioInfo<'_>>, action: &mut StudioAction) {
-    let dock = info.and_then(|i| i.dock);
     if icon_button(ui, IconKind::Palette, &tr("Toggle Palette"), &tr("Editing palette (F2)"), info.is_some_and(|i| i.palette_open), true) {
         action.toggle_palette = true;
     }
@@ -359,7 +359,7 @@ fn show_right_toggles(ui: &mut Ui, info: Option<&StudioInfo<'_>>, action: &mut S
         (IconKind::Tracks, tr("Toggle Tracks"), tr("Tracks (F8)"), DockTab::Tracks),
     ];
     for (kind, label, tip, tab) in docks {
-        if icon_button(ui, kind, &label, &tip, dock == Some(tab), true) {
+        if icon_button(ui, kind, &label, &tip, info.is_some_and(|i| i.docks.contains(&tab)), true) {
             action.toggle_dock = Some(tab);
         }
     }
@@ -606,7 +606,7 @@ mod tests {
             zoom: 1.0,
             palette_open: false,
             inspector_open: false,
-            dock: None,
+            docks: Vec::new(),
             tools_open: false,
             problem: None,
         };

@@ -402,12 +402,14 @@ fn every_bottom_dock_tab_opens_and_renders_without_error() {
     ];
     for (tab_label, expected_tab, expected_control) in tabs {
         click_label(&mut fixture, tab_label);
-        assert_eq!(app.borrow().state.docks.dock, Some(expected_tab));
+        assert!(app.borrow().state.docks.is_open(expected_tab));
         assert!(fixture.by_label(expected_control).is_some(), "{tab_label} shows {expected_control}");
     }
 
+    assert!(fixture.by_label("Closed Hi-Hat (42)").is_some(), "the drum pads stay with the tracks");
+
     click_label(&mut fixture, "Close dock");
-    assert_eq!(app.borrow().state.docks.dock, None);
+    assert!(!app.borrow().state.docks.dock_open());
 }
 
 #[test]
@@ -789,4 +791,25 @@ fn text_stays_readable_on_its_panel_in_the_light_and_the_dark_mode() {
             }
         }
     }
+}
+
+#[test]
+fn the_instrument_follows_the_playhead_until_the_cursor_moves() {
+    let (app, mut fixture) = window(true);
+    press(&mut fixture, Key::F9, Modifiers::NONE);
+    press(&mut fixture, Key::F8, Modifiers::NONE);
+    assert!(fixture.by_label("Enter note").is_some() && fixture.by_label("Solo, Bass").is_some(), "fretboard and tracks show together");
+    {
+        let state = &mut app.borrow_mut().state;
+        assert_eq!(state.sounding(), None, "nothing plays");
+        let open = state.open.as_ref().expect("open score");
+        state.played_at = Some(open.doc.editor().cursor());
+        state.transport = crate::transport::Transport::headless(open.doc.score());
+        let first = state.sounding().expect("the notes at the playhead");
+        assert_eq!(first, panels::cursor_notes(&state.open.as_ref().expect("open score").doc));
+        state.transport.seek(0, 1);
+        assert!(state.sounding().is_some_and(|notes| !notes.is_empty() && notes != first), "the playhead moved on, the cursor did not");
+    }
+    press(&mut fixture, Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(app.borrow_mut().state.sounding(), None, "the cursor moved: its notes show");
 }

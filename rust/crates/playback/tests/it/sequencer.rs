@@ -5,7 +5,7 @@ use guitarcraft_model::{
     Track, Tuplet,
 };
 use guitarcraft_playback::{
-    MidiEvent, PPQ, SpeedTrainerConfig, TrackMixState, compute_beat_ticks, expand_play_order, format_playback_time, sequence, ticks_to_ms,
+    MidiEvent, PPQ, SpeedTrainerConfig, TrackMixState, compute_beat_ticks, expand_play_order, format_playback_time, notes_at, sequence, ticks_to_ms,
 };
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 
@@ -390,4 +390,22 @@ fn playback_time_formats_and_converts_ticks_to_milliseconds() {
     assert_eq!(ticks_to_ms(960, 120, PPQ, 0.5), 1000);
     assert_eq!(ticks_to_ms(-1, 120, PPQ, 1.0), 0);
     assert_eq!(ticks_to_ms(960, 120, PPQ, 0.0), ticks_to_ms(960, 120, PPQ, 0.01));
+}
+
+#[test]
+fn notes_at_a_tick_follow_the_rhythm_of_each_track_and_voice() {
+    let quarters = |frets: [i32; 4]| frets.map(|f| beat(Duration::Quarter, vec![note(1, f)])).to_vec();
+    let mut first = guitar(0, vec![bar(0, quarters([1, 2, 3, 4]))]);
+    first.bars[0].voices.push(guitarcraft_model::Voice { beats: vec![rest(Duration::Half), beat(Duration::Half, vec![note(6, 9)])] });
+    let second = guitar(1, vec![bar(0, vec![beat(Duration::Half, vec![note(2, 7)]), rest(Duration::Half)])]);
+    let score = Score { master_bars: master_bars(1), tracks: vec![first, second], ..Score::default() };
+    let seq = sequence(&score);
+    let at = |track: usize, quarter: i64| -> Vec<(i32, i32)> {
+        notes_at(&score, &seq.bar_tick_ranges, track, quarter * i64::from(PPQ) + 1).iter().map(|n| (n.string, n.fret)).collect()
+    };
+    assert_eq!(at(0, 1), [(1, 2)]);
+    assert_eq!(at(0, 3), [(1, 4), (6, 9)], "both voices");
+    assert_eq!(at(1, 1), [(2, 7)], "the second quarter of the first track is still the first beat here");
+    assert!(at(1, 2).is_empty(), "a rest");
+    assert!(at(0, 4).is_empty() && at(5, 0).is_empty(), "past the end, or no such track");
 }

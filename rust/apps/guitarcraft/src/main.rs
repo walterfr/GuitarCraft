@@ -39,7 +39,7 @@ use std::time::Duration;
 
 const TITLE: &str = "GuitarCraft";
 const WINDOW: [f32; 2] = [1200.0, 800.0];
-/// Least height of the bottom dock; its tracks page takes what its rows need.
+/// Least height of the bottom dock with an instrument; the tracks page alone takes what its rows need.
 const DOCK_HEIGHT: f32 = 200.0;
 /// Width of the editing palette and the inspector: two or three buttons a row, as in the Kotlin app.
 const SIDE_PANEL_WIDTH: f32 = 290.0;
@@ -67,6 +67,8 @@ struct State {
     transport: transport::Transport,
     tools: tools::Tools,
     tools_open: bool,
+    /// The cursor when the score last played: moved since, the instrument shows its notes and not the playhead's.
+    played_at: Option<guitarcraft_edit::ScoreCursor>,
     /// What the last frame showed, to speak what changed away from the focus.
     spoken: Option<Spoken>,
 }
@@ -75,8 +77,8 @@ struct State {
 #[derive(Default, PartialEq)]
 struct Spoken {
     problem: Option<String>,
-    /// Whether the editing palette, the inspector, the bottom panels and the tools are open.
-    open: [bool; 4],
+    /// Whether the editing palette, the inspector, the instrument, the tools and the tracks are open.
+    open: [bool; 5],
     playing: bool,
 }
 
@@ -203,14 +205,14 @@ impl State {
     fn announce_changes(&mut self, ctx: &egui::Context) {
         let now = Spoken {
             problem: self.problem.clone(),
-            open: [self.commands.panel_open, self.docks.inspector, self.docks.dock.is_some(), self.tools_open],
+            open: [self.commands.panel_open, self.docks.inspector, self.docks.dock.is_some(), self.tools_open, self.docks.tracks_open],
             playing: self.playing(),
         };
         if let Some(before) = self.spoken.as_ref().filter(|before| **before != now) {
             if let Some(problem) = now.problem.as_ref().filter(|p| before.problem.as_ref() != Some(p)) {
                 announce(ctx, i18n::tr_message(problem), Politeness::Assertive);
             }
-            let names = ["Editing palette", "Inspector", "Panels", "Tools"];
+            let names = ["Editing palette", "Inspector", "Panels", "Tools", "Tracks"];
             for ((name, was), is) in names.iter().zip(before.open).zip(now.open) {
                 if was != is {
                     let text = if is { "{name} shown" } else { "{name} hidden" };
@@ -245,6 +247,7 @@ impl State {
         match cmd {
             ViewCmd::Track(track) => self.set_track(track),
             ViewCmd::Inspector => self.docks.inspector = !self.docks.inspector,
+            ViewCmd::Panels if self.docks.dock_open() => self.docks.close_dock(),
             ViewCmd::Panels => self.docks.toggle(panels::DockTab::Fretboard),
             ViewCmd::Tools => self.tools_open = !self.tools_open,
             ViewCmd::ClearLoop => self.transport.set_loop(None),
@@ -299,9 +302,23 @@ impl State {
         if self.transport.active() { self.transport.position() } else { None }
     }
 
+    /// The (string, fret) of the current track's notes at the playhead, while playing or paused with the cursor left alone.
+    fn sounding(&mut self) -> Option<Vec<(i32, i32)>> {
+        let playing = self.playing();
+        let open = self.open.as_ref()?;
+        let cursor = open.doc.editor().cursor();
+        if playing {
+            self.played_at = Some(cursor);
+        }
+        if self.played_at != Some(cursor) {
+            return None;
+        }
+        self.transport.notes_at_playhead(open.doc.score(), cursor.track_index)
+    }
+
     /// The palette, inspector and dock draw a score, so opening one with none open starts a new score.
     fn score_for_panels(&mut self, ui: &Ui) {
-        if self.open.is_none() && (self.commands.panel_open || self.docks.inspector || self.docks.dock.is_some()) {
+        if self.open.is_none() && (self.commands.panel_open || self.docks.inspector || self.docks.dock_open()) {
             self.perform(files::Action::New);
             ui.ctx().request_repaint();
         }
@@ -363,7 +380,7 @@ fn studio_options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
             let problem = state.problem.as_deref();
             let palette_open = state.commands.panel_open;
             let inspector_open = state.docks.inspector;
-            let dock = state.docks.dock;
+            let docks = panels::DockTab::ALL.into_iter().filter(|tab| state.docks.is_open(*tab)).collect();
             let tools_open = state.tools_open;
             let (score, info) = if let Some(open) = &state.open {
                 let s = open.doc.score();
@@ -386,7 +403,7 @@ fn studio_options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
                     zoom: open.view.zoom(),
                     palette_open,
                     inspector_open,
-                    dock,
+                    docks,
                     tools_open,
                     problem,
                 };
@@ -462,7 +479,7 @@ fn view_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTit
     let (track, tracks) = open.map_or((0, 0), |o| (o.track, o.doc.score().tracks.len()));
     let selection = open.is_some_and(|o| o.doc.editor().selection().is_some());
     let dark = state.files.prefs().dark_paper;
-    let (inspector, dock, tools) = (state.docks.inspector, state.docks.dock.is_some(), state.tools_open);
+    let (inspector, dock, tools) = (state.docks.inspector, state.docks.dock_open(), state.tools_open);
     MenuTitle::new(state.tr("View"), move |ui| {
         menu_item(ui, picked, state.tr("Zoom in"), None, has && zoom < score_view::ZOOM_MAX, ViewCmd::ZoomIn);
         menu_item(ui, picked, state.tr(if dark { "Light paper" } else { "Dark paper" }), None, true, ViewCmd::Paper);
@@ -595,13 +612,18 @@ fn inspector_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
 fn dock_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let playback_bar = state.playback_position().map(|(b, _)| b);
     let loop_bars = state.transport.settings.loop_bars;
+    let sounding = state.sounding();
     let State { open, docks, .. } = state;
     let Some(open) = open else { return };
-    limit_height(ui);
-    if docks.dock != Some(panels::DockTab::Tracks) {
+    if docks.dock.is_some() && docks.tracks_open {
+        ui.set_max_height(ui.ctx().content_rect().height() * 0.6);
+    } else {
+        limit_height(ui);
+    }
+    if docks.dock.is_some() {
         ui.set_min_height(DOCK_HEIGHT.min(ui.available_height()));
     }
-    let out = docks.show_dock(ui, &mut open.doc, &mut open.view, playback_bar, loop_bars);
+    let out = docks.show_dock(ui, &mut open.doc, &mut open.view, (playback_bar, sounding), loop_bars);
     state.apply(out);
 }
 
@@ -667,7 +689,7 @@ impl ShellApp for App {
         i18n::set_thread_language(Some(self.state.language_choice()));
         theme_text(ui);
         if self.state.playing() {
-            ui.ctx().request_repaint_after(Duration::from_millis(100));
+            ui.ctx().request_repaint_after(Duration::from_millis(50));
         }
         self.state.docks.handle_keys(ui);
         if ui.input(|i| keymap::fullscreen_pressed(&i.events)) {
@@ -713,7 +735,7 @@ impl ShellApp for App {
                     .top(Slot::new("tracks").visible(self.state.open.is_some()).size(SlotSize::Content), |_| None, track_strip_slot)
                     .start(Slot::new("palette").visible(self.state.commands.panel_open).size(SlotSize::Content), |_| None, palette_slot)
                     .bottom(
-                        Slot::new("dock").size(SlotSize::Content).label(self.state.tr("Panels")).visible(self.state.docks.dock.is_some()),
+                        Slot::new("dock").size(SlotSize::Content).label(self.state.tr("Panels")).visible(self.state.docks.dock_open()),
                         |_| None,
                         dock_slot,
                     )

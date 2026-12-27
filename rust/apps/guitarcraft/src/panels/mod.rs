@@ -43,6 +43,9 @@ fn contrast(a: egui::Color32, b: egui::Color32) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+/// What an instrument page leaves for the tracks under it: the header and a few rows, which scroll.
+const TRACKS_ROOM: f32 = 110.0;
+
 /// The pages of the bottom dock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DockTab {
@@ -53,7 +56,7 @@ pub enum DockTab {
 }
 
 impl DockTab {
-    const ALL: [DockTab; 4] = [DockTab::Fretboard, DockTab::Piano, DockTab::Drums, DockTab::Tracks];
+    pub const ALL: [DockTab; 4] = [DockTab::Fretboard, DockTab::Piano, DockTab::Drums, DockTab::Tracks];
 
     fn label(self) -> &'static str {
         match self {
@@ -96,8 +99,10 @@ pub struct ScaleOverlay {
 pub struct Docks {
     /// The inspector on the end side (F5 / F6).
     pub inspector: bool,
-    /// The bottom dock page, or `None` while it is closed.
+    /// The instrument page of the bottom dock: fretboard, piano or drum pads.
     pub dock: Option<DockTab>,
+    /// The tracks page, under the instrument.
+    pub tracks_open: bool,
     pub mix: Mix,
     fret: fretboard::State,
     tracks: global_view::State,
@@ -105,7 +110,7 @@ pub struct Docks {
 }
 
 impl Docks {
-    /// F5 / F6 toggle the inspector, F9 the fretboard and F8 the tracks (a key on the open page closes the dock).
+    /// F5 / F6 toggle the inspector, F9 the fretboard and F8 the tracks (a key on an open page closes it).
     pub fn handle_keys(&mut self, ui: &Ui) {
         let pressed = |key| ui.input(|i| i.key_pressed(key));
         if pressed(Key::F5) || pressed(Key::F6) {
@@ -120,7 +125,24 @@ impl Docks {
     }
 
     pub fn toggle(&mut self, tab: DockTab) {
-        self.dock = if self.dock == Some(tab) { None } else { Some(tab) };
+        if tab == DockTab::Tracks {
+            self.tracks_open = !self.tracks_open;
+        } else {
+            self.dock = if self.dock == Some(tab) { None } else { Some(tab) };
+        }
+    }
+
+    pub fn is_open(&self, tab: DockTab) -> bool {
+        if tab == DockTab::Tracks { self.tracks_open } else { self.dock == Some(tab) }
+    }
+
+    /// Whether the bottom dock shows any page.
+    pub fn dock_open(&self) -> bool {
+        self.dock.is_some() || self.tracks_open
+    }
+
+    pub fn close_dock(&mut self) {
+        (self.dock, self.tracks_open) = (None, false);
     }
 
     /// The mix of every track as the player takes it.
@@ -133,40 +155,51 @@ impl Docks {
         std::mem::take(&mut self.mix_changed)
     }
 
-    /// The bottom dock: a tab row, then the page. The tracks page marks the playback's bar and the looped bars.
+    /// The bottom dock: a tab row, the instrument page and the tracks page, which marks the playback's bar and the looped bars.
+    /// The instrument shows the notes `sounding` as (string, fret), or those under the cursor when nothing plays.
     pub fn show_dock(
         &mut self,
         ui: &mut Ui,
         doc: &mut Document,
         view: &mut ScoreView,
-        playback_bar: Option<i32>,
+        (playback_bar, sounding): (Option<i32>, Option<Vec<(i32, i32)>>),
         loop_bars: Option<(i32, i32)>,
     ) -> Outcome {
         self.mix.sync(doc.score().tracks.len());
         let mut out = Outcome::default();
         ui.horizontal(|ui| {
             for tab in DockTab::ALL {
-                let mut on = self.dock == Some(tab);
+                let mut on = self.is_open(tab);
                 ToggleButton::new(crate::i18n::tr(tab.label()), Bind::bound(&mut on)).id_salt(("dock-tab", tab.label())).show(ui);
-                if on && self.dock != Some(tab) {
-                    self.dock = Some(tab);
+                if on != self.is_open(tab) {
+                    self.toggle(tab);
                 }
             }
             if Button::new(crate::i18n::tr("Close dock")).show(ui).clicked() {
-                self.dock = None;
+                self.close_dock();
             }
         });
         ui.separator();
-        match self.dock {
-            Some(DockTab::Fretboard) => out = out.merge(fretboard::show(ui, doc, &mut self.fret)),
-            Some(DockTab::Piano) => out = out.merge(piano::show(ui, doc)),
-            Some(DockTab::Drums) => out = out.merge(drums::show(ui, doc)),
-            Some(DockTab::Tracks) => {
-                let (done, mixed) = global_view::show(ui, (doc, view), &mut self.mix, &mut self.tracks, (playback_bar, loop_bars));
-                self.mix_changed |= mixed;
-                out = out.merge(done);
+        if let Some(page) = self.dock {
+            let room = ui.available_height() - if self.tracks_open { TRACKS_ROOM } else { 0.0 };
+            let done = ui.scope(|ui| {
+                ui.set_max_height(room.max(0.0));
+                match page {
+                    DockTab::Fretboard => fretboard::show(ui, doc, &mut self.fret, sounding),
+                    DockTab::Piano => piano::show(ui, doc, sounding),
+                    DockTab::Drums => drums::show(ui, doc, sounding),
+                    DockTab::Tracks => Outcome::default(),
+                }
+            });
+            out = out.merge(done.inner);
+        }
+        if self.tracks_open {
+            if self.dock.is_some() {
+                ui.separator();
             }
-            None => {}
+            let (done, mixed) = global_view::show(ui, (doc, view), &mut self.mix, &mut self.tracks, (playback_bar, loop_bars));
+            self.mix_changed |= mixed;
+            out = out.merge(done);
         }
         out
     }
@@ -303,8 +336,11 @@ mod tests {
         docks.toggle(DockTab::Fretboard);
         assert_eq!(docks.dock, Some(DockTab::Fretboard));
         docks.toggle(DockTab::Tracks);
-        assert_eq!(docks.dock, Some(DockTab::Tracks));
+        assert!(docks.is_open(DockTab::Fretboard) && docks.is_open(DockTab::Tracks), "the tracks open beside an instrument");
+        docks.toggle(DockTab::Piano);
+        assert!(!docks.is_open(DockTab::Fretboard) && docks.is_open(DockTab::Tracks), "one instrument at a time");
         docks.toggle(DockTab::Tracks);
-        assert_eq!(docks.dock, None);
+        docks.toggle(DockTab::Piano);
+        assert!(!docks.dock_open());
     }
 }

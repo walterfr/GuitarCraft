@@ -1,4 +1,5 @@
-//! A four-octave piano (C2-B5): the pitches under the cursor are lit, and a click enters that pitch.
+//! A piano from the low B of a five-string bass to the 24th fret of a guitar (B0-E6): the pitches that sound or are under the
+//! cursor are lit, and a click enters that pitch.
 
 use super::{AMBER, INK, Outcome, cursor_notes, fretboard};
 use craft_ui::contract::Show as _;
@@ -6,8 +7,8 @@ use egui::{Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use guitarcraft_engine::Document;
 use guitarcraft_model::theory::NOTE_NAMES;
 
-const MIN_MIDI: i32 = 36;
-const MAX_MIDI: i32 = 83;
+const MIN_MIDI: i32 = 23;
+const MAX_MIDI: i32 = 88;
 const WHITE_WIDTH: f32 = 28.0;
 const WHITE_HEIGHT: f32 = 96.0;
 const BLACK_WIDTH: f32 = 18.0;
@@ -38,14 +39,11 @@ fn hit(at: Pos2) -> Option<i32> {
     keys.clone().filter(|&m| is_black(m)).chain(keys.filter(|&m| !is_black(m))).find(|&m| key_rect(m).contains(at))
 }
 
-pub fn show(ui: &mut Ui, doc: &mut Document) -> Outcome {
+pub fn show(ui: &mut Ui, doc: &mut Document, sounding: Option<Vec<(i32, i32)>>) -> Outcome {
     let track_index = doc.editor().cursor().track_index;
-    let lit: Vec<i32> = doc
-        .score()
-        .tracks
-        .get(track_index)
-        .map(|t| cursor_notes(doc).iter().filter_map(|&(s, f)| fretboard::pitch(t, s, f)).collect())
-        .unwrap_or_default();
+    let notes = sounding.unwrap_or_else(|| cursor_notes(doc));
+    let lit: Vec<i32> =
+        doc.score().tracks.get(track_index).map(|t| notes.iter().filter_map(|&(s, f)| fretboard::pitch(t, s, f)).collect()).unwrap_or_default();
     let mut entered = None;
     ui.horizontal(|ui| {
         ui.label(crate::i18n::tr("Piano: click a key to enter its pitch."));

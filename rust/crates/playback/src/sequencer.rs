@@ -634,6 +634,22 @@ fn resolve_program(score: &Score, track: &Track) -> i32 {
     midi_channel.map_or(25, |c| c.instrument).clamp(0, 127)
 }
 
+/// The notes of `track` (its place in the score) whose beat holds `tick`, in every voice, with `ranges` from [`sequence`].
+/// A beat marker cannot tell: it counts the beats of one track, and the others have a rhythm of their own.
+pub fn notes_at<'a>(score: &'a Score, ranges: &[BarTickRange], track: usize, tick: i64) -> Vec<&'a Note> {
+    let playing = ranges.partition_point(|r| r.start_tick <= tick).checked_sub(1).and_then(|i| ranges.get(i)).filter(|r| tick < r.end_tick);
+    let bar = playing.and_then(|r| find_bar(score.tracks.get(track)?, usize::try_from(r.bar_index).ok()?).map(|bar| (bar, r.start_tick)));
+    let Some((bar, start)) = bar else { return Vec::new() };
+    let beat_of = |beats: &'a [Beat]| {
+        let mut end = start;
+        beats.iter().find(|beat| {
+            end += compute_beat_ticks(beat);
+            tick < end
+        })
+    };
+    bar.voices.iter().filter_map(|v| beat_of(&v.beats)).filter(|b| !b.is_rest && !b.is_empty).flat_map(|b| &b.notes).collect()
+}
+
 fn find_bar(track: &Track, master_bar_index: usize) -> Option<&guitarcraft_model::Bar> {
     let wanted = master_bar_index as i32;
     track.bars.get(master_bar_index).filter(|b| b.master_bar_index == wanted).or_else(|| track.bars.iter().find(|b| b.master_bar_index == wanted))

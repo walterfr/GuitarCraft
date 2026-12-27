@@ -1,4 +1,4 @@
-//! The fretboard: the notes under the cursor, an optional scale overlay, and a click on a fret enters that note.
+//! The fretboard: the notes that sound or are under the cursor, an optional scale overlay, and a click on a fret enters that note.
 
 use super::{AMBER, INK, Outcome, ScaleOverlay, cursor_notes};
 use craft_ui::buttons::Button;
@@ -88,14 +88,14 @@ fn current_track(score: &Score, index: usize) -> Option<&Track> {
     score.tracks.get(index).filter(|t| !t.strings.is_empty() && !t.is_percussion)
 }
 
-pub fn show(ui: &mut Ui, doc: &mut Document, state: &mut State) -> Outcome {
+pub fn show(ui: &mut Ui, doc: &mut Document, state: &mut State, sounding: Option<Vec<(i32, i32)>>) -> Outcome {
     let track_index = doc.editor().cursor().track_index;
     let Some(track) = current_track(doc.score(), track_index).cloned() else {
         ui.label(crate::i18n::tr("The fretboard needs a track with strings (not a drum track)."));
         return Outcome::default();
     };
     let geometry = Geometry::of(&track);
-    let active = cursor_notes(doc);
+    let active = sounding.unwrap_or_else(|| cursor_notes(doc));
     let mut entered = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::i18n::tr_fmt("Fretboard ({track})", &[("track", &track.name)]));
