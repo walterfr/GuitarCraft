@@ -169,7 +169,7 @@ impl StackDialog for Modal {
             ui,
             |ui, cx| {
                 body.ui(ui, &mut now);
-                if ui.data_mut(|d| d.remove_temp::<bool>(escaped_key())).is_some() {
+                if take_escaped(ui) {
                     cx.request_close();
                 }
             },
@@ -296,13 +296,14 @@ fn escaped_key() -> egui::Id {
 
 /// Lets Escape on this egui control close the dialog; by itself egui only drops the focus, and the dialog leaves the key to it.
 pub(crate) fn escape_closes(control: &egui::Response) {
-    if control.has_focus() {
-        let filter = egui::EventFilter { escape: true, ..egui::EventFilter::default() };
-        control.ctx.memory_mut(|m| m.set_focus_lock_filter(control.id, filter));
-        if control.ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            control.ctx.data_mut(|d| d.insert_temp(escaped_key(), true));
-        }
+    if (control.has_focus() || control.lost_focus()) && control.ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        control.ctx.data_mut(|d| d.insert_temp(escaped_key(), true));
     }
+}
+
+/// Whether [`escape_closes`] saw an Escape in this pass.
+pub(crate) fn take_escaped(ui: &Ui) -> bool {
+    ui.data_mut(|d| d.remove_temp::<bool>(escaped_key())).is_some()
 }
 
 /// One choice of a row.

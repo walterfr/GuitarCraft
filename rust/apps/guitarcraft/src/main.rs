@@ -69,6 +69,8 @@ struct State {
     tools_open: bool,
     /// The cursor when the score last played: moved since, the instrument shows its notes and not the playhead's.
     played_at: Option<guitarcraft_edit::ScoreCursor>,
+    /// For how many more frames the score asks for the focus after a window over it closed.
+    focus_back: u8,
     /// What the last frame showed, to speak what changed away from the focus.
     spoken: Option<Spoken>,
 }
@@ -657,8 +659,14 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
     // A command or an undo may have moved, added or deleted the current track: the editor's cursor knows where it is.
     open.track = open.doc.editor().cursor().track_index;
     open.view.set_track(open.track);
-    if outcome.closed {
+    let covered = state.print.is_open() || state.update.is_open() || state.commands.palette_open();
+    if covered || outcome.closed {
+        state.focus_back = 3;
+    } else if state.focus_back > 0 {
+        // The closing window still covers the app for a frame, which drops a focus asked for under it.
+        state.focus_back -= 1;
         open.view.claim_focus();
+        ui.ctx().request_repaint();
     }
     let switched_track = open.view.show(ui, open.doc.editor_mut(), playback, loop_bars);
     if let Some(sources) = open.view.take_renumbered() {

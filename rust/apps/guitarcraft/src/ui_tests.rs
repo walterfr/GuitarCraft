@@ -272,14 +272,90 @@ fn tab_walks_the_focus_through_the_options_bar_buttons() {
     }
 }
 
-#[test]
-fn a_dialog_opened_from_the_menu_keeps_the_focus_and_names_its_controls() {
-    let mut wrong = Vec::new();
+type Opener = Box<dyn Fn(&Rc<RefCell<App>>, &mut Fixture)>;
+
+/// Every window that opens over the score, and how: the dialogs of the menu, printing, the palette, the update check and the
+/// form of each command that asks for something.
+fn every_window() -> Vec<(String, Opener)> {
+    let mut all: Vec<(String, Opener)> = Vec::new();
     for kind in dialogs::Open::ALL {
-        let (_, mut fixture) = window(true);
-        let name = kind.label();
-        click_label(&mut fixture, "Window");
-        click_label(&mut fixture, name);
+        all.push((
+            kind.label().to_owned(),
+            Box::new(move |_, fixture| {
+                click_label(fixture, "Window");
+                click_label(fixture, kind.label());
+            }),
+        ));
+    }
+    all.push(("Print".to_owned(), Box::new(|_, fixture| press(fixture, Key::P, Modifiers::COMMAND))));
+    all.push(("Command palette".to_owned(), Box::new(|_, fixture| press(fixture, Key::E, Modifiers::COMMAND))));
+    all.push((
+        "Check for Updates".to_owned(),
+        Box::new(|app, fixture| {
+            app.borrow_mut().state.update = crate::update::UpdateState::with_source(std::sync::Arc::new(|| Ok(None)));
+            click_label(fixture, "Help");
+            click_label(fixture, "Check for Updates…");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while *app.borrow().state.update.status() == craft_update::updater::Status::Checking && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                fixture.idle(1);
+            }
+        }),
+    ));
+    let (app, _) = window(true);
+    let borrowed = app.borrow();
+    let doc = &borrowed.state.open.as_ref().expect("open score").doc;
+    for command in guitarcraft_engine::commands() {
+        if guitarcraft_engine::is_enabled(doc, command.id) && crate::commands::opens_form(command) {
+            all.push((
+                command.id.to_owned(),
+                Box::new(|app, _| {
+                    let state = &mut app.borrow_mut().state;
+                    state.commands.dispatch(&mut state.open.as_mut().expect("open score").doc, command.id);
+                }),
+            ));
+        }
+    }
+    all
+}
+
+/// What a screen reader cannot tell among the controls of `fixture`, of those under `root` when given: no name, or, in one
+/// window, the same name twice.
+fn unnamed(fixture: &Fixture, root: Option<craft_ui::testing::access::NodeKey>) -> Vec<String> {
+    let tree = fixture.tree();
+    let captions: Vec<_> = tree.keys().into_iter().flat_map(|k| tree.labelled_by_key(k)).collect();
+    let mut names = std::collections::HashSet::new();
+    let mut wrong = Vec::new();
+    for key in tree.keys().into_iter().filter(|k| root.is_none_or(|r| within(fixture, *k, r))) {
+        let role = tree.role_of(key);
+        let control = craft_ui::testing::access::is_interactive(tree, key)
+            && ![Some(Role::LABEL), Some(Role::SCROLL_BAR)].contains(&role)
+            && !captions.contains(&key);
+        if !control && role != Some(Role::PROGRESS_INDICATOR) {
+            continue;
+        }
+        match craft_ui::testing::access::name(tree, key) {
+            None if tree.labelled_by_key(key).is_empty() => wrong.push(format!("{role:?} without a name at {:?}", tree.bounds_of(key))),
+            // The title bar and the footer both close a dialog.
+            Some("Close") => {}
+            Some(said) if root.is_some() && !names.insert(said.to_owned()) => wrong.push(format!("two controls named {said:?}")),
+            _ => {}
+        }
+    }
+    wrong
+}
+
+/// Whether `node` is `ancestor` or inside it.
+fn within(fixture: &Fixture, node: craft_ui::testing::access::NodeKey, ancestor: craft_ui::testing::access::NodeKey) -> bool {
+    std::iter::successors(Some(node), |n| fixture.tree().parent_of_key(*n)).any(|n| n == ancestor)
+}
+
+#[test]
+fn every_window_keeps_the_focus_names_its_controls_and_gives_the_focus_back() {
+    let mut wrong = Vec::new();
+    for (name, open) in every_window() {
+        let (app, mut fixture) = window(true);
+        open(&app, &mut fixture);
         fixture.idle(3).settle();
         let Some(dialog) = fixture.by_role(Role::DIALOG).first().map(|d| d.node) else {
             wrong.push(format!("{name}: did not open"));
@@ -292,61 +368,69 @@ fn a_dialog_opened_from_the_menu_keeps_the_focus_and_names_its_controls() {
             }
             press(&mut fixture, Key::Tab, Modifiers::NONE);
         }
-        let mut names = std::collections::HashSet::new();
-        let captions: Vec<_> = fixture.tree().keys().into_iter().flat_map(|k| fixture.tree().labelled_by_key(k)).collect();
-        for key in fixture.tree().keys().into_iter().filter(|k| within(&fixture, *k, dialog)) {
-            let role = fixture.tree().role_of(key);
-            let control = craft_ui::testing::access::is_interactive(fixture.tree(), key)
-                && ![Some(Role::LABEL), Some(Role::SCROLL_BAR)].contains(&role)
-                && !captions.contains(&key);
-            let speaks = control || role == Some(Role::PROGRESS_INDICATOR);
-            if !speaks {
-                continue;
-            }
-            match craft_ui::testing::access::name(fixture.tree(), key) {
-                None if fixture.tree().labelled_by_key(key).is_empty() => wrong.push(format!("{name}: {role:?} without a name")),
-                // The title bar and the footer both close the dialog.
-                Some("Close") => {}
-                Some(said) if !names.insert(said.to_owned()) => wrong.push(format!("{name}: two controls named {said:?}")),
-                _ => {}
-            }
-        }
+        wrong.extend(unnamed(&fixture, Some(dialog)).into_iter().map(|w| format!("{name}: {w}")));
         press(&mut fixture, Key::Escape, Modifiers::NONE);
-        if dialog_open(&fixture) {
-            wrong.push(format!("{name}: still open after Escape"));
-        }
+        fixture.idle(3).settle();
         let back = fixture.tree().name_of(fixture.tree().focused_key()).map(str::to_owned);
         if !back.as_ref().is_some_and(|b| b.starts_with("Bar 1, beat 1")) {
             wrong.push(format!("{name}: focus after closing on {back:?}"));
         }
     }
-    wrong.dedup();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Whether `node` is `ancestor` or inside it.
-fn within(fixture: &Fixture, node: craft_ui::testing::access::NodeKey, ancestor: craft_ui::testing::access::NodeKey) -> bool {
-    std::iter::successors(Some(node), |n| fixture.tree().parent_of_key(*n)).any(|n| n == ancestor)
-}
-
 #[test]
-fn one_escape_closes_a_dialog_from_any_of_its_controls() {
-    let mut open = Vec::new();
-    for kind in dialogs::Open::ALL {
+fn one_escape_closes_a_window_from_any_of_its_controls() {
+    let mut still_open = Vec::new();
+    for (name, open) in every_window() {
+        let mut stops = Vec::new();
         for tabs in 0..14 {
             let (app, mut fixture) = window(true);
-            dialogs::open(&mut app.borrow_mut().state.dialogs, kind);
+            open(&app, &mut fixture);
             fixture.idle(3).settle();
             for _ in 0..tabs {
                 press(&mut fixture, Key::Tab, Modifiers::NONE);
             }
+            let stop = fixture.tree().focused_key();
+            if stops.contains(&stop) {
+                break;
+            }
+            stops.push(stop);
             press(&mut fixture, Key::Escape, Modifiers::NONE);
             if dialog_open(&fixture) {
-                open.push(format!("{} after {tabs} Tab", kind.label()));
+                still_open.push(format!("{name} after {tabs} Tab"));
             }
         }
     }
-    assert!(open.is_empty(), "{open:#?}");
+    assert!(still_open.is_empty(), "{still_open:#?}");
+}
+
+#[test]
+fn every_control_of_the_window_and_its_panels_has_a_name() {
+    let mut wrong = Vec::new();
+    let panels: [(&str, &[Key]); 5] =
+        [("window", &[]), ("palette", &[Key::F2]), ("inspector", &[Key::F5]), ("tracks", &[Key::F8]), ("fretboard", &[Key::F9])];
+    for (name, keys) in panels {
+        let (_, mut fixture) = window_sized(true, Vec2::new(1400.0, 3000.0));
+        for key in keys {
+            press(&mut fixture, *key, Modifiers::NONE);
+        }
+        wrong.extend(unnamed(&fixture, None).into_iter().map(|w| format!("{name}: {w}")));
+    }
+    for (name, clicks) in
+        [("piano", &["Toggle Piano"][..]), ("drums", &["Toggle Drum pads"]), ("tools", &["Toggle Tools", "Backing track", "Tuner", "Metronome"])]
+    {
+        let (_, mut fixture) = window_sized(true, Vec2::new(1400.0, 3000.0));
+        for label in clicks {
+            if fixture.by_label(label).is_none() {
+                wrong.push(format!("{name}: no {label}"));
+                continue;
+            }
+            click_label(&mut fixture, label);
+        }
+        wrong.extend(unnamed(&fixture, None).into_iter().map(|w| format!("{name}: {w}")));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

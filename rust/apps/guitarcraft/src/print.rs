@@ -83,7 +83,6 @@ impl PrintState {
     }
 
     /// Whether the print dialog is currently open.
-    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.open
     }

@@ -101,7 +101,9 @@ impl Form {
             .close_on_enter(true)
             .buttons([FooterButton::new(tr("OK"), DialogRole::Accept), FooterButton::new(tr("Cancel"), DialogRole::Cancel)])
             .opened(Bind::bound(&mut open))
-            .show(ui, |ui, _| {
+            .show(ui, |ui, cx| {
+                // Escape in the list of a choice closes only the list.
+                let listing = egui::Popup::is_any_open(ui.ctx());
                 for (i, f) in self.fields.iter_mut().enumerate() {
                     let label = ui.label(tr(f.param.description));
                     let field = match f.param.kind {
@@ -127,6 +129,10 @@ impl Form {
                     if i == 0 && first_frame {
                         field.request_focus();
                     }
+                    dialogs::escape_closes(&field);
+                }
+                if dialogs::take_escaped(ui) && !listing {
+                    cx.request_close();
                 }
                 if let Some(error) = &self.error {
                     ui.label(tr_message(error));
@@ -173,12 +179,21 @@ fn edit_place(id: &str) -> Option<EditPlace> {
     })
 }
 
+/// Whether a command run from a menu asks for its required values in a form.
+pub(crate) fn opens_form(command: &Command) -> bool {
+    edit_place(command.id).is_none() && command.params.iter().any(|p| p.required)
+}
+
 /// Whether a command only moves the cursor, the selection or the clipboard, so a playing score stays up to date.
 fn keeps_score(id: &str) -> bool {
     id != "navigate.select_voice" && (id.starts_with("navigate.") || id.starts_with("select.") || matches!(id, "edit.copy" | "bar.copy"))
 }
 
 impl Commands {
+    pub fn palette_open(&self) -> bool {
+        self.palette_open
+    }
+
     /// Opens the command palette overlay (`Ctrl+E` or Studio toolbar icon).
     pub fn open_palette(&mut self) {
         self.palette_open = true;
@@ -192,7 +207,7 @@ impl Commands {
             self.dirty = true;
         } else if let Some(place) = edit_place(id) {
             self.place = Some(place);
-        } else if cmd.params.iter().any(|p| p.required) {
+        } else if opens_form(cmd) {
             self.form = Some(Form::new(cmd));
         } else {
             self.exec(doc, id, &json!({}));
