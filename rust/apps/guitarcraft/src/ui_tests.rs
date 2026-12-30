@@ -406,6 +406,35 @@ fn one_escape_closes_a_window_from_any_of_its_controls() {
 }
 
 #[test]
+fn escape_in_an_open_list_of_a_form_closes_only_the_list() {
+    let mut tried = 0;
+    for command in guitarcraft_engine::commands() {
+        let (app, mut fixture) = window(true);
+        {
+            let state = &mut app.borrow_mut().state;
+            let doc = &mut state.open.as_mut().expect("open score").doc;
+            if !guitarcraft_engine::is_enabled(doc, command.id) || !crate::commands::opens_form(command) {
+                continue;
+            }
+            state.commands.dispatch(doc, command.id);
+        }
+        fixture.idle(3).settle();
+        let Some(dialog) = fixture.by_role(Role::DIALOG).first().map(|d| d.node) else { continue };
+        let Some(list) = fixture.by_role(Role::COMBO_BOX).into_iter().find(|c| within(&fixture, c.node, dialog)) else { continue };
+        tried += 1;
+        fixture.click(&list).settle();
+        assert!(egui::Popup::is_any_open(fixture.ctx()), "{}: the list opens", command.id);
+        press(&mut fixture, Key::Escape, Modifiers::NONE);
+        fixture.idle(3).settle();
+        assert!(!egui::Popup::is_any_open(fixture.ctx()) && dialog_open(&fixture), "{}: only the list closes", command.id);
+        press(&mut fixture, Key::Escape, Modifiers::NONE);
+        fixture.idle(3).settle();
+        assert!(!dialog_open(&fixture), "{}: then the form", command.id);
+    }
+    assert!(tried > 0, "some form has a list");
+}
+
+#[test]
 fn every_control_of_the_window_and_its_panels_has_a_name() {
     let mut wrong = Vec::new();
     let panels: [(&str, &[Key]); 5] =
@@ -574,19 +603,36 @@ fn every_bottom_dock_tab_opens_and_renders_without_error() {
 }
 
 #[test]
+fn the_window_and_the_paper_follow_the_system_s_theme() {
+    let (app, mut fixture) = window(true);
+    app.borrow_mut().state.change_prefs(|p| p.paper = crate::settings::Paper::System);
+    for dark in [true, false, true] {
+        let mut root = crate::root_env();
+        root.mode = serde_json::from_value(if dark { "dark" } else { "light" }.into()).expect("a mode");
+        fixture.root(root).idle(2).settle();
+        assert_eq!(app.borrow().state.dark_paper(), dark);
+        let visuals = fixture.ctx().style_of(fixture.ctx().theme()).visuals.clone();
+        assert_eq!(visuals.dark_mode, dark);
+        for surface in [visuals.panel_fill, visuals.extreme_bg_color] {
+            assert!(panels::contrast(visuals.text_color(), surface) >= 4.5, "text on {surface:?}, dark: {dark}");
+        }
+    }
+}
+
+#[test]
 fn view_menu_toggles_dark_paper_and_restores_preference() {
     let (app, mut fixture) = window(true);
-    let initial = app.borrow().state.files.prefs().dark_paper;
+    let initial = app.borrow().state.dark_paper();
     let first = if initial { "Light paper" } else { "Dark paper" };
     let second = if initial { "Dark paper" } else { "Light paper" };
 
     click_label(&mut fixture, "View");
     click_label(&mut fixture, first);
-    assert_eq!(app.borrow().state.files.prefs().dark_paper, !initial);
+    assert_eq!(app.borrow().state.dark_paper(), !initial);
 
     click_label(&mut fixture, "View");
     click_label(&mut fixture, second);
-    assert_eq!(app.borrow().state.files.prefs().dark_paper, initial);
+    assert_eq!(app.borrow().state.dark_paper(), initial);
 }
 
 #[test]

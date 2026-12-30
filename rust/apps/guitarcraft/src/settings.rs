@@ -41,6 +41,46 @@ fn lenient_tunings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedTu
         .collect())
 }
 
+/// The paper of the score pages.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Paper {
+    /// Dark when the system is, light when it is not.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Paper {
+    pub fn is_dark(self, system_dark: bool) -> bool {
+        match self {
+            Self::System => system_dark,
+            Self::Light => false,
+            Self::Dark => true,
+        }
+    }
+
+    /// The other paper than the one shown; the one the system would show means following it again.
+    pub fn toggled(self, system_dark: bool) -> Self {
+        match !self.is_dark(system_dark) {
+            dark if dark == system_dark => Self::System,
+            true => Self::Dark,
+            false => Self::Light,
+        }
+    }
+}
+
+/// Also reads the `dark_paper` of older files: `true` was chosen, `false` was the default and follows the system.
+fn lenient_paper<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Paper, D::Error> {
+    let raw = serde_json::Value::deserialize(d)?;
+    Ok(match (raw.as_bool(), raw.as_str()) {
+        (Some(true), _) | (_, Some("dark")) => Paper::Dark,
+        (_, Some("light")) => Paper::Light,
+        _ => Paper::System,
+    })
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Prefs {
@@ -48,8 +88,8 @@ pub struct Prefs {
     pub recent: Vec<PathBuf>,
     /// The SoundFont playback uses instead of the built-in plucked-string synth.
     pub soundfont: Option<PathBuf>,
-    /// Whether the score pages show light paper (the default) or dark.
-    pub dark_paper: bool,
+    #[serde(alias = "dark_paper", deserialize_with = "lenient_paper")]
+    pub paper: Paper,
     /// Preferred UI language (`""` for automatic, `"en"`, `"pt-BR"`).
     pub language: String,
     /// Whether GuitarCraft checks GitHub releases on startup.
@@ -62,7 +102,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { recent: Vec::new(), soundfont: None, dark_paper: false, language: String::new(), check_updates: true, custom_tunings: Vec::new() }
+        Self { recent: Vec::new(), soundfont: None, paper: Paper::System, language: String::new(), check_updates: true, custom_tunings: Vec::new() }
     }
 }
 
@@ -112,7 +152,7 @@ mod tests {
         let wanted = Prefs {
             recent: vec!["a.gp".into(), "b.gp5".into()],
             soundfont: Some("sound.sf2".into()),
-            dark_paper: true,
+            paper: Paper::Light,
             language: "pt-BR".to_owned(),
             check_updates: false,
             custom_tunings: vec![SavedTuning { name: "Open D".to_owned(), strings: vec![62, 57, 54, 50, 45, 38] }],
@@ -128,12 +168,24 @@ mod tests {
     #[test]
     fn an_old_settings_file_loads_and_saving_a_tuning_replaces_the_same_name() {
         let old: Prefs = serde_json::from_str(r#"{"recent":["a.gp"],"dark_paper":true}"#).unwrap_or_default();
-        assert!(old.dark_paper && old.custom_tunings.is_empty());
+        assert!(old.paper == Paper::Dark && old.custom_tunings.is_empty());
         let mut list = Vec::new();
         save_tuning(&mut list, " Drop C ", &[60, 55, 51, 46, 41, 36]);
         save_tuning(&mut list, "Drop C", &[62, 57, 53, 48, 43, 38]);
         save_tuning(&mut list, "  ", &[60]);
         assert_eq!(list, vec![SavedTuning { name: "Drop C".to_owned(), strings: vec![62, 57, 53, 48, 43, 38] }]);
+    }
+
+    #[test]
+    fn the_paper_follows_the_system_until_another_is_chosen() {
+        let old: Prefs = serde_json::from_str(r#"{"dark_paper":false}"#).unwrap_or_default();
+        assert_eq!(old.paper, Paper::System, "the old default was not a choice");
+        for system_dark in [false, true] {
+            assert_eq!(Paper::System.is_dark(system_dark), system_dark);
+            let chosen = Paper::System.toggled(system_dark);
+            assert!(chosen.is_dark(true) != system_dark && chosen.is_dark(false) != system_dark, "a chosen paper stays when the system changes");
+            assert_eq!(chosen.toggled(system_dark), Paper::System);
+        }
     }
 
     #[test]
@@ -143,6 +195,6 @@ mod tests {
         let prefs: Prefs = serde_json::from_str(json).unwrap_or_default();
         assert_eq!(prefs.custom_tunings, vec![SavedTuning { name: "ok".to_owned(), strings: vec![64, 59] }]);
         let prefs: Prefs = serde_json::from_str(r#"{"custom_tunings":null,"dark_paper":true}"#).unwrap_or_default();
-        assert!(prefs.dark_paper && prefs.custom_tunings.is_empty(), "the other preferences survive");
+        assert!(prefs.paper == Paper::Dark && prefs.custom_tunings.is_empty(), "the other preferences survive");
     }
 }

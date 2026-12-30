@@ -38,7 +38,7 @@ fn luminance(c: egui::Color32) -> f64 {
 }
 
 /// The WCAG contrast ratio of two colours.
-fn contrast(a: egui::Color32, b: egui::Color32) -> f64 {
+pub(crate) fn contrast(a: egui::Color32, b: egui::Color32) -> f64 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }

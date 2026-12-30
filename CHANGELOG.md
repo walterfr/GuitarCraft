@@ -25,6 +25,8 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.9` mark the Rust app's pre-releases (work
 - **New version notice (Android):** once a day the app asks GitHub for a newer release and offers its download page; "Skip this version" silences it. The app now asks for the internet permission, used only for this.
 
 ### Changed
+- **Dark and light (Rust app):** the dark window is darker, in neutral greys, and the highlight is the amber of GuitarCraft in both modes.
+- **Paper (Rust app):** the score pages follow the light or dark mode of the system, as the window does. Choosing the other paper keeps it; choosing back follows the system again.
 - **Tracks beside an instrument (Rust app):** the tracks page opens together with the fretboard, the piano or the drum pads, under them. "Hide panels" closes them all.
 - **Piano (Rust app):** its keys go from B0 to E6 and hold every note of a bass or a 24-fret guitar; they went from C2 to B5.
 - **The desktop app is the Rust one:** the Kotlin desktop app is retired, and releases no longer have its JAR or installer. `v2.3.0` was its last stable release. The Android app stays in Kotlin. The Rust installer does not remove an installed Kotlin version; uninstall that one yourself.

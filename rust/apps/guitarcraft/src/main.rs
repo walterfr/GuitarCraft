@@ -71,6 +71,8 @@ struct State {
     played_at: Option<guitarcraft_edit::ScoreCursor>,
     /// For how many more frames the score asks for the focus after a window over it closed.
     focus_back: u8,
+    /// Whether the window is dark, as the system is; the paper follows it.
+    system_dark: bool,
     /// What the last frame showed, to speak what changed away from the focus.
     spoken: Option<Spoken>,
 }
@@ -236,6 +238,10 @@ impl State {
         i18n::tr_for(self.language_choice(), source)
     }
 
+    fn dark_paper(&self) -> bool {
+        self.files.prefs().paper.is_dark(self.system_dark)
+    }
+
     fn stop(&mut self) {
         self.transport.stop();
     }
@@ -253,7 +259,10 @@ impl State {
             ViewCmd::Panels => self.docks.toggle(panels::DockTab::Fretboard),
             ViewCmd::Tools => self.tools_open = !self.tools_open,
             ViewCmd::ClearLoop => self.transport.set_loop(None),
-            ViewCmd::Paper => self.change_prefs(|p| p.dark_paper = !p.dark_paper),
+            ViewCmd::Paper => {
+                let system_dark = self.system_dark;
+                self.change_prefs(|p| p.paper = p.paper.toggled(system_dark));
+            }
             ViewCmd::Language(choice) => {
                 self.lang_override = Some(choice);
                 i18n::set_language(choice);
@@ -379,7 +388,7 @@ fn studio_options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
             if state.open.is_some() {
                 state.prepare_audio();
             }
-            let dark_paper = state.files.prefs().dark_paper;
+            let dark_paper = state.dark_paper();
             let problem = state.problem.as_deref();
             let palette_open = state.commands.panel_open;
             let inspector_open = state.docks.inspector;
@@ -481,7 +490,7 @@ fn view_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTit
     let multirests = open.is_some_and(|o| o.view.multirests());
     let (track, tracks) = open.map_or((0, 0), |o| (o.track, o.doc.score().tracks.len()));
     let selection = open.is_some_and(|o| o.doc.editor().selection().is_some());
-    let dark = state.files.prefs().dark_paper;
+    let dark = state.dark_paper();
     let (inspector, dock, tools) = (state.docks.inspector, state.docks.dock_open(), state.tools_open);
     MenuTitle::new(state.tr("View"), move |ui| {
         menu_item(ui, picked, state.tr("Zoom in"), None, has && zoom < score_view::ZOOM_MAX, ViewCmd::ZoomIn);
@@ -654,8 +663,9 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
     }
     let playback = state.playback_position();
     let loop_bars = state.transport.settings.loop_bars;
+    let dark_paper = state.dark_paper();
     let Some(open) = &mut state.open else { return };
-    open.view.set_dark(state.files.prefs().dark_paper);
+    open.view.set_dark(dark_paper);
     // A command or an undo may have moved, added or deleted the current track: the editor's cursor knows where it is.
     open.track = open.doc.editor().cursor().track_index;
     open.view.set_track(open.track);
@@ -700,6 +710,7 @@ impl ShellApp for App {
     fn ui(&mut self, ui: &mut Ui) {
         i18n::set_thread_language(Some(self.state.language_choice()));
         theme_text(ui);
+        self.state.system_dark = ui.visuals().dark_mode;
         if self.state.playing() {
             ui.ctx().request_repaint_after(Duration::from_millis(50));
         }
@@ -797,15 +808,19 @@ fn theme_text(ui: &mut Ui) {
 }
 
 /// The look of the window: craft's theme follows the OS's light or dark, and egui's own widgets follow the theme, so
-/// text never lands on a surface of the other mode.
+/// text never lands on a surface of the other mode. Of craft's themes, Pro has neutral greys that are light on a light system
+/// and dark on a dark one; its accent is the brand's amber.
 fn root_env() -> RootEnv {
     let mut root = RootEnv::default();
     root.values.set(EguiStyle::Theme);
-    // Read, not named: the type of the mode is in a crate the app does not depend on.
+    // Read, not named: the types of the mode and the theme are in a crate the app does not depend on.
     if let Ok(system) = serde_json::from_value("system".into()) {
         root.mode = system;
     }
-    root
+    if let Ok(pro) = serde_json::from_value("craft.pro".into()) {
+        root.set_theme(pro);
+    }
+    root.accent(Some(panels::AMBER.into()))
 }
 
 fn main() {
