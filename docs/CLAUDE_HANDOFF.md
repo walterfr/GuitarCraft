@@ -61,6 +61,7 @@ $env:GUITARCRAFT_CORPUS_DIR = "path\to\corpus"; .\gradlew.bat :core:jvmTest
 
 **Rust (`docs/rust-migration-plan.md` section 9):**
 - Bravura is loaded from `CRAFT_FONTS_DIR` but not drawn: waits on `storytold/craft-fonts#84`.
+- Tabs and tracks, left for later (owner, 2026-12-30): save volume, pan and master in the `.gp` file (only the equalizer is); a pan of its own for each track on a shared MIDI channel (the first audible one's counts now); reorder tabs by dragging; check pan, equalizer and master by ear; try the macOS package by hand.
 - Code signing, Narrator and keyboard audit, macOS and Linux checks, `craft-i18n` TSV migration, application to the Craft Beta programme (<https://getartcraft.com/beta>).
 
 **Kotlin and Android:**
