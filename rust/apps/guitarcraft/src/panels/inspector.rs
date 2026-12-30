@@ -3,7 +3,7 @@
 
 use super::Outcome;
 use crate::settings::{SavedTuning, save_tuning};
-use craft_ui::buttons::{Button, ToggleButton};
+use craft_ui::buttons::Button;
 use craft_ui::choice::Checkbox;
 use craft_ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _};
 use craft_ui::sections::Section;
@@ -56,7 +56,7 @@ struct FxDraft {
     dragging: bool,
 }
 
-fn note_name(midi: i32) -> String {
+pub fn note_name(midi: i32) -> String {
     format!("{}{}", NOTE_NAMES[midi.rem_euclid(12) as usize], midi.div_euclid(12) - 1)
 }
 
@@ -148,14 +148,31 @@ pub fn show(ui: &mut Ui, doc: &mut Document, tunings: &mut Vec<SavedTuning>) -> 
     outcome
 }
 
+/// One of the two tabs over the panel, each half of it wide.
+fn wide_tab(ui: &mut Ui, size: egui::Vec2, (name, shown): (&str, &str), on: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    let visuals = ui.visuals();
+    let fill = if response.hovered() { visuals.widgets.hovered.bg_fill } else { visuals.widgets.inactive.weak_bg_fill };
+    let (fill, color) = if on { (super::AMBER, super::INK) } else { (fill, visuals.text_color()) };
+    ui.painter().rect_filled(rect, 0.0, fill);
+    if response.has_focus() {
+        ui.painter().rect_stroke(rect, 0.0, visuals.selection.stroke, egui::StrokeKind::Inside);
+    }
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, shown, egui::FontId::proportional(12.0), color);
+    response.clicked()
+}
+
 fn active_tab(ui: &mut Ui) -> Tab {
     let id = egui::Id::NULL.with("inspector_active_tab");
     let mut tab = ui.data_mut(|d| *d.get_temp_mut_or_default::<Tab>(id));
-    ui.horizontal_wrapped(|ui| {
-        for (candidate, label) in [(Tab::Song, "Song tab"), (Tab::Track, "Track tab")] {
-            let mut on = tab == candidate;
-            ToggleButton::new(crate::i18n::tr(label), Bind::bound(&mut on)).id_salt(("inspector-tab", label)).show(ui);
-            if on && tab != candidate {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let size = egui::vec2(ui.available_width() / 2.0, 28.0);
+        for (candidate, name, shown) in
+            [(Tab::Song, crate::i18n::tr("Song tab"), crate::i18n::tr("Song")), (Tab::Track, crate::i18n::tr("Track tab"), crate::i18n::tr("Track"))]
+        {
+            if wide_tab(ui, size, (&name, &shown.to_uppercase()), tab == candidate) {
                 tab = candidate;
             }
         }

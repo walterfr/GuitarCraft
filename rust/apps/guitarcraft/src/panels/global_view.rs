@@ -86,6 +86,7 @@ enum Ask {
     Bars(usize, usize, usize),
     ToggleShown(usize),
     ToggleAllTracks,
+    AddTrack,
 }
 
 /// Where the rows and columns are this frame.
@@ -446,9 +447,9 @@ fn name_button(ui: &Ui, grid: &Grid, t: usize, track: &Track, current: bool) -> 
 }
 
 /// An icon button of a row, at `at`.
-fn row_button(ui: &mut Ui, at: Pos2, kind: IconKind, (label, tooltip): (&str, &str), on: bool) -> Response {
+fn row_button(ui: &mut Ui, at: Pos2, kind: IconKind, (label, tooltip): (&str, &str), on: Option<bool>) -> Response {
     let rect = Rect::from_min_size(at, Vec2::splat(ROW));
-    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| icon_response(ui, kind, label, tooltip, on, true)).inner
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| icon_response(ui, kind, label, tooltip, on.unwrap_or(false), on.is_some())).inner
 }
 
 /// The controls of one track. Returns what was asked and whether the mix changed.
@@ -471,13 +472,13 @@ fn track_controls(
     let show = tr("Show in the score");
     let last = view.show_all_tracks() && view.is_last_shown(t);
     let hint = if last { tr("The last shown track cannot be hidden") } else { show.clone() };
-    let eye = row_button(ui, at(EYE_X), IconKind::Eye, (&named(&show), &hint), view.shows_track(t));
+    let eye = row_button(ui, at(EYE_X), IconKind::Eye, (&named(&show), &hint), Some(view.shows_track(t)));
     if eye.clicked() {
         ask = Some(if view.show_all_tracks() { Ask::ToggleShown(t) } else { Ask::Track(t) });
     }
-    let mute = row_button(ui, at(MUTE_X), IconKind::Letter('M'), (&named(&tr("Mute")), &tr("Mute")), mix.muted);
+    let mute = row_button(ui, at(MUTE_X), IconKind::Letter('M'), (&named(&tr("Mute")), &tr("Mute")), Some(mix.muted));
     mix.muted ^= mute.clicked();
-    let solo = row_button(ui, at(SOLO_X), IconKind::Letter('S'), (&named(&tr("Solo")), &tr("Solo")), mix.solo);
+    let solo = row_button(ui, at(SOLO_X), IconKind::Letter('S'), (&named(&tr("Solo")), &tr("Solo")), Some(mix.solo));
     mix.solo ^= solo.clicked();
     let mut volume = f64::from(mix.volume);
     let rect = Rect::from_min_size(at(VOLUME_X), vec2(VOLUME_WIDTH, ROW - 1.0));
@@ -505,15 +506,23 @@ fn header_left(ui: &mut Ui, grid: &Grid, view: &ScoreView) -> Option<Ask> {
     let text = tr_fmt("Tracks ({n})", &[("n", &grid.tracks.to_string())]);
     ui.painter().text(at(STRIPE + 6.0), Align2::LEFT_CENTER, text, FontId::proportional(12.0), ui.visuals().strong_text_color());
     ui.painter().text(at(VOLUME_X + 4.0), Align2::LEFT_CENTER, tr("Volume"), FontId::proportional(11.0), dim_text(ui));
+    let add = tr("+ Track");
+    if row_button(ui, grid.view.min + vec2(EYE_X - ROW - 1.0, 0.0), IconKind::Plus, (&add, &add), None).clicked() {
+        return Some(Ask::AddTrack);
+    }
     if grid.tracks < 2 {
         return None;
     }
     let label = tr("Multi-track view");
-    let switch = row_button(ui, grid.view.min + vec2(EYE_X, 0.0), IconKind::AllTracks, (&label, &label), view.show_all_tracks());
+    let switch = row_button(ui, grid.view.min + vec2(EYE_X, 0.0), IconKind::AllTracks, (&label, &label), Some(view.show_all_tracks()));
     switch.clicked().then_some(Ask::ToggleAllTracks)
 }
 
 fn apply(ask: Ask, doc: &mut Document, view: &mut ScoreView) -> Outcome {
+    if matches!(ask, Ask::AddTrack) {
+        let added = guitarcraft_engine::run(doc, "track.add", &serde_json::json!({})).is_ok();
+        return Outcome { edited: added, track: added.then(|| doc.score().tracks.len().saturating_sub(1)) };
+    }
     let editor = doc.editor_mut();
     let target = match ask {
         Ask::Track(t) => {
@@ -530,6 +539,7 @@ fn apply(ask: Ask, doc: &mut Document, view: &mut ScoreView) -> Outcome {
             Some(t)
         }
         Ask::ToggleShown(t) => view.toggle_track_shown(t),
+        Ask::AddTrack => None,
         Ask::ToggleAllTracks => {
             view.toggle_all_tracks();
             None

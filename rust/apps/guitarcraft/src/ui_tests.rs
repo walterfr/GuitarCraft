@@ -18,7 +18,14 @@ fn window(open_sample: bool) -> (Rc<RefCell<App>>, Fixture) {
 }
 
 fn window_sized(open_sample: bool, size: Vec2) -> (Rc<RefCell<App>>, Fixture) {
+    // The tests of one panel start with none open; `a_score_opens_with_the_panels_around_it` starts as a new user does.
+    window_with_panels(open_sample, size, Some([false; 3]))
+}
+
+/// The window of a user who left the palette, the inspector and the tracks as `panels` says, or never touched them.
+fn window_with_panels(open_sample: bool, size: Vec2, panels: Option<[bool; 3]>) -> (Rc<RefCell<App>>, Fixture) {
     let mut state = State { lang_override: Some(crate::i18n::LanguageChoice::En), ..State::default() };
+    state.change_prefs(|p| p.panels = panels);
     if open_sample {
         state.open_bytes("sample.gp", SAMPLE);
         assert!(state.open.is_some(), "the sample opens: {:?}", state.problem);
@@ -267,9 +274,20 @@ fn tab_walks_the_focus_through_the_options_bar_buttons() {
             seen.push(name.to_owned());
         }
     }
-    for wanted in ["File", "Play"] {
+    for wanted in ["Main menu", "Play"] {
         assert!(seen.iter().any(|n| n == wanted), "Tab reaches {wanted}: {seen:?}");
     }
+}
+
+#[test]
+fn the_file_menu_opens_from_the_menu_bar_and_starts_a_score() {
+    let (app, mut fixture) = window(true);
+    click_label(&mut fixture, "File");
+    for item in ["Open…", "Save", "Export…", "Print…", "Choose SoundFont…"] {
+        assert!(fixture.by_label(item).is_some(), "the File menu has {item}");
+    }
+    click_label(&mut fixture, "New");
+    assert_eq!(app.borrow().state.open.as_ref().map(|o| o.name.clone()).as_deref(), Some("Untitled.gp"));
 }
 
 type Opener = Box<dyn Fn(&Rc<RefCell<App>>, &mut Fixture)>;
@@ -723,7 +741,7 @@ fn help_check_for_updates_opens_dialog_and_reports_up_to_date() {
 }
 
 #[test]
-fn studio_toolbar_toggles_panels_and_track_chips_switch_track() {
+fn studio_toolbar_toggles_panels_and_the_track_bar_switches_and_adds_tracks() {
     let (app, mut fixture) = window(true);
     assert!(!app.borrow().state.docks.inspector);
     click_label(&mut fixture, "Toggle Inspector");
@@ -733,8 +751,13 @@ fn studio_toolbar_toggles_panels_and_track_chips_switch_track() {
     assert_eq!(app.borrow().state.docks.dock, Some(panels::DockTab::Fretboard));
 
     assert_eq!(app.borrow().state.open.as_ref().map(|o| o.track), Some(0));
-    click_label(&mut fixture, "2. Bass");
+    click_label(&mut fixture, "Toggle Tracks");
+    click_label(&mut fixture, "2 Bass");
     assert_eq!(app.borrow().state.open.as_ref().map(|o| o.track), Some(1));
+    click_label(&mut fixture, "+ Track");
+    let borrowed = app.borrow();
+    let open = borrowed.state.open.as_ref().expect("open score");
+    assert_eq!((open.doc.score().tracks.len(), open.track), (3, 2), "the new track is the current one");
 }
 
 #[test]
@@ -794,7 +817,7 @@ fn portuguese_language_translates_palette_and_inspector_headers() {
     press(&mut fixture, Key::F2, Modifiers::NONE);
     press(&mut fixture, Key::F5, Modifiers::NONE);
 
-    assert!(fixture.by_label("Vozes e Histórico").is_some(), "Editing palette header translates");
+    assert!(fixture.by_label("Ligadura").is_some() && fixture.by_label("Tie").is_none(), "Editing palette names translate");
     assert!(fixture.by_label("Aba Música").is_some(), "Inspector Song tab translates");
     assert!(fixture.by_label("Aba Faixa").is_some(), "Inspector Track tab translates");
 
@@ -844,16 +867,16 @@ fn side_and_bottom_panels_leave_room_for_the_score() {
 }
 
 #[test]
-fn the_status_line_of_the_display_is_above_the_track_strip() {
+fn the_status_line_of_the_display_is_above_the_document_strip() {
     for width in [1400.0, 1200.0, 800.0] {
         let (_, fixture) = window_sized(true, Vec2::new(width, 900.0));
         let status = fixture.texts().iter().find(|t| t.text.starts_with("Bar 1/")).expect("the status line is painted");
         assert!(status.clip.contains_rect(status.rect), "{width}: {:?} is cut by {:?}", status.rect, status.clip);
-        let strip = fixture.by_label("1. Lead Guitar").expect("the first track's chip").rect;
+        let strip = fixture.texts().iter().find(|t| t.text == "sample.gp").expect("the file's tab").rect;
         assert!(status.rect.bottom() <= strip.top(), "{width}: {:?} runs into {strip:?}", status.rect);
         assert!(strip.top() - status.rect.bottom() >= 5.0, "{width}: the display's lower edge is cut by {strip:?}");
         assert!(strip.top() - status.rect.bottom() < strip.height(), "{width}: an empty band above {strip:?}");
-        let last = fixture.by_label("Zoom in").expect("the last button of the bar").rect;
+        let last = fixture.by_label("Toggle Paper Theme").expect("the last button of the bar").rect;
         assert!(last.right() <= width, "{width}: {last:?} is past the window's edge");
     }
 }
@@ -1010,7 +1033,7 @@ fn text_stays_readable_on_its_panel_in_the_light_and_the_dark_mode() {
         (light(a).max(light(b)) + 0.05) / (light(a).min(light(b)) + 0.05)
     };
     for mode in ["light", "dark"] {
-        for (keys, click) in [(Key::F5, None), (Key::F8, None), (Key::F5, Some("Toggle Tools"))] {
+        for (keys, click) in [(Key::F2, None), (Key::F5, None), (Key::F8, None), (Key::F5, Some("Toggle Tools"))] {
             let (_, mut fixture) = window_sized(true, Vec2::new(1400.0, 1800.0));
             let mut root = crate::root_env();
             root.mode = serde_json::from_value(mode.into()).expect("a mode");
@@ -1025,8 +1048,7 @@ fn text_stays_readable_on_its_panel_in_the_light_and_the_dark_mode() {
                 painted_on(&shape, clip, &mut fills, &mut texts);
             }
             assert!(!texts.is_empty());
-            // Stop is disabled until something plays, and disabled text has no minimum.
-            for (text, color, behind) in texts.iter().filter(|(text, ..)| text != "Stop") {
+            for (text, color, behind) in &texts {
                 assert!(ratio(*color, *behind) >= 4.5, "{mode} {keys:?} {click:?}: {text:?} is {color:?} on {behind:?}");
             }
         }
@@ -1052,4 +1074,48 @@ fn the_instrument_follows_the_playhead_until_the_cursor_moves() {
     }
     press(&mut fixture, Key::ArrowRight, Modifiers::NONE);
     assert_eq!(app.borrow_mut().state.sounding(), None, "the cursor moved: its notes show");
+}
+
+fn open_panels(app: &Rc<RefCell<App>>) -> [bool; 3] {
+    app.borrow().state.main_panels()
+}
+
+#[test]
+fn a_score_opens_with_the_panels_around_it_and_they_stay_as_left() {
+    let size = Vec2::new(1440.0, 900.0);
+    let (app, mut fixture) = window_with_panels(true, size, None);
+    assert_eq!(open_panels(&app), [true; 3], "a new user sees the palette, the inspector and the tracks");
+    let rect = |name: &str| fixture.by_label(name).unwrap_or_else(|| panic!("no {name}")).rect;
+    let (score, palette, inspector, tracks) = (rect("Score"), rect("V1"), rect("Song tab"), rect("1 Lead Guitar"));
+    assert!(palette.right() <= score.left() && inspector.left() >= score.right(), "{palette:?} {score:?} {inspector:?}");
+    assert!(tracks.top() >= score.bottom() && tracks.left() < score.left(), "the tracks run under all three: {tracks:?}");
+    assert!(score.width() > size.x / 2.0 && score.height() > size.y / 2.0, "the score keeps most of the window: {score:?}");
+    assert!(unnamed(&fixture, None).is_empty(), "{:?}", unnamed(&fixture, None));
+    let titled = fixture.texts().iter().any(|t| t.text == "Greensleeves" && score.contains_rect(t.rect));
+    assert!(titled, "the score starts at its title");
+
+    press(&mut fixture, Key::F5, Modifiers::NONE);
+    assert_eq!(app.borrow().state.files.prefs().panels, Some([true, false, true]), "what the user closes is remembered");
+    let (narrow, _) = window_with_panels(true, Vec2::new(900.0, 640.0), None);
+    assert_eq!(open_panels(&narrow), [false, false, true], "a narrow window keeps its room for the score");
+    let (start, _) = window_with_panels(false, size, None);
+    assert_eq!(open_panels(&start), [false; 3], "nothing to edit without a score");
+}
+
+#[test]
+fn the_toolbar_goes_from_bar_to_bar_and_undoes() {
+    let (app, mut fixture) = window(true);
+    let last = app.borrow().state.open.as_ref().expect("open score").doc.score().master_bars.len() - 1;
+    for (button, bar) in [("Next bar", 1), ("Previous bar", 0), ("Last bar", last), ("First bar", 0)] {
+        click_label(&mut fixture, button);
+        assert_eq!(cursor_beat(&app), (bar, 0), "{button}");
+    }
+    let before = cursor_info(&app).2;
+    let other = if before == Some(5) { Key::Num7 } else { Key::Num5 };
+    press(&mut fixture, Key::ArrowRight, Modifiers::NONE);
+    press(&mut fixture, Key::ArrowLeft, Modifiers::NONE);
+    press(&mut fixture, other, Modifiers::NONE);
+    assert_ne!(cursor_info(&app).2, before);
+    click_label(&mut fixture, "Undo edit");
+    assert_eq!(cursor_info(&app).2, before);
 }

@@ -18,7 +18,7 @@ use guitarcraft_engine::Document;
 use guitarcraft_playback::TrackMixState;
 use std::ops::RangeInclusive;
 
-pub use inspector::show as show_inspector;
+pub use inspector::{note_name, show as show_inspector};
 pub use mixer::Mix;
 
 /// Brand amber, for what is under the cursor; the text on it is [`INK`].
@@ -167,19 +167,22 @@ impl Docks {
     ) -> Outcome {
         self.mix.sync(doc.score().tracks.len());
         let mut out = Outcome::default();
-        ui.horizontal(|ui| {
-            for tab in DockTab::ALL {
-                let mut on = self.is_open(tab);
-                ToggleButton::new(crate::i18n::tr(tab.label()), Bind::bound(&mut on)).id_salt(("dock-tab", tab.label())).show(ui);
-                if on != self.is_open(tab) {
-                    self.toggle(tab);
+        // The tracks alone need no row of tabs: the toolbar has one button for each page.
+        if self.dock.is_some() {
+            ui.horizontal(|ui| {
+                for tab in DockTab::ALL {
+                    let mut on = self.is_open(tab);
+                    ToggleButton::new(crate::i18n::tr(tab.label()), Bind::bound(&mut on)).id_salt(("dock-tab", tab.label())).show(ui);
+                    if on != self.is_open(tab) {
+                        self.toggle(tab);
+                    }
                 }
-            }
-            if Button::new(crate::i18n::tr("Close dock")).show(ui).clicked() {
-                self.close_dock();
-            }
-        });
-        ui.separator();
+                if Button::new(crate::i18n::tr("Close dock")).show(ui).clicked() {
+                    self.close_dock();
+                }
+            });
+            ui.separator();
+        }
         if let Some(page) = self.dock {
             let room = ui.available_height() - if self.tracks_open { TRACKS_ROOM } else { 0.0 };
             let done = ui.scope(|ui| {

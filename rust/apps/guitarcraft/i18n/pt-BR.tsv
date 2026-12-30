@@ -87,7 +87,6 @@
 	Hide tools	Ocultar ferramentas
 	Full screen	Tela cheia
 	Exit full screen	Sair da tela cheia
-	Recent files	Arquivos recentes
 	No recent files	Nenhum arquivo recente
 	Clear recent files	Limpar arquivos recentes
 	Choose SoundFont…	Escolher SoundFont…
@@ -129,14 +128,7 @@
 	Count-in before playback	Contagem antes de tocar
 	+ Track	+ Faixa
 
-	Voices & History	Vozes e Histórico
-	Duration & Rhythm	Duração e Ritmo
-	Frets & Beats	Casas e Tempos
-	Effects & Articulations	Efeitos e Articulações
-	Grace & Fingering	Ornamentos e Dedilhado
 	Dynamics	Dinâmica
-	Text & Chord	Texto e Acorde
-	Bar Tools	Ferramentas de compasso
 	Undo edit	Desfazer edição
 	Redo edit	Refazer edição
 	Shorter	Mais curta
@@ -541,7 +533,6 @@
 	Out ↓	Saída ↓
 	Out ↑	Saída ↑
 	Chord: {name}…	Acorde: {name}…
-	Bar {bar} · Beat {beat} · V{voice} · String {string}	Compasso {bar} · Tempo {beat} · V{voice} · Corda {string}
 	Program {n}	Programa {n}
 	Words	Letrista
 	Music	Compositor
@@ -793,7 +784,6 @@
 	Tempo (bpm)	Andamento (bpm)
 	Standard E	Padrão E
 	Half-Step Down Eb	Meio tom abaixo Eb
-	Tempo {pct}%	Andamento {pct}%
 	Tempo (%)	Andamento (%)
 	Loop from bar	Repetir do compasso
 	Loop to bar	Repetir até o compasso
@@ -1024,3 +1014,10 @@
 	1 grace note of a drum track was left out of the MusicXML file.	1 apojatura de uma faixa de bateria ficou fora do arquivo MusicXML.
 	{count} grace notes of drum tracks were left out of the MusicXML file.	{count} apojaturas de faixas de bateria ficaram fora do arquivo MusicXML.
 	Alternate ending	Casa alternativa
+	Song	Música
+	First bar	Primeiro compasso
+	Previous bar	Compasso anterior
+	Next bar	Próximo compasso
+	Last bar	Último compasso
+	Note under the cursor	Nota sob o cursor
+	Lyrics…	Letra…

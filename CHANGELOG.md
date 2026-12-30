@@ -25,6 +25,7 @@ Tags `v2.4.0-alpha.1` to `v2.4.0-alpha.9` mark the Rust app's pre-releases (work
 - **New version notice (Android):** once a day the app asks GitHub for a newer release and offers its download page; "Skip this version" silences it. The app now asks for the internet permission, used only for this.
 
 ### Changed
+- **Main window (Rust app):** a score opens with the editing palette at its left, the inspector at its right and the tracks under all three, and the panels then open as you last left them; a narrow window opens with the tracks only. One toolbar holds the panels, zoom, undo, redo and print at the left, the transport with its display in the middle (first, previous, next and last bar are new) and the instruments and tools at the right. The palette is a grid of small buttons with the signs of notation. The file has a tab under the toolbar, File is in the menu bar, the inspector's two tabs fill its width, and a new track starts from the track list. The tracks replace the row of track buttons.
 - **Dark and light (Rust app):** the dark window is darker, in neutral greys, and the highlight is the amber of GuitarCraft in both modes.
 - **Paper (Rust app):** the score pages follow the light or dark mode of the system, as the window does. Choosing the other paper keeps it; choosing back follows the system again.
 - **Tracks beside an instrument (Rust app):** the tracks page opens together with the fretboard, the piano or the drum pads, under them. "Hide panels" closes them all.

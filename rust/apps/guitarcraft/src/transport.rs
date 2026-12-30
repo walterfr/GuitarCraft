@@ -1,8 +1,8 @@
 //! Playback transport: the audio output and its player, the settings that survive a restart of playback (tempo, count-in,
 //! metronome, loop, speed trainer, backing track) and the options-bar controls.
 
-use crate::i18n::{tr, tr_fmt};
-use craft_ui::buttons::{Button, ToggleButton};
+use crate::i18n::tr;
+use craft_ui::buttons::ToggleButton;
 use craft_ui::contract::{Bind, Props as _, Show as _};
 use craft_ui::form::SliderField;
 use egui::Ui;
@@ -305,7 +305,7 @@ impl Transport {
     }
 
     /// While the trainer runs it moves the tempo itself; shows that in the setting.
-    fn follow_trainer(&mut self) {
+    pub fn follow_trainer(&mut self) {
         if self.settings.trainer.enabled
             && let Some(scale) = self.with_player(|p| p.tempo_scale())
         {
@@ -313,28 +313,15 @@ impl Transport {
         }
     }
 
-    /// Play/Pause, Stop, the time and the tempo, for the options bar. Returns a problem to show.
-    pub fn show_bar(&mut self, ui: &mut Ui, score: Option<&Score>) -> Option<String> {
-        let mut problem = None;
-        self.follow_trainer();
-        let label = if self.playing() { tr("Pause") } else { tr("Play") };
-        if Button::new(label).enabled(score.is_some()).show(ui).clicked()
-            && let Some(score) = score
-        {
-            problem = self.toggle_play(score).err();
-        }
-        if Button::new(tr("Stop")).enabled(self.active()).show(ui).clicked() {
-            self.stop();
-        }
-        ui.label(self.time_text());
-        for (text, delta) in [(tr("Slower"), -5.0), (tr("Faster"), 5.0)] {
-            if Button::new(text).show(ui).clicked() {
-                self.settings.tempo_pct = (self.settings.tempo_pct + delta).clamp(25.0, 200.0);
-                self.apply_live();
-            }
-        }
-        ui.label(tr_fmt("Tempo {pct}%", &[("pct", &format!("{:.0}", self.settings.tempo_pct))]));
-        problem
+    /// The playback speed in percent of the score's tempo.
+    pub fn tempo_pct(&self) -> f64 {
+        self.settings.tempo_pct
+    }
+
+    /// Plays faster or slower by `delta` percent.
+    pub fn change_tempo_pct(&mut self, delta: f64) {
+        self.settings.tempo_pct = (self.settings.tempo_pct + delta).clamp(25.0, 200.0);
+        self.apply_live();
     }
 
     /// The full controls: tempo, count-in, metronome, loop and speed trainer.

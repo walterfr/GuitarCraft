@@ -260,31 +260,29 @@ impl Commands {
 
     /// The menu bar with the registry's menus. Returns the command a row ran, to hand to [`dispatch`](Self::dispatch).
     /// The command menus, then the app's own `extra` menus.
-    pub fn menu_bar<'a>(ui: &mut Ui, doc: Option<&'a Document>, extra: Vec<MenuTitle<'a>>) -> Option<&'static str> {
+    pub fn menu_bar<'a>(ui: &mut Ui, doc: Option<&'a Document>, file: MenuTitle<'a>, extra: Vec<MenuTitle<'a>>) -> Option<&'static str> {
         let picked = Cell::new(None);
-        let mut titles: Vec<MenuTitle<'_>> = MENUS
-            .iter()
-            .map(|menu| {
-                let picked = &picked;
-                MenuTitle::new(tr(menu), move |ui| {
-                    for cmd in commands().iter().filter(|c| c.menu == *menu) {
-                        let enabled = doc.is_some_and(|d| is_enabled(d, cmd.id));
-                        let label = if edit_place(cmd.id).is_some() || cmd.params.iter().any(|p| p.required) {
-                            format!("{}…", tr(cmd.label))
-                        } else {
-                            tr(cmd.label)
-                        };
-                        let mut item = MenuItem::new(label).enabled(enabled);
-                        if let Some(shortcut) = cmd.shortcut {
-                            item = item.shortcut(shortcut);
-                        }
-                        if item.show(ui).ran {
-                            picked.set(Some(cmd.id));
-                        }
+        let mut titles: Vec<MenuTitle<'_>> = vec![file];
+        titles.extend(MENUS.iter().map(|menu| {
+            let picked = &picked;
+            MenuTitle::new(tr(menu), move |ui| {
+                for cmd in commands().iter().filter(|c| c.menu == *menu) {
+                    let enabled = doc.is_some_and(|d| is_enabled(d, cmd.id));
+                    let label = if edit_place(cmd.id).is_some() || cmd.params.iter().any(|p| p.required) {
+                        format!("{}…", tr(cmd.label))
+                    } else {
+                        tr(cmd.label)
+                    };
+                    let mut item = MenuItem::new(label).enabled(enabled);
+                    if let Some(shortcut) = cmd.shortcut {
+                        item = item.shortcut(shortcut);
                     }
-                })
+                    if item.show(ui).ran {
+                        picked.set(Some(cmd.id));
+                    }
+                }
             })
-            .collect();
+        }));
         titles.extend(extra);
         MenuBar::new(tr("Main menu"), titles).show(ui);
         picked.get()

@@ -492,6 +492,8 @@ impl ScoreView {
         let mut drag = DragState { active: self.drag_bar.take(), committed: None, pages: Vec::new() };
         let mut click = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+            // A score just opened starts at its title, wherever the cursor would be in the middle of the view.
+            let moved = moved && self.seen_cursor.is_some();
             let marks = PageMarks { cursor, selection, playback, looped: loop_span(loop_bars), follow, moved };
             let mut paint_all = |ui: &mut Ui| {
                 // The systems of a multi-track score join into one sheet.

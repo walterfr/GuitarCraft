@@ -1,10 +1,9 @@
-//! The 8-section studio editing palette: voices/history, duration/rhythm, frets/beats, effects/articulations,
-//! grace/fingering, dynamics, text/chord, and bar tools over the engine's command registry.
+//! The editing palette left of the score: groups of small buttons with the signs of notation (voices, durations, dynamics,
+//! articulations, slides, bends, fingering, text, bars, frets) over the engine's command registry.
 
 use crate::dialogs::Open;
-use craft_ui::buttons::{Button, ToggleButton};
-use craft_ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _};
-use craft_ui::sections::Section;
+use crate::palette_marks::cell;
+use craft_ui::contract::{Bind, FieldLayout, Show as _};
 use craft_ui::text::TextField;
 use egui::Ui;
 use guitarcraft_edit::BendPreset;
@@ -106,48 +105,38 @@ fn ask(out: &mut Outcome, id: &'static str, args: Value) {
     out.request = Some(Request { id, args });
 }
 
-/// One toggle button showing `on`; true when it was clicked. `about` tells apart labels that repeat ("p", "1").
-fn toggle(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, label: &str, (on, enabled): (bool, bool), about: &str) -> bool {
-    let mut value = on;
-    let mut button = ToggleButton::new(crate::i18n::tr(label), Bind::bound(&mut value)).id_salt(salt).enabled(enabled);
-    if !about.is_empty() {
-        button = button.description(crate::i18n::tr(about));
-    }
-    button.show(ui).clicks > 0
-}
-
 fn action_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    Button::new(crate::i18n::tr(label)).enabled(enabled).show(ui).clicked()
+    cell(ui, label, None, enabled, "").clicked()
 }
 
-/// A row of toggles under an optional heading; returns the index of the clicked one.
-fn group(ui: &mut Ui, scope: &str, heading: &str, buttons: &[(&str, bool, bool)]) -> Option<usize> {
-    if !heading.is_empty() {
-        ui.label(crate::i18n::tr(heading));
-    }
+/// A row of toggles, `about` the group they belong to; returns the index of the clicked one.
+fn group(ui: &mut Ui, about: &str, buttons: &[(&str, bool, bool)]) -> Option<usize> {
     ui.horizontal_wrapped(|ui| {
-        let about = if scope == "dynamics" { "Dynamics" } else { heading };
-        buttons
-            .iter()
-            .enumerate()
-            .filter_map(|(i, (label, on, enabled))| toggle(ui, (scope, heading, i), label, (*on, *enabled), about).then_some(i))
-            .last()
+        buttons.iter().enumerate().filter_map(|(i, (label, on, enabled))| cell(ui, label, Some(*on), *enabled, about).clicked().then_some(i)).last()
     })
     .inner
 }
 
-fn section_voices(ui: &mut Ui, doc: &Document, out: &mut Outcome) {
+fn section_voices(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mut Outcome) {
     let voice = doc.editor().cursor().voice_index;
-    let voices: Vec<_> = (0..4).map(|v| (["V1", "V2", "V3", "V4"][v], voice == v, is_enabled(doc, "navigate.select_voice"))).collect();
-    if let Some(i) = group(ui, "voices", "", &voices) {
-        ask(out, "navigate.select_voice", json!({ "voice": i + 1 }));
-    }
+    let can = is_enabled(doc, "navigate.select_voice");
     ui.horizontal_wrapped(|ui| {
-        if action_button(ui, "Undo edit", is_enabled(doc, "edit.undo")) {
-            ask(out, "edit.undo", json!({}));
+        for (v, label) in ["V1", "V2", "V3", "V4"].into_iter().enumerate() {
+            if cell(ui, label, Some(voice == v), can, "").clicked() {
+                ask(out, "navigate.select_voice", json!({ "voice": v + 1 }));
+            }
         }
-        if action_button(ui, "Redo edit", is_enabled(doc, "edit.redo")) {
-            ask(out, "edit.redo", json!({}));
+    });
+    ui.horizontal_wrapped(|ui| {
+        if action_button(ui, "Lyrics…", true) {
+            out.dialog = Some(Open::Lyrics);
+        }
+        let chord_label = match beat.and_then(|b| b.chord_name.as_deref()).filter(|s| !s.is_empty()) {
+            Some(name) => crate::i18n::tr_fmt("Chord: {name}…", &[("name", name)]),
+            None => crate::i18n::tr("Chord…"),
+        };
+        if action_button(ui, &chord_label, beat.is_some()) {
+            out.dialog = Some(Open::ChordLibrary);
         }
     });
 }
@@ -155,7 +144,7 @@ fn section_voices(ui: &mut Ui, doc: &Document, out: &mut Outcome) {
 fn section_duration(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mut Outcome) {
     let duration = beat.map(|b| b.duration);
     let buttons: Vec<_> = DURATIONS.iter().map(|(label, _, d)| (*label, duration == Some(*d), is_enabled(doc, "beat.set_duration"))).collect();
-    if let Some(i) = group(ui, "duration", "Note value", &buttons) {
+    if let Some(i) = group(ui, "Note value", &buttons) {
         ask(out, "beat.set_duration", json!({ "duration": DURATIONS[i].1 }));
     }
     ui.horizontal_wrapped(|ui| {
@@ -177,7 +166,7 @@ fn section_duration(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mut 
         ("Nonuplet", tuplet == Some((9, 8)), is_enabled(doc, "beat.set_tuplet")),
         ("Rest", beat.is_some_and(|b| b.is_rest), is_enabled(doc, "beat.toggle_rest")),
     ];
-    match group(ui, "rhythm", "Rhythm", &rhythm) {
+    match group(ui, "Rhythm", &rhythm) {
         Some(0) => ask(out, "beat.toggle_dot", json!({})),
         Some(1) => ask(out, "beat.toggle_double_dot", json!({})),
         Some(2) => ask(out, "beat.toggle_triplet", json!({})),
@@ -206,7 +195,7 @@ fn section_frets(ui: &mut Ui, doc: &Document, note: Option<&Note>, out: &mut Out
     ui.horizontal_wrapped(|ui| {
         for fret in 0..=PALETTE_FRETS {
             let active = note.is_some_and(|n| n.fret == fret);
-            if toggle(ui, ("fret", fret), &fret.to_string(), (active, fret_enabled && fret <= frets), "Fret") {
+            if cell(ui, &fret.to_string(), Some(active), fret_enabled && fret <= frets, "Fret").clicked() {
                 ask(out, "note.set_fret", json!({ "fret": fret }));
             }
         }
@@ -228,7 +217,7 @@ fn section_frets(ui: &mut Ui, doc: &Document, note: Option<&Note>, out: &mut Out
             ask(out, "note.shift_string_down", json!({}));
         }
         let acc_on = note.is_some_and(|n| n.forced_accidental != ForcedAccidental::None);
-        if toggle(ui, ("frets", "accidental"), "Accidental", (acc_on, is_enabled(doc, "note.cycle_accidental")), "") {
+        if cell(ui, "Accidental", Some(acc_on), is_enabled(doc, "note.cycle_accidental"), "").clicked() {
             ask(out, "note.cycle_accidental", json!({}));
         }
     });
@@ -252,7 +241,7 @@ fn section_effects(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, note: Optio
         ("Tremolo pick", fx.is_some_and(|e| e.tremolo_picking.is_some()), "note.toggle_tremolo_picking"),
     ];
     let art_btns: Vec<_> = articulations.iter().map(|(label, on, id)| (*label, *on, can(id))).collect();
-    if let Some(i) = group(ui, "effects", "Articulations", &art_btns) {
+    if let Some(i) = group(ui, "Articulations", &art_btns) {
         ask(out, articulations[i].2, json!({}));
     }
 
@@ -269,7 +258,7 @@ fn section_effects(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, note: Optio
         ("Pick ↑", bfx.is_some_and(|e| e.pick_stroke == PickStroke::Up), "beat.toggle_pick_stroke", json!({ "stroke": "up" })),
     ];
     let tech_btns: Vec<_> = tech.iter().map(|(label, on, id, _)| (*label, *on, can(id))).collect();
-    if let Some(i) = group(ui, "effects", "Technique / Picking", &tech_btns) {
+    if let Some(i) = group(ui, "Technique / Picking", &tech_btns) {
         ask(out, tech[i].2, tech[i].3.clone());
     }
 
@@ -286,7 +275,7 @@ fn section_slides_and_harmonics(ui: &mut Ui, doc: &Document, note: Option<&Note>
         slide_btns.push((label, fx.is_some_and(|e| e.slide_types.contains(&kind)), slide_enabled));
     }
     slide_btns.push(("No slide", false, slide_enabled));
-    if let Some(i) = group(ui, "slides", "Slides", &slide_btns) {
+    if let Some(i) = group(ui, "Slides", &slide_btns) {
         match i {
             0 => ask(out, "note.toggle_slide", json!({})),
             n if n <= SLIDES.len() => {
@@ -302,7 +291,7 @@ fn section_slides_and_harmonics(ui: &mut Ui, doc: &Document, note: Option<&Note>
     let harm_enabled = is_enabled(doc, "note.set_harmonic");
     let mut harm_btns: Vec<_> = HARMONICS.iter().map(|(label, _, kind)| (*label, harmonic == Some(*kind), harm_enabled)).collect();
     harm_btns.push(("No harmonic", false, harm_enabled));
-    if let Some(i) = group(ui, "harmonics", "Harmonics", &harm_btns) {
+    if let Some(i) = group(ui, "Harmonics", &harm_btns) {
         let name = HARMONICS.get(i).map_or("none", |(_, name, _)| *name);
         ask(out, "note.set_harmonic", json!({ "harmonic": name }));
     }
@@ -319,7 +308,7 @@ fn section_bends(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, note: Option<
             (*label, active, bend_enabled)
         })
         .collect();
-    if let Some(i) = group(ui, "bends", "Bends & Whammy", &bend_btns) {
+    if let Some(i) = group(ui, "Bends & Whammy", &bend_btns) {
         ask(out, "note.set_bend_preset", json!({ "preset": BENDS[i].1 }));
     }
     ui.horizontal_wrapped(|ui| {
@@ -347,7 +336,7 @@ fn section_grace_fingering(ui: &mut Ui, doc: &Document, note: Option<&Note>, out
     let left_cur = fx.and_then(|e| e.left_finger);
     let mut left_btns: Vec<_> = LEFT_FINGERS.iter().map(|(label, _, finger)| (*label, left_cur == Some(*finger), left_enabled)).collect();
     left_btns.push(("Clear L", false, left_enabled));
-    if let Some(i) = group(ui, "left_finger", "Left hand", &left_btns) {
+    if let Some(i) = group(ui, "Left hand", &left_btns) {
         let name = match LEFT_FINGERS.get(i) {
             Some((_, name, finger)) if left_cur != Some(*finger) => *name,
             _ => "none",
@@ -359,7 +348,7 @@ fn section_grace_fingering(ui: &mut Ui, doc: &Document, note: Option<&Note>, out
     let right_cur = fx.and_then(|e| e.right_finger);
     let mut right_btns: Vec<_> = RIGHT_FINGERS.iter().map(|(label, _, finger)| (*label, right_cur == Some(*finger), right_enabled)).collect();
     right_btns.push(("Clear R", false, right_enabled));
-    if let Some(i) = group(ui, "right_finger", "Right hand", &right_btns) {
+    if let Some(i) = group(ui, "Right hand", &right_btns) {
         let name = match RIGHT_FINGERS.get(i) {
             Some((_, name, finger)) if right_cur != Some(*finger) => *name,
             _ => "none",
@@ -372,12 +361,12 @@ fn section_dynamics(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mut 
     let active = beat.map(|b| dynamic_name(b.dynamic));
     let enabled = beat.is_some() && is_enabled(doc, "beat.set_dynamic");
     let buttons: Vec<_> = DYNAMICS.iter().map(|(label, _)| (*label, active == Some(*label), enabled)).collect();
-    if let Some(i) = group(ui, "dynamics", "", &buttons) {
+    if let Some(i) = group(ui, "Dynamics", &buttons) {
         ask(out, "beat.set_dynamic", json!({ "dynamic": DYNAMICS[i].1 }));
     }
 }
 
-fn section_text_chord(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mut Outcome) {
+fn section_text(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mut Outcome) {
     let c = doc.editor().cursor();
     let key = (c.track_index, c.bar_index, c.voice_index, c.beat_index);
     let beat_text = beat.and_then(|b| b.text.as_deref()).unwrap_or("");
@@ -402,14 +391,6 @@ fn section_text_chord(ui: &mut Ui, doc: &Document, beat: Option<&Beat>, out: &mu
         }
     });
     ui.data_mut(|d| d.insert_temp(state_id, state));
-
-    let chord_label = match beat.and_then(|b| b.chord_name.as_deref()).filter(|s| !s.is_empty()) {
-        Some(name) => crate::i18n::tr_fmt("Chord: {name}…", &[("name", name)]),
-        None => crate::i18n::tr("Chord…"),
-    };
-    if action_button(ui, &chord_label, beat.is_some()) {
-        out.dialog = Some(Open::ChordLibrary);
-    }
 }
 
 fn section_bars(ui: &mut Ui, doc: &Document, out: &mut Outcome) {
@@ -428,32 +409,27 @@ fn section_bars(ui: &mut Ui, doc: &Document, out: &mut Outcome) {
     });
 }
 
-/// Draws the 8-section studio editing palette for the cursor position and returns any command or dialog request.
+/// Draws the palette for the cursor position and returns any command or dialog request.
 pub fn show(ui: &mut Ui, doc: &Document) -> Outcome {
     let mut out = Outcome::default();
-    let c = doc.editor().cursor();
     let (beat, note) = under_cursor(doc);
-
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            let (bar, beat_no, voice, string) =
-                ((c.bar_index + 1).to_string(), (c.beat_index + 1).to_string(), (c.voice_index + 1).to_string(), c.string.to_string());
-            ui.label(crate::i18n::tr_fmt(
-                "Bar {bar} · Beat {beat} · V{voice} · String {string}",
-                &[("bar", &bar), ("beat", &beat_no), ("voice", &voice), ("string", &string)],
-            ));
-            if let Some(chord) = beat.and_then(|b| b.chord_name.as_deref()).filter(|s| !s.is_empty()) {
-                ui.strong(format!("[{chord}]"));
-            }
-        });
-        Section::new(crate::i18n::tr("Voices & History")).show(ui, |ui, _| section_voices(ui, doc, &mut out));
-        Section::new(crate::i18n::tr("Duration & Rhythm")).show(ui, |ui, _| section_duration(ui, doc, beat, &mut out));
-        Section::new(crate::i18n::tr("Frets & Beats")).show(ui, |ui, _| section_frets(ui, doc, note, &mut out));
-        Section::new(crate::i18n::tr("Effects & Articulations")).show(ui, |ui, _| section_effects(ui, doc, beat, note, &mut out));
-        Section::new(crate::i18n::tr("Grace & Fingering")).show(ui, |ui, _| section_grace_fingering(ui, doc, note, &mut out));
-        Section::new(crate::i18n::tr("Dynamics")).show(ui, |ui, _| section_dynamics(ui, doc, beat, &mut out));
-        Section::new(crate::i18n::tr("Text & Chord")).show(ui, |ui, _| section_text_chord(ui, doc, beat, &mut out));
-        Section::new(crate::i18n::tr("Bar Tools")).show(ui, |ui, _| section_bars(ui, doc, &mut out));
+        ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
+        section_voices(ui, doc, beat, &mut out);
+        ui.separator();
+        section_duration(ui, doc, beat, &mut out);
+        ui.separator();
+        section_dynamics(ui, doc, beat, &mut out);
+        ui.separator();
+        section_effects(ui, doc, beat, note, &mut out);
+        ui.separator();
+        section_grace_fingering(ui, doc, note, &mut out);
+        ui.separator();
+        section_frets(ui, doc, note, &mut out);
+        ui.separator();
+        section_bars(ui, doc, &mut out);
+        ui.separator();
+        section_text(ui, doc, beat, &mut out);
     });
     out
 }

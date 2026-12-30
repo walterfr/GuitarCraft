@@ -98,11 +98,22 @@ pub struct Prefs {
     /// Tunings saved from the track inspector, in the order they were saved.
     #[serde(deserialize_with = "lenient_tunings")]
     pub custom_tunings: Vec<SavedTuning>,
+    /// Whether the editing palette, the inspector and the tracks open with a score, as they were left; none until they are
+    /// changed.
+    pub panels: Option<[bool; 3]>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { recent: Vec::new(), soundfont: None, paper: Paper::System, language: String::new(), check_updates: true, custom_tunings: Vec::new() }
+        Self {
+            recent: Vec::new(),
+            soundfont: None,
+            paper: Paper::System,
+            language: String::new(),
+            check_updates: true,
+            custom_tunings: Vec::new(),
+            panels: None,
+        }
     }
 }
 
@@ -156,6 +167,7 @@ mod tests {
             language: "pt-BR".to_owned(),
             check_updates: false,
             custom_tunings: vec![SavedTuning { name: "Open D".to_owned(), strings: vec![62, 57, 54, 50, 45, 38] }],
+            panels: Some([true, false, true]),
         };
         let (mut store, _) = SettingsStore::<Prefs>::open_at(&dir);
         store.set(wanted.clone());

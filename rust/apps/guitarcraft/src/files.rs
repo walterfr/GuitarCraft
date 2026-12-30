@@ -9,14 +9,13 @@ use crate::{Open, State};
 use craft_dialogs::{Answer, Dialogs, FileDialog, Message, MessageButtons, MessageLevel, MessageResult, Wake};
 use craft_settings::{Location, SettingsStore};
 use craft_sf2::SoundFont;
-use craft_ui::buttons::Button;
-use craft_ui::contract::Entry;
-use craft_ui::contract::{Show as _, Trigger};
-use craft_ui::menu::Menu;
+use craft_ui::contract::{Props as _, Show as _};
+use craft_ui::menu::{MenuItem, MenuTitle};
 use egui::{Context, Key, KeyboardShortcut, Modifiers, Ui, ViewportCommand};
 use guitarcraft_edit::ScoreEditor;
 use guitarcraft_engine::{Document, EXPORT_EXTENSIONS, ExportOptions, export, export_left_out};
 use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -71,8 +70,9 @@ pub enum Action {
     Close,
 }
 
+/// What the File menu does.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Cmd {
+pub enum Cmd {
     New,
     Open,
     Recent(usize),
@@ -420,7 +420,7 @@ impl State {
         }
     }
 
-    fn run(&mut self, cmd: Cmd) {
+    pub fn run(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::New => self.request(Action::New),
             Cmd::Open => self.request(Action::Open),
@@ -509,36 +509,45 @@ impl State {
         }
     }
 
-    /// The "File" menu button of the options bar.
-    pub fn file_menu(&mut self, ui: &mut Ui) {
-        let opener = Button::new(self.tr("File")).show(ui);
+    /// The File menu; what it picked goes to `picked`, for [`Self::run`].
+    pub fn file_menu<'a>(&self, picked: &'a Cell<Option<Cmd>>) -> MenuTitle<'a> {
         let open = self.open.is_some();
-        let with_key = |label: &str, key: &str| format!("{} ({key})", self.tr(label));
-        let mut entries = vec![
-            Entry::new(Cmd::New, with_key("New", "Ctrl+N")),
-            Entry::new(Cmd::Open, with_key("Open…", "Ctrl+O")),
-            Entry::new(Cmd::Save, with_key("Save", "Ctrl+S")).enabled(open),
-            Entry::new(Cmd::SaveAs, with_key("Save As…", "Ctrl+Shift+S")).enabled(open),
-            Entry::new(Cmd::Export, self.tr("Export…")).enabled(open),
-            Entry::new(Cmd::Print, with_key("Print…", "Ctrl+P")).enabled(open),
-            Entry::separator(),
-        ];
-        let recent = &self.files.prefs().recent;
-        entries.push(Entry::heading(self.tr("Recent files")));
-        if recent.is_empty() {
-            entries.push(Entry::new(Cmd::ClearRecent, self.tr("No recent files")).enabled(false));
-        }
-        for (i, path) in recent.iter().enumerate() {
-            let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-            entries.push(Entry::new(Cmd::Recent(i), name));
-        }
-        entries.push(Entry::new(Cmd::ClearRecent, self.tr("Clear recent files")).enabled(!recent.is_empty()));
-        entries.push(Entry::separator());
-        entries.push(Entry::new(Cmd::SoundFont, self.tr("Choose SoundFont…")));
-        entries.push(Entry::new(Cmd::DefaultSound, self.tr("Use the built-in sound")).enabled(self.files.prefs().soundfont.is_some()));
-        if let Some(cmd) = Menu::new(self.tr("File")).values().opened_by(&opener, Trigger::Press).pick(ui, &entries).picked {
-            self.run(cmd);
-        }
+        let recent: Vec<String> = self
+            .files
+            .prefs()
+            .recent
+            .iter()
+            .map(|path| path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()))
+            .collect();
+        let custom_sound = self.files.prefs().soundfont.is_some();
+        MenuTitle::new(self.tr("File"), move |ui| {
+            let item = |ui: &mut Ui, label: String, shortcut: Option<&'static str>, enabled: bool, cmd: Cmd| {
+                let mut item = MenuItem::new(label).enabled(enabled);
+                if let Some(shortcut) = shortcut {
+                    item = item.shortcut(shortcut);
+                }
+                if item.show(ui).ran {
+                    picked.set(Some(cmd));
+                }
+            };
+            item(ui, tr("New"), Some("Ctrl+N"), true, Cmd::New);
+            item(ui, tr("Open…"), Some("Ctrl+O"), true, Cmd::Open);
+            item(ui, tr("Save"), Some("Ctrl+S"), open, Cmd::Save);
+            item(ui, tr("Save As…"), Some("Ctrl+Shift+S"), open, Cmd::SaveAs);
+            item(ui, tr("Export…"), None, open, Cmd::Export);
+            item(ui, tr("Print…"), Some("Ctrl+P"), open, Cmd::Print);
+            ui.separator();
+            if recent.is_empty() {
+                item(ui, tr("No recent files"), None, false, Cmd::ClearRecent);
+            }
+            for (i, name) in recent.iter().enumerate() {
+                item(ui, name.clone(), None, true, Cmd::Recent(i));
+            }
+            item(ui, tr("Clear recent files"), None, !recent.is_empty(), Cmd::ClearRecent);
+            ui.separator();
+            item(ui, tr("Choose SoundFont…"), None, true, Cmd::SoundFont);
+            item(ui, tr("Use the built-in sound"), None, custom_sound, Cmd::DefaultSound);
+        })
     }
 
     /// Each frame, last: shortcuts, the answers that came in, and the next dialog.

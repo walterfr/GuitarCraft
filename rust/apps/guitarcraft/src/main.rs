@@ -9,6 +9,7 @@ mod files;
 mod fonts;
 mod i18n;
 mod keymap;
+mod palette_marks;
 mod panels;
 mod print;
 mod score_view;
@@ -38,11 +39,13 @@ use std::cell::Cell;
 use std::time::Duration;
 
 const TITLE: &str = "GuitarCraft";
-const WINDOW: [f32; 2] = [1200.0, 800.0];
+const WINDOW: [f32; 2] = [1440.0, 900.0];
 /// Least height of the bottom dock with an instrument; the tracks page alone takes what its rows need.
 const DOCK_HEIGHT: f32 = 200.0;
-/// Width of the editing palette and the inspector: two or three buttons a row, as in the Kotlin app.
-const SIDE_PANEL_WIDTH: f32 = 290.0;
+const PALETTE_WIDTH: f32 = 250.0;
+const INSPECTOR_WIDTH: f32 = 296.0;
+/// The window width from which both open with a score: they then leave it more than half of the window.
+const SIDE_PANELS_FROM: f32 = 1160.0;
 const WINDOW_MIN: [f32; 2] = [640.0, 480.0];
 
 /// What the window shows and plays.
@@ -71,6 +74,8 @@ struct State {
     played_at: Option<guitarcraft_edit::ScoreCursor>,
     /// For how many more frames the score asks for the focus after a window over it closed.
     focus_back: u8,
+    /// Whether the palette, the inspector and the tracks were open in the last frame; none before a score is.
+    panels_seen: Option<[bool; 3]>,
     /// Whether the window is dark, as the system is; the paper follows it.
     system_dark: bool,
     /// What the last frame showed, to speak what changed away from the focus.
@@ -336,6 +341,46 @@ impl State {
         }
     }
 
+    fn main_panels(&self) -> [bool; 3] {
+        [self.commands.panel_open, self.docks.inspector, self.docks.tracks_open]
+    }
+
+    /// Opens the panels around the first score as they were last left, or all of them where the window has the room; then
+    /// remembers what the user opens and closes.
+    fn arrange_panels(&mut self, window: f32) {
+        if self.open.is_none() {
+            return;
+        }
+        let now = self.main_panels();
+        if self.panels_seen.is_none() {
+            let sides = window >= SIDE_PANELS_FROM;
+            let [palette, inspector, tracks] = self.files.prefs().panels.unwrap_or([true; 3]);
+            self.commands.panel_open |= palette && sides;
+            self.docks.inspector |= inspector && sides;
+            self.docks.tracks_open |= tracks;
+            // What the window shows from the start is not a change to speak.
+            self.spoken = None;
+        } else if self.panels_seen != Some(now) {
+            self.change_prefs(|p| p.panels = Some(now));
+        }
+        self.panels_seen = Some(self.main_panels());
+    }
+
+    /// Moves the cursor to the start of `bar` (from 0), and the playhead with it.
+    fn go_to_bar(&mut self, bar: usize) {
+        let Some(open) = &mut self.open else { return };
+        let string = open.doc.editor().cursor().string;
+        open.doc.editor_mut().set_cursor(bar, 0, string);
+        self.transport.seek(open.doc.score(), open.track, (bar, 0));
+    }
+
+    fn run_command(&mut self, id: &'static str) {
+        if let Some(open) = &mut self.open {
+            self.commands.exec(&mut open.doc, id, &serde_json::json!({}));
+        }
+        self.sync();
+    }
+
     fn apply_studio_action(&mut self, action: studio_bar::StudioAction) {
         if action.problem.is_some() {
             self.problem = action.problem;
@@ -363,75 +408,74 @@ impl State {
         } else if action.zoom_delta > 0 {
             self.run_view(ViewCmd::ZoomIn);
         }
-        if let Some(track) = action.select_track {
-            self.set_track(track);
+        if action.undo {
+            self.run_command("edit.undo");
         }
-        if action.add_track {
-            if let Some(open) = &mut self.open {
-                self.commands.exec(&mut open.doc, "track.add", &serde_json::json!({}));
-            }
-            self.sync();
-            if let Some(last) = self.open.as_ref().map(|o| o.doc.score().tracks.len().saturating_sub(1)) {
-                self.set_track(last);
-            }
+        if action.redo {
+            self.run_command("edit.redo");
         }
+        if action.print {
+            self.run(files::Cmd::Print);
+        }
+        if action.toggle_play {
+            self.toggle_play();
+        }
+        if let Some(bar) = action.go_to_bar {
+            self.go_to_bar(bar);
+        }
+    }
+
+    /// What the toolbar shows of the open score, at the `playhead` while it plays.
+    fn studio_info(&self, playhead: Option<(i32, i32)>) -> Option<studio_bar::StudioInfo<'_>> {
+        let open = self.open.as_ref()?;
+        let s = open.doc.score();
+        let cursor = open.doc.editor().cursor();
+        let from_0 = |n: i32| usize::try_from(n).unwrap_or(0);
+        let (bar, beat) = playhead.map_or((cursor.bar_index, cursor.beat_index), |(bar, beat)| (from_0(bar), from_0(beat)));
+        let track = s.tracks.get(open.track);
+        // The strings of a drum track hold no pitch.
+        let pitch = track.filter(|t| !t.is_percussion).and_then(|t| {
+            let (string, fret) = panels::cursor_notes(&open.doc).into_iter().find(|(string, _)| *string == cursor.string)?;
+            Some(t.strings.get(from_0(string).checked_sub(1)?)? + t.capo + fret)
+        });
+        Some(studio_bar::StudioInfo {
+            track: format!("{}. {}", open.track + 1, track.map_or("", |t| t.name.as_str())),
+            note: pitch.map(panels::note_name),
+            bar,
+            total_bars: s.master_bars.len(),
+            beat,
+            voice: cursor.voice_index,
+            time_sig: s.master_bars.get(bar).map_or((4, 4), |mb| (mb.time_signature.numerator, mb.time_signature.denominator)),
+            base_bpm: s.tempo,
+            dark_paper: self.dark_paper(),
+            zoom: open.view.zoom(),
+            palette_open: self.commands.panel_open,
+            inspector_open: self.docks.inspector,
+            docks: panels::DockTab::ALL.into_iter().filter(|tab| self.docks.is_open(*tab)).collect(),
+            tools_open: self.tools_open,
+            history: (guitarcraft_engine::is_enabled(&open.doc, "edit.undo"), guitarcraft_engine::is_enabled(&open.doc, "edit.redo")),
+            problem: self.problem.as_deref(),
+        })
     }
 }
 
 fn studio_options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
-    // The row has its full height from the start: centred controls would grow it past the slot's top and cut the display.
-    let row = egui::vec2(ui.available_width(), studio_bar::LCD_HEIGHT);
-    let align = if studio_bar::one_row(ui) { egui::Align::Center } else { egui::Align::Min };
-    let action = ui
-        .allocate_ui_with_layout(row, egui::Layout::left_to_right(align), |ui| {
-            state.file_menu(ui);
-            if state.open.is_some() {
-                state.prepare_audio();
-            }
-            let dark_paper = state.dark_paper();
-            let problem = state.problem.as_deref();
-            let palette_open = state.commands.panel_open;
-            let inspector_open = state.docks.inspector;
-            let docks = panels::DockTab::ALL.into_iter().filter(|tab| state.docks.is_open(*tab)).collect();
-            let tools_open = state.tools_open;
-            let (score, info) = if let Some(open) = &state.open {
-                let s = open.doc.score();
-                let cursor = open.doc.editor().cursor();
-                let track = s.tracks.get(open.track);
-                let title = if s.title.trim().is_empty() { open.name.as_str() } else { s.title.as_str() };
-                let time_sig = s.master_bars.get(cursor.bar_index).map_or((4, 4), |mb| (mb.time_signature.numerator, mb.time_signature.denominator));
-                let info = studio_bar::StudioInfo {
-                    title,
-                    track_name: track.map_or("", |t| t.name.as_str()),
-                    tuning_strings: track.map_or(&[], |t| t.strings.as_slice()),
-                    is_percussion: track.is_some_and(|t| t.is_percussion),
-                    bar: cursor.bar_index,
-                    total_bars: s.master_bars.len(),
-                    beat: cursor.beat_index,
-                    voice: cursor.voice_index,
-                    time_sig,
-                    base_bpm: s.tempo,
-                    dark_paper,
-                    zoom: open.view.zoom(),
-                    palette_open,
-                    inspector_open,
-                    docks,
-                    tools_open,
-                    problem,
-                };
-                (Some(s), Some(info))
-            } else {
-                (None, None)
-            };
-            studio_bar::show_studio_bar(ui, &mut state.transport, score, info.as_ref())
-        })
-        .inner;
+    if state.open.is_some() {
+        state.prepare_audio();
+    }
+    // The bar changes the transport while it shows the rest of the state.
+    let position = state.playback_position().filter(|_| state.playing());
+    let mut transport = std::mem::take(&mut state.transport);
+    let action = studio_bar::show_studio_bar(ui, &mut transport, state.studio_info(position).as_ref());
+    state.transport = transport;
     state.apply_studio_action(action);
 }
 
-fn track_strip_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+fn document_strip(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let Some(open) = &state.open else { return };
-    let action = studio_bar::show_track_and_waveform_bar(ui, open.doc.score(), open.track, &mut state.transport);
+    let score = open.doc.score();
+    let tuning = score.tracks.get(open.track).map_or_else(String::new, |t| studio_bar::tuning_badge(&t.strings, t.is_percussion));
+    let action = studio_bar::show_document_strip(ui, (&open.name, open.doc.is_dirty()), &tuning, score, &mut state.transport);
     state.apply_studio_action(action);
 }
 
@@ -535,6 +579,7 @@ fn toggle_fullscreen(ctx: &egui::Context) {
 
 fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let picked = Cell::new(None);
+    let file_picked = Cell::new(None);
     let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
     let fullscreen_picked = Cell::new(false);
     let has = state.open.is_some();
@@ -557,7 +602,8 @@ fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
         }
     });
     let help = help_menu(state, &picked);
-    if let Some(id) = commands::Commands::menu_bar(ui, state.open.as_ref().map(|o| &o.doc), vec![view, window, language, help])
+    let file = state.file_menu(&file_picked);
+    if let Some(id) = commands::Commands::menu_bar(ui, state.open.as_ref().map(|o| &o.doc), file, vec![view, window, language, help])
         && let Some(open) = &mut state.open
     {
         state.commands.dispatch(&mut open.doc, id);
@@ -565,6 +611,9 @@ fn menu_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     }
     if let Some(cmd) = picked.get() {
         state.run_view(cmd);
+    }
+    if let Some(cmd) = file_picked.take() {
+        state.run(cmd);
     }
     if fullscreen_picked.get() {
         toggle_fullscreen(ui.ctx());
@@ -583,12 +632,17 @@ fn help_menu<'a>(state: &'a State, picked: &'a Cell<Option<ViewCmd>>) -> MenuTit
 }
 
 /// Lays a palette or inspector out in a column beside the score, at most a third of the window wide.
-fn side_panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let width = SIDE_PANEL_WIDTH.min(ui.ctx().content_rect().width() / 3.0);
+fn side_panel<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = width.min(ui.ctx().content_rect().width() / 3.0);
     let size = egui::vec2(width, ui.available_height());
     ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
-        ui.set_width(width);
-        add(ui)
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.set_width(width - 16.0);
+                add(ui)
+            })
+            .inner
     })
     .inner
 }
@@ -599,7 +653,7 @@ fn limit_height(ui: &mut Ui) {
 }
 
 fn palette_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
-    let outcome = state.open.as_ref().map(|open| side_panel(ui, |ui| edit_palette::show(ui, &open.doc)));
+    let outcome = state.open.as_ref().map(|open| side_panel(ui, PALETTE_WIDTH, |ui| edit_palette::show(ui, &open.doc)));
     let Some(outcome) = outcome else { return };
     if let (Some(request), Some(open)) = (outcome.request, &mut state.open) {
         state.commands.exec(&mut open.doc, request.id, &request.args);
@@ -614,7 +668,7 @@ fn inspector_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let Some(open) = &mut state.open else { return };
     let mut tunings = state.files.prefs().custom_tunings.clone();
     let saved = tunings.clone();
-    let out = side_panel(ui, |ui| panels::show_inspector(ui, &mut open.doc, &mut tunings));
+    let out = side_panel(ui, INSPECTOR_WIDTH, |ui| panels::show_inspector(ui, &mut open.doc, &mut tunings));
     state.apply(out);
     if tunings != saved {
         state.change_prefs(|p| p.custom_tunings = tunings);
@@ -748,6 +802,7 @@ impl ShellApp for App {
             self.state.commands.handle_keys(ui.ctx(), &mut open.doc);
             self.state.sync();
         }
+        self.state.arrange_panels(ui.ctx().content_rect().width());
         let title = self.state.window_title(TITLE);
         let dropped = DropVeil::new(self.state.tr("Drop a score, SoundFont (.sf2), or backing track"))
             .show_with_files(ui, |ui, _| {
@@ -755,7 +810,7 @@ impl ShellApp for App {
                     .window_title(title.clone())
                     .top(Slot::new("menu").size(SlotSize::OptionsBar), |_| None, menu_slot)
                     .top(Slot::new("studio").size(SlotSize::Content), |_| None, studio_options_bar)
-                    .top(Slot::new("tracks").visible(self.state.open.is_some()).size(SlotSize::Content), |_| None, track_strip_slot)
+                    .top(Slot::new("document").visible(self.state.open.is_some()).size(SlotSize::Content), |_| None, document_strip)
                     .start(Slot::new("palette").visible(self.state.commands.panel_open).size(SlotSize::Content), |_| None, palette_slot)
                     .bottom(
                         Slot::new("dock").size(SlotSize::Content).label(self.state.tr("Panels")).visible(self.state.docks.dock_open()),
