@@ -141,7 +141,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, tunings: &mut Vec<SavedTuning>) -> 
     let mut outcome = Outcome::default();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         outcome = match tab {
-            Tab::Song => Outcome { edited: song_tab(ui, doc), track: None },
+            Tab::Song => Outcome { edited: song_tab(ui, doc), ..Outcome::default() },
             Tab::Track => track_tab(ui, doc, tunings),
         };
     });
@@ -378,7 +378,7 @@ fn track_tab(ui: &mut Ui, doc: &mut Document, tunings: &mut Vec<SavedTuning>) ->
         return outcome;
     };
     Section::new(crate::i18n::tr("Track & Instrument")).show(ui, |ui, _| outcome.edited |= track_instrument(ui, doc, index, &track));
-    Section::new(crate::i18n::tr("Track Effects (Amp & Pedalboard)")).show(ui, |ui, _| outcome.edited |= fx_pedalboard(ui, doc, index, track.fx));
+    Section::new(crate::i18n::tr("Track Effects (Amp & Pedalboard)")).show(ui, |ui, _| outcome.effects |= fx_pedalboard(ui, doc, index, track.fx));
     if !track.is_percussion {
         Section::new(crate::i18n::tr("Tuning")).show(ui, |ui, _| outcome.edited |= track_tuning(ui, doc, &track.strings, tunings));
     }
@@ -413,7 +413,7 @@ fn manage_track(ui: &mut Ui, doc: &mut Document) -> Outcome {
             changed |= doc.editor_mut().delete_current_track();
         }
     });
-    if changed { Outcome { edited: true, track: Some(doc.editor().cursor().track_index) } } else { Outcome::default() }
+    if changed { Outcome { edited: true, track: Some(doc.editor().cursor().track_index), ..Outcome::default() } } else { Outcome::default() }
 }
 
 fn track_instrument(ui: &mut Ui, doc: &mut Document, index: usize, track: &Track) -> bool {
@@ -481,6 +481,37 @@ fn fx_slider(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeIn
     resp.drag_stopped() || (resp.changed() && !resp.dragged())
 }
 
+/// The three bands of the equaliser; whether one was let go of or stepped, and so is to be set.
+fn eq_sliders(ui: &mut Ui, fx: &mut TrackFx, dragging: &mut bool) -> bool {
+    let mut commit = false;
+    commit |= fx_slider(ui, "Low EQ (dB)", &mut fx.low_db, -12.0..=12.0, 0.5, dragging);
+    commit |= fx_slider(ui, "Mid EQ (dB)", &mut fx.mid_db, -12.0..=12.0, 0.5, dragging);
+    commit |= fx_slider(ui, "High EQ (dB)", &mut fx.high_db, -12.0..=12.0, 0.5, dragging);
+    commit
+}
+
+/// The equaliser of a track by itself, for the track bar: the effects to set, if any.
+pub(super) fn equalizer(ui: &mut Ui, fx: TrackFx) -> Option<TrackFx> {
+    let id = ui.scope_id().with("eq draft");
+    let mut draft = ui.data(|d| d.get_temp(id)).unwrap_or(fx);
+    let mut dragging = false;
+    let mut commit = eq_sliders(ui, &mut draft, &mut dragging);
+    let flat = TrackFx { low_db: 0.0, mid_db: 0.0, high_db: 0.0, ..fx };
+    // egui's own button: craft's does not take the measuring pass of a popup.
+    if ui.add_enabled(fx != flat, egui::Button::new(crate::i18n::tr("Flat"))).clicked() {
+        (draft, commit) = (flat, true);
+    }
+    // The score's values again once no slider is held.
+    ui.data_mut(|d| {
+        if dragging && !commit {
+            d.insert_temp(id, draft);
+        } else {
+            d.remove::<TrackFx>(id);
+        }
+    });
+    commit.then(|| clean_fx(draft)).filter(|next| *next != fx)
+}
+
 /// Per-track amp & pedalboard effects: drive (%), 3-band EQ (dB), and reverb (%).
 fn fx_pedalboard(ui: &mut Ui, doc: &mut Document, track_index: usize, fx: TrackFx) -> bool {
     let id = egui::Id::NULL.with("inspector_fx_draft");
@@ -493,9 +524,7 @@ fn fx_pedalboard(ui: &mut Ui, doc: &mut Document, track_index: usize, fx: TrackF
     let mut drive_pct = state.draft.drive * 100.0;
     commit |= fx_slider(ui, "Drive (%)", &mut drive_pct, 0.0..=100.0, 1.0, &mut dragging);
     state.draft.drive = drive_pct / 100.0;
-    commit |= fx_slider(ui, "Low EQ (dB)", &mut state.draft.low_db, -12.0..=12.0, 0.5, &mut dragging);
-    commit |= fx_slider(ui, "Mid EQ (dB)", &mut state.draft.mid_db, -12.0..=12.0, 0.5, &mut dragging);
-    commit |= fx_slider(ui, "High EQ (dB)", &mut state.draft.high_db, -12.0..=12.0, 0.5, &mut dragging);
+    commit |= eq_sliders(ui, &mut state.draft, &mut dragging);
     let mut reverb_pct = state.draft.reverb * 100.0;
     commit |= fx_slider(ui, "Reverb (%)", &mut reverb_pct, 0.0..=100.0, 1.0, &mut dragging);
     state.draft.reverb = reverb_pct / 100.0;

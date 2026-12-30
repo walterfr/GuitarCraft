@@ -76,7 +76,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, sounding: Option<Vec<(i32, i32)>>) 
     match entered {
         Some(midi) => {
             doc.editor_mut().set_midi_note_on_cursor(midi);
-            Outcome { edited: true, track: None }
+            Outcome { edited: true, ..Outcome::default() }
         }
         None => Outcome::default(),
     }

@@ -190,6 +190,11 @@ fn keeps_score(id: &str) -> bool {
 }
 
 impl Commands {
+    /// Whether a command's form is open.
+    pub fn form_open(&self) -> bool {
+        self.form.is_some()
+    }
+
     pub fn palette_open(&self) -> bool {
         self.palette_open
     }

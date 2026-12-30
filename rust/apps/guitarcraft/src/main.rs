@@ -15,6 +15,7 @@ mod print;
 mod score_view;
 mod settings;
 mod studio_bar;
+mod tabs;
 mod tools;
 mod transport;
 #[cfg(test)]
@@ -51,8 +52,13 @@ const WINDOW_MIN: [f32; 2] = [640.0, 480.0];
 /// What the window shows and plays.
 #[derive(Default)]
 struct State {
-    /// The open score, its file name and its rendered pages for `track`.
+    /// The score of the tab on the screen.
     open: Option<Open>,
+    /// The tabs before and after it.
+    before: Vec<Open>,
+    after: Vec<Open>,
+    /// The last tab's id; the first is 1.
+    last_id: u64,
     /// The last problem, shown in the options bar until the next action.
     problem: Option<String>,
     commands: commands::Commands,
@@ -92,24 +98,24 @@ struct Spoken {
 }
 
 struct Open {
+    /// Names the tab.
+    id: u64,
     name: String,
     /// Where the score was opened from or last saved to.
     path: Option<std::path::PathBuf>,
     doc: Document,
     track: usize,
     view: score_view::ScoreView,
+    /// The user said not to save it, while other files are still asked about.
+    discard: bool,
+    /// What it keeps while another tab is shown.
+    kept: Option<tabs::Kept>,
 }
 
 impl State {
     fn open_bytes(&mut self, name: &str, bytes: &[u8]) {
-        self.stop();
         match Document::from_bytes(bytes) {
-            Ok(doc) => {
-                let view = score_view::ScoreView::new(doc.score(), 0);
-                self.docks.mix = panels::Mix::default();
-                self.open = Some(Open { name: name.to_owned(), path: None, doc, track: 0, view });
-                self.problem = None;
-            }
+            Ok(doc) => self.add_tab(name.to_owned(), None, doc),
             Err(e) => self.problem = Some(format!("Cannot open {name}: {e}")),
         }
     }
@@ -207,6 +213,10 @@ impl State {
             self.set_track(track);
         } else if out.edited {
             self.interrupt();
+        } else if out.effects
+            && let Some(open) = &self.open
+        {
+            self.transport.set_track_fx(open.doc.score());
         }
     }
 
@@ -245,6 +255,11 @@ impl State {
 
     fn dark_paper(&self) -> bool {
         self.files.prefs().paper.is_dark(self.system_dark)
+    }
+
+    /// Whether a window of the app lies over the score.
+    fn covered(&self) -> bool {
+        self.print.is_open() || self.update.is_open() || self.commands.palette_open()
     }
 
     fn stop(&mut self) {
@@ -423,6 +438,14 @@ impl State {
         if let Some(bar) = action.go_to_bar {
             self.go_to_bar(bar);
         }
+        match action.tab {
+            Some(studio_bar::TabAsk::Show(id)) => {
+                self.show_tab(id);
+            }
+            Some(studio_bar::TabAsk::Close(id)) => self.request(files::Action::CloseTab(id)),
+            Some(studio_bar::TabAsk::New) => self.request(files::Action::New),
+            None => {}
+        }
     }
 
     /// What the toolbar shows of the open score, at the `playhead` while it plays.
@@ -472,10 +495,11 @@ fn studio_options_bar(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
 }
 
 fn document_strip(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
+    let tabs: Vec<_> = state.documents().map(|o| studio_bar::file_tab(o.id, &o.name, o.path.as_deref(), o.doc.is_dirty())).collect();
     let Some(open) = &state.open else { return };
     let score = open.doc.score();
     let tuning = score.tracks.get(open.track).map_or_else(String::new, |t| studio_bar::tuning_badge(&t.strings, t.is_percussion));
-    let action = studio_bar::show_document_strip(ui, (&open.name, open.doc.is_dirty()), &tuning, score, &mut state.transport);
+    let action = studio_bar::show_document_strip(ui, (&tabs, open.id), &tuning, score, &mut state.transport);
     state.apply_studio_action(action);
 }
 
@@ -653,7 +677,8 @@ fn limit_height(ui: &mut Ui) {
 }
 
 fn palette_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
-    let outcome = state.open.as_ref().map(|open| side_panel(ui, PALETTE_WIDTH, |ui| edit_palette::show(ui, &open.doc)));
+    let outcome =
+        state.open.as_ref().map(|open| side_panel(ui, PALETTE_WIDTH, |ui| ui.push_id(open.id, |ui| edit_palette::show(ui, &open.doc)).inner));
     let Some(outcome) = outcome else { return };
     if let (Some(request), Some(open)) = (outcome.request, &mut state.open) {
         state.commands.exec(&mut open.doc, request.id, &request.args);
@@ -668,7 +693,7 @@ fn inspector_slot(ui: &mut Ui, _: &mut BodyCx<'_>, state: &mut State) {
     let Some(open) = &mut state.open else { return };
     let mut tunings = state.files.prefs().custom_tunings.clone();
     let saved = tunings.clone();
-    let out = side_panel(ui, INSPECTOR_WIDTH, |ui| panels::show_inspector(ui, &mut open.doc, &mut tunings));
+    let out = side_panel(ui, INSPECTOR_WIDTH, |ui| ui.push_id(open.id, |ui| panels::show_inspector(ui, &mut open.doc, &mut tunings)).inner);
     state.apply(out);
     if tunings != saved {
         state.change_prefs(|p| p.custom_tunings = tunings);
@@ -718,12 +743,12 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
     let playback = state.playback_position();
     let loop_bars = state.transport.settings.loop_bars;
     let dark_paper = state.dark_paper();
+    let covered = state.covered();
     let Some(open) = &mut state.open else { return };
     open.view.set_dark(dark_paper);
     // A command or an undo may have moved, added or deleted the current track: the editor's cursor knows where it is.
     open.track = open.doc.editor().cursor().track_index;
     open.view.set_track(open.track);
-    let covered = state.print.is_open() || state.update.is_open() || state.commands.palette_open();
     if covered || outcome.closed {
         state.focus_back = 3;
     } else if state.focus_back > 0 {
@@ -732,7 +757,7 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
         open.view.claim_focus();
         ui.ctx().request_repaint();
     }
-    let switched_track = open.view.show(ui, open.doc.editor_mut(), playback, loop_bars);
+    let switched_track = ui.push_id(open.id, |ui| open.view.show(ui, open.doc.editor_mut(), playback, loop_bars)).inner;
     if let Some(sources) = open.view.take_renumbered() {
         state.docks.mix.follow(&sources);
     }
@@ -842,9 +867,9 @@ impl ShellApp for App {
         if let Some(status) = self.state.print.show(ui.ctx()) {
             self.state.problem = Some(status);
         }
-        let can_start = self.state.open.as_ref().is_none_or(|o| !o.doc.is_dirty());
+        let can_start = !self.state.documents().any(|o| o.doc.is_dirty());
         self.state.update.show(ui, can_start);
-        if let Some(file) = dropped.and_then(|files| files.files.into_iter().next()) {
+        for file in dropped.into_iter().flat_map(|files| files.files) {
             self.state.open_dropped(&file);
         }
         self.state.files_frame(ui);
@@ -868,6 +893,8 @@ fn theme_text(ui: &mut Ui) {
 fn root_env() -> RootEnv {
     let mut root = RootEnv::default();
     root.values.set(EguiStyle::Theme);
+    // The theme's own look tells the shown tab apart by a shade that is hard to see on the dark window.
+    root.values.set(craft_ui::tabs::DocumentTabLook::Underline);
     // Read, not named: the types of the mode and the theme are in a crate the app does not depend on.
     if let Ok(system) = serde_json::from_value("system".into()) {
         root.mode = system;
@@ -886,7 +913,7 @@ fn main() {
     if auto_updates {
         state.update.check_at_start();
     }
-    if let Some(path) = std::env::args_os().nth(1) {
+    for path in std::env::args_os().skip(1) {
         state.open_file(std::path::Path::new(&path));
     }
     let spec = AppSpec::new("guitarcraft", TITLE, Defaults::new(WINDOW, WINDOW_MIN)).icon(update::ICON_128_PNG);

@@ -40,6 +40,7 @@ pub fn render_wav_sequence(seq: &SequencedScore, sample_rate: i32, mix: &TrackMi
     let data_size = timeline.total_samples * (NUM_CHANNELS * BITS_PER_SAMPLE / 8) as usize;
     let mut wav = wav_header(rate, data_size);
     wav.reserve(data_size);
+    let (gain_left, gain_right) = mix.master.gains();
     let mut cursor = 0;
     for sample_idx in 0..timeline.total_samples {
         while let Some(ev) = events.get(cursor).filter(|_| timeline.event_samples.get(cursor).is_some_and(|&s| s <= sample_idx)) {
@@ -47,8 +48,8 @@ pub fn render_wav_sequence(seq: &SequencedScore, sample_rate: i32, mix: &TrackMi
             cursor += 1;
         }
         let (left, right) = synth.mix_frame(mix, &mut fx);
-        wav.extend(pcm(left).to_le_bytes());
-        wav.extend(pcm(right).to_le_bytes());
+        wav.extend(pcm(left, gain_left).to_le_bytes());
+        wav.extend(pcm(right, gain_right).to_le_bytes());
     }
     wav
 }
@@ -60,8 +61,9 @@ struct FxTrack {
     sum: (f64, f64),
 }
 
-fn pcm(sum: f64) -> i16 {
-    let out = sum.tanh().clamp(-1.0, 1.0);
+/// A sample after the soft clip and the master's `gain`, as the player does.
+fn pcm(sum: f64, gain: f32) -> i16 {
+    let out = sum.tanh().clamp(-1.0, 1.0) * f64::from(gain);
     round_int(out * 32767.0).clamp(-32768, 32767) as i16
 }
 
@@ -286,7 +288,7 @@ impl Synth {
                 if velocity <= 0 {
                     self.release(channel, pitch);
                 } else if mix.is_audible(track_index) {
-                    self.trigger(channel, pitch, velocity, track_index);
+                    self.trigger((channel, pitch, velocity), track_index, f64::from(mix.pan(track_index)));
                 }
             }
             MidiEvent::NoteOff { channel, pitch, .. } => self.release(channel, pitch),
@@ -319,7 +321,7 @@ impl Synth {
         oldest
     }
 
-    fn trigger(&mut self, channel: i32, pitch: i32, velocity: i32, track_index: i32) {
+    fn trigger(&mut self, (channel, pitch, velocity): (i32, i32, i32), track_index: i32, mix_pan: f64) {
         let idx = self.allocate();
         let ch = channel.clamp(0, 15);
         let program = self.programs.get(ch as usize).copied().unwrap_or(25);
@@ -353,7 +355,7 @@ impl Synth {
                 drum_pan(slot.drum, pitch)
             }
         };
-        let pan_angle = ((pan.clamp(-1.0, 1.0) + 1.0) * 0.25) * PI;
+        let pan_angle = (((pan + mix_pan).clamp(-1.0, 1.0) + 1.0) * 0.25) * PI;
         slot.pan_left = pan_angle.cos();
         slot.pan_right = pan_angle.sin();
     }

@@ -73,17 +73,19 @@ impl DockTab {
 pub struct Outcome {
     /// The score changed: the page view must be drawn again.
     pub edited: bool,
+    /// Only the effects of a track changed: a playing score takes them without stopping.
+    pub effects: bool,
     /// Show this track.
     pub track: Option<usize>,
 }
 
 impl Outcome {
     fn edited() -> Self {
-        Self { edited: true, track: None }
+        Self { edited: true, ..Self::default() }
     }
 
     fn merge(self, other: Self) -> Self {
-        Self { edited: self.edited || other.edited, track: other.track.or(self.track) }
+        Self { edited: self.edited || other.edited, effects: self.effects || other.effects, track: other.track.or(self.track) }
     }
 }
 

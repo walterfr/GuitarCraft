@@ -1,6 +1,7 @@
-//! The mix: mute, solo and volume (0-150 %) per track, as the player takes them. The track bar shows and changes it.
+//! The mix: mute, solo, volume (0-150 %) and pan per track, then the master, as the player takes them. The track bar shows and
+//! changes it.
 
-use guitarcraft_playback::TrackMixState;
+use guitarcraft_playback::{MasterMix, TrackMixState};
 
 const DEFAULT_VOLUME: i32 = 100;
 
@@ -10,18 +11,34 @@ pub struct TrackMix {
     pub solo: bool,
     /// Percent of the track's own level.
     pub volume: i32,
+    /// Percent of the way to the left (below 0) or the right.
+    pub pan: i32,
 }
 
 impl Default for TrackMix {
     fn default() -> Self {
-        Self { muted: false, solo: false, volume: DEFAULT_VOLUME }
+        Self { muted: false, solo: false, volume: DEFAULT_VOLUME, pan: 0 }
     }
 }
 
-/// The mix of every track, by track index.
+/// The volume (0-100 %) and the balance (as a pan) of all tracks together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Master {
+    pub volume: i32,
+    pub balance: i32,
+}
+
+impl Default for Master {
+    fn default() -> Self {
+        Self { volume: DEFAULT_VOLUME, balance: 0 }
+    }
+}
+
+/// The mix of every track, by track index, and the master.
 #[derive(Default)]
 pub struct Mix {
     tracks: Vec<TrackMix>,
+    pub master: Master,
 }
 
 impl Mix {
@@ -36,7 +53,9 @@ impl Mix {
     }
 
     pub fn state(&self) -> TrackMixState {
-        let mut state = TrackMixState::default();
+        let part = |percent: i32| percent as f32 / 100.0;
+        let master = MasterMix { volume: part(self.master.volume), balance: part(self.master.balance) };
+        let mut state = TrackMixState { master, ..TrackMixState::default() };
         for (i, t) in (0..).zip(&self.tracks) {
             if t.muted {
                 state.muted_tracks.insert(i);
@@ -45,7 +64,10 @@ impl Mix {
                 state.solo_tracks.insert(i);
             }
             if t.volume != DEFAULT_VOLUME {
-                state.track_volumes.insert(i, t.volume as f32 / 100.0);
+                state.track_volumes.insert(i, part(t.volume));
+            }
+            if t.pan != 0 {
+                state.track_pans.insert(i, part(t.pan));
             }
         }
         state
@@ -69,9 +91,13 @@ mod tests {
         mix.tracks[0].muted = true;
         mix.tracks[1].solo = true;
         mix.tracks[1].volume = 150;
+        mix.tracks[2].pan = -50;
+        mix.master.volume = 40;
         let state = mix.state();
         assert!(!state.is_audible(0) && !state.is_audible(2));
         assert!((state.effective_gain(1) - 1.5).abs() < 1e-6);
-        assert_eq!(Mix { tracks: vec![TrackMix::default(); 2] }.state(), TrackMixState::default());
+        assert!((state.pan(2) + 0.5).abs() < 1e-6 && state.pan(1) == 0.0);
+        assert!((state.master.volume - 0.4).abs() < 1e-6);
+        assert_eq!(Mix { tracks: vec![TrackMix::default(); 2], ..Mix::default() }.state(), TrackMixState::default());
     }
 }

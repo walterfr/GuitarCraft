@@ -5,12 +5,14 @@ use crate::panels::{AMBER, DockTab, INK};
 use crate::transport::Transport;
 use craft_ui::buttons::Button;
 use craft_ui::contract::{Props as _, Show as _};
+use craft_ui::tabs::{DocumentTab, DocumentTabs, DocumentTabsEvent};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Label, Layout, Margin, Painter, Pos2, Rect, Response, RichText, Role, Sense, Slider, Stroke,
     StrokeKind, Ui, Vec2, WidgetInfo, pos2,
 };
 use guitarcraft_model::Score;
 use guitarcraft_model::theory::NOTE_NAMES;
+use std::path::Path;
 
 const ICON_BTN_SIDE: f32 = 24.0;
 const PLAY_SIDE: f32 = 36.0;
@@ -55,6 +57,7 @@ pub enum IconKind {
     ZoomOut,
     Eye,
     AllTracks,
+    Equalizer,
     /// The letter itself.
     Letter(char),
 }
@@ -86,9 +89,18 @@ pub struct StudioInfo<'a> {
     pub problem: Option<&'a str>,
 }
 
+/// What the tabs of the open files ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabAsk {
+    Show(u64),
+    Close(u64),
+    New,
+}
+
 /// UI actions requested by the studio toolbar or the waveform strip.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StudioAction {
+    pub tab: Option<TabAsk>,
     pub toggle_palette: bool,
     pub toggle_inspector: bool,
     pub toggle_dock: Option<DockTab>,
@@ -291,6 +303,12 @@ fn paint_track_icon(painter: &Painter, r: Rect, kind: IconKind, stroke: Stroke, 
             }
             painter.circle_filled(pt(r, 0.5, 0.5), r.width() * 0.15, color);
         }
+        IconKind::Equalizer => {
+            for (x, y) in [(0.18, 0.62), (0.5, 0.3), (0.82, 0.55)] {
+                painter.line_segment([pt(r, x, 0.05), pt(r, x, 0.95)], stroke);
+                painter.rect_filled(Rect::from_center_size(pt(r, x, y), Vec2::new(r.width() * 0.28, r.height() * 0.16)), CornerRadius::ZERO, color);
+            }
+        }
         IconKind::AllTracks => {
             for y in [0.12, 0.42, 0.72] {
                 painter.rect_filled(Rect::from_min_max(pt(r, 0.2, y), pt(r, 0.95, y + 0.16)), CornerRadius::ZERO, color);
@@ -316,7 +334,7 @@ fn paint_icon(painter: &Painter, rect: Rect, kind: IconKind, color: Color32) {
         IconKind::Loop | IconKind::Metronome | IconKind::CountIn | IconKind::ZoomIn | IconKind::ZoomOut => {
             paint_transport_and_zoom_icon(painter, r, kind, stroke);
         }
-        IconKind::Eye | IconKind::AllTracks | IconKind::Letter(_) => paint_track_icon(painter, r, kind, stroke, color),
+        IconKind::Eye | IconKind::AllTracks | IconKind::Equalizer | IconKind::Letter(_) => paint_track_icon(painter, r, kind, stroke, color),
         _ => paint_edit_and_play_icon(painter, r, kind, stroke),
     }
 }
@@ -516,21 +534,47 @@ pub fn show_studio_bar(ui: &mut Ui, transport: &mut Transport, info: Option<&Stu
     action
 }
 
-/// The tab of the open file, `changed` since it was saved, with the current track's tuning at the right; then, when one is
+/// The tab of an open file, `changed` since it was saved.
+pub fn file_tab(id: u64, name: &str, path: Option<&Path>, changed: bool) -> DocumentTab<u64> {
+    let tab = DocumentTab::new(id, name.to_owned()).modified(changed).close_label(tr_fmt("Close {name}", &[("name", name)]));
+    match path {
+        Some(path) => tab.tooltip(path.display().to_string()),
+        None => tab,
+    }
+}
+
+/// The tabs of the open files, with a button for a new one and the current track's tuning at the right; then, when one is
 /// loaded, the backing track's waveform.
-pub fn show_document_strip(ui: &mut Ui, (name, changed): (&str, bool), tuning: &str, score: &Score, transport: &mut Transport) -> StudioAction {
+pub fn show_document_strip(
+    ui: &mut Ui,
+    (tabs, shown): (&[DocumentTab<u64>], u64),
+    tuning: &str,
+    score: &Score,
+    transport: &mut Transport,
+) -> StudioAction {
     let mut action = StudioAction::default();
-    ui.horizontal(|ui| {
-        let tab = Frame::new().fill(ui.visuals().widgets.inactive.weak_bg_fill).inner_margin(Margin::symmetric(12, 4)).show(ui, |ui| {
-            ui.set_max_width(320.0);
-            let mark = if changed { "* " } else { "" };
-            ui.add(Label::new(RichText::new(format!("{mark}{name}")).color(ui.visuals().strong_text_color())).truncate());
-        });
-        let rect = tab.response.rect;
-        ui.painter().rect_filled(rect.with_max_y(rect.top() + 2.0), CornerRadius::ZERO, AMBER);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add_space(EDGE);
-            ui.label(RichText::new(tuning).monospace().small().color(ui.visuals().text_color())).on_hover_text(tr("Tuning"));
+    // The strip's own `trailing` area would do, but its measuring pass drops the keyboard focus when the tuning changes.
+    // A row lower than a tab would get a scroll bar.
+    let row = Vec2::new(ui.available_width(), craft_ui::runtime::env::Env::of(ui).tokens.size.bar.tab.max(ICON_BTN_SIDE));
+    ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
+        ui.add_space(EDGE);
+        ui.label(RichText::new(tuning).monospace().small().color(ui.visuals().text_color())).on_hover_text(tr("Tuning"));
+        if act_button(ui, IconKind::Plus, &tr("New score"), true) {
+            action.tab = Some(TabAsk::New);
+        }
+        let room = Vec2::new(ui.available_width(), ui.available_height());
+        ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Center), |ui| {
+            let strip = DocumentTabs::new(tr("Open files"), tabs).selected(shown).automation_key("files");
+            for event in strip.show(ui).events {
+                match event {
+                    DocumentTabsEvent::Selected(id) | DocumentTabsEvent::Activated(id) | DocumentTabsEvent::Picked(id) => {
+                        action.tab = Some(TabAsk::Show(id));
+                    }
+                    DocumentTabsEvent::CloseRequested(id) => action.tab = Some(TabAsk::Close(id)),
+                    DocumentTabsEvent::EmptyDoubleClick => action.tab = Some(TabAsk::New),
+                    _ => {}
+                }
+            }
         });
     });
     if transport.backing_state().is_some() {

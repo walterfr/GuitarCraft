@@ -127,6 +127,60 @@ fn mute_solo_and_volume_in_a_track_s_row_change_the_mix_state() {
 }
 
 #[test]
+fn a_track_s_row_pans_and_equalizes_and_the_last_row_is_the_master() {
+    let (app, mut fixture) = window(true);
+    press(&mut fixture, Key::F8, Modifiers::NONE);
+    let arrow = |fixture: &mut Fixture, label: &str, key: Key| {
+        let control = fixture.by_label(label).unwrap_or_else(|| panic!("missing control {label:?}"));
+        fixture.access(AccessActionKind::Focus, &control).settle();
+        press(fixture, key, Modifiers::NONE);
+    };
+    arrow(&mut fixture, "Pan, Bass", Key::ArrowLeft);
+    let mix = app.borrow().state.docks.mix_state();
+    assert!(mix.pan(1) < 0.0 && mix.pan(0) == 0.0, "Left pans track 2 to the left");
+    arrow(&mut fixture, "Volume, Master", Key::ArrowLeft);
+    arrow(&mut fixture, "Pan, Master", Key::ArrowRight);
+    let master = app.borrow().state.docks.mix_state().master;
+    assert!(master.volume < 1.0 && master.balance > 0.0, "{master:?}");
+
+    {
+        let state = &mut app.borrow_mut().state;
+        state.transport = crate::transport::Transport::headless(state.open.as_ref().expect("open score").doc.score());
+    }
+    click_label(&mut fixture, "Equalizer, Bass");
+    // egui names a slider by the text beside it.
+    let text = fixture.texts().iter().find(|t| t.text == "Low EQ (dB)").expect("the equaliser opens").rect;
+    let slider = fixture.by_role(Role::SLIDER).into_iter().find(|s| s.rect.y_range().contains(text.center().y)).expect("a slider");
+    fixture.access(AccessActionKind::Focus, &slider).settle();
+    press(&mut fixture, Key::ArrowRight, Modifiers::NONE);
+    let borrowed = app.borrow();
+    let open = borrowed.state.open.as_ref().expect("open score");
+    let low = |track: usize| open.doc.score().tracks[track].fx.low_db;
+    assert!(low(1) > 0.0 && low(0) == 0.0, "the equaliser is of the row's track, not of the current one");
+    assert!(borrowed.state.transport.active(), "the player goes on with the new sound");
+}
+
+#[test]
+fn the_tab_strip_opens_shows_and_closes_files() {
+    let (app, mut fixture) = window(true);
+    let shown = |app: &Rc<RefCell<App>>| app.borrow().state.open.as_ref().map(|o| o.name.clone());
+    let new = fixture.by_label("New score").expect("the button of a new score").rect;
+    let beside = new.translate(egui::vec2(-new.width(), 0.0));
+    let scroll_bar = |s: &egui::Shape| matches!(s, egui::Shape::Rect(r) if r.rect.width() < 5.0 && beside.intersects(r.rect));
+    assert!(!fixture.frame_shapes().iter().any(scroll_bar), "the row is as high as its tabs, so they do not scroll");
+    click_label(&mut fixture, "New score");
+    assert_eq!(shown(&app).as_deref(), Some("Untitled.gp"));
+    click_label(&mut fixture, "sample.gp");
+    assert_eq!(shown(&app).as_deref(), Some("sample.gp"));
+    press(&mut fixture, Key::Tab, Modifiers::COMMAND);
+    assert_eq!(shown(&app).as_deref(), Some("Untitled.gp"), "Ctrl+Tab goes to the next");
+    click_label(&mut fixture, "Close sample.gp");
+    assert_eq!(app.borrow().state.documents().count(), 1);
+    press(&mut fixture, Key::W, Modifiers::COMMAND);
+    assert!(app.borrow().state.open.is_none(), "Ctrl+W closes the last one, and no panel starts another");
+}
+
+#[test]
 fn the_mix_and_the_score_follow_a_track_that_is_moved_or_deleted() {
     let (app, mut fixture) = window(true);
     press(&mut fixture, Key::F9, Modifiers::NONE);
@@ -872,7 +926,7 @@ fn the_status_line_of_the_display_is_above_the_document_strip() {
         let (_, fixture) = window_sized(true, Vec2::new(width, 900.0));
         let status = fixture.texts().iter().find(|t| t.text.starts_with("Bar 1/")).expect("the status line is painted");
         assert!(status.clip.contains_rect(status.rect), "{width}: {:?} is cut by {:?}", status.rect, status.clip);
-        let strip = fixture.texts().iter().find(|t| t.text == "sample.gp").expect("the file's tab").rect;
+        let strip = fixture.by_label("sample.gp").expect("the file's tab").rect;
         assert!(status.rect.bottom() <= strip.top(), "{width}: {:?} runs into {strip:?}", status.rect);
         assert!(strip.top() - status.rect.bottom() >= 5.0, "{width}: the display's lower edge is cut by {strip:?}");
         assert!(strip.top() - status.rect.bottom() < strip.height(), "{width}: an empty band above {strip:?}");

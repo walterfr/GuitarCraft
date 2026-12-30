@@ -64,7 +64,6 @@
 	Whammy bar	Alavanca
 	Grace note	Apojatura
 	Tempo and mix change	Alteração de andamento e mix
-	Sections	Seções
 	Lyrics	Letra
 	SoundFont	SoundFont
 
@@ -1021,3 +1020,16 @@
 	Last bar	Último compasso
 	Note under the cursor	Nota sob o cursor
 	Lyrics…	Letra…
+	Pan	Pan
+	Eq	Eq
+	Equalizer	Equalizador
+	Flat	Plano
+	Centre	Centro
+	{n} % left	{n} % à esquerda
+	{n} % right	{n} % à direita
+	Master	Master
+	Open files	Arquivos abertos
+	New score	Nova partitura
+	Close {name}	Fechar {name}
+	{name} is already open in another tab: close it there or choose another name.	{name} já está aberto em outra aba: feche lá ou escolha outro nome.
+	Sections	Seções

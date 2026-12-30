@@ -237,8 +237,12 @@ pub fn sequence(score: &Score) -> SequencedScore {
     let mut events = seq.events;
     events.sort_by_key(|e| (e.tick(), e.priority()));
     let total_ticks = current_tick.max(events.iter().map(MidiEvent::tick).max().unwrap_or(0));
-    let track_fx = score.tracks.iter().filter(|t| !is_bypass(&t.fx)).map(|t| (t.index, t.fx)).collect();
-    SequencedScore { tempo_bpm, ppq: PPQ, total_ticks, events, bar_tick_ranges, track_fx }
+    SequencedScore { tempo_bpm, ppq: PPQ, total_ticks, events, bar_tick_ranges, track_fx: track_fx(score) }
+}
+
+/// The effects of every track that has any, by track index.
+pub fn track_fx(score: &Score) -> BTreeMap<i32, TrackFx> {
+    score.tracks.iter().filter(|t| !is_bypass(&t.fx)).map(|t| (t.index, t.fx)).collect()
 }
 
 fn is_bypass(fx: &TrackFx) -> bool {
@@ -782,12 +786,37 @@ pub fn ticks_to_ms(ticks: i64, tempo_bpm: i32, ppq: i32, tempo_scale: f32) -> i6
     round_long((ticks as f64 / safe_ppq) * (60_000.0 / eff_bpm))
 }
 
-/// Which tracks sound: mute, solo and per-track volume.
+/// Which tracks sound, how loud and where: mute, solo, volume and pan per track, then the master over them all.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrackMixState {
     pub muted_tracks: BTreeSet<i32>,
     pub solo_tracks: BTreeSet<i32>,
     pub track_volumes: BTreeMap<i32, f32>,
+    /// From -1 (left) to 1 (right) of the track's own place.
+    pub track_pans: BTreeMap<i32, f32>,
+    pub master: MasterMix,
+}
+
+/// The volume (0..=1) and the balance (-1 left..=1 right) of everything that sounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MasterMix {
+    pub volume: f32,
+    pub balance: f32,
+}
+
+impl Default for MasterMix {
+    fn default() -> Self {
+        Self { volume: 1.0, balance: 0.0 }
+    }
+}
+
+impl MasterMix {
+    /// The gain of the left and of the right side: the balance only turns the other side down.
+    pub fn gains(&self) -> (f32, f32) {
+        let clean = |v: f32, low: f32, neutral: f32| if v.is_finite() { v.clamp(low, 1.0) } else { neutral };
+        let (volume, balance) = (clean(self.volume, 0.0, 1.0), clean(self.balance, -1.0, 0.0));
+        (volume * (1.0 - balance).min(1.0), volume * (1.0 + balance).min(1.0))
+    }
 }
 
 impl TrackMixState {
@@ -796,6 +825,11 @@ impl TrackMixState {
             return 0.0;
         }
         self.track_volumes.get(&track_index).copied().unwrap_or(1.0).clamp(0.0, 1.5)
+    }
+
+    /// The pan of a track, 0 at its own place.
+    pub fn pan(&self, track_index: i32) -> f32 {
+        self.track_pans.get(&track_index).copied().filter(|p| p.is_finite()).unwrap_or(0.0).clamp(-1.0, 1.0)
     }
 
     pub fn is_audible(&self, track_index: i32) -> bool {

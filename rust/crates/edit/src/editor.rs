@@ -942,8 +942,12 @@ impl ScoreEditor {
 
     /// The current track's effects, clamped (EQ ±12 dB, drive and reverb 0..=1).
     pub fn set_current_track_fx(&mut self, fx: TrackFx) {
-        let c = self.clamped();
-        let Some(track) = self.score.tracks.get(c.track_index) else { return };
+        self.set_track_fx(self.clamped().track_index, fx);
+    }
+
+    /// The effects of any track, as [`Self::set_current_track_fx`]; the cursor stays where it is.
+    pub fn set_track_fx(&mut self, index: usize, fx: TrackFx) {
+        let Some(track) = self.score.tracks.get(index) else { return };
         let eq = |v: f32| v.clamp(-12.0, 12.0);
         let unit = |v: f32| v.clamp(0.0, 1.0);
         let clean = TrackFx { low_db: eq(fx.low_db), mid_db: eq(fx.mid_db), high_db: eq(fx.high_db), drive: unit(fx.drive), reverb: unit(fx.reverb) };
@@ -951,7 +955,7 @@ impl ScoreEditor {
             return;
         }
         let mut next = self.score.clone();
-        next.tracks[c.track_index].fx = clean;
+        next.tracks[index].fx = clean;
         self.apply("Track effects".into(), next);
     }
 

@@ -1,6 +1,7 @@
 //! The headless live transport (`ScoreAudioPlayer.android.kt`): a pull-based player that advances a sequenced score by
 //! the frames the audio device asks for, driving a [`Synth`] sample-accurately. No threads, no device.
 
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::sync::Arc;
 
@@ -367,6 +368,14 @@ impl Player {
         self.apply_mix();
     }
 
+    /// Changes the tracks' effects while the score plays on.
+    pub fn set_track_fx(&mut self, fx: BTreeMap<i32, TrackFx>) {
+        if let Some(seq) = &mut self.seq {
+            Arc::make_mut(seq).track_fx = fx;
+        }
+        self.apply_fx();
+    }
+
     pub fn set_count_in_enabled(&mut self, enabled: bool) {
         self.count_in_enabled = enabled;
     }
@@ -443,7 +452,9 @@ impl Player {
         for ch in 0..CHANNELS {
             let tracks = self.channel_tracks.get(usize::from(ch));
             let gain = tracks.filter(|t| !t.is_empty()).map_or(1.0, |t| t.iter().map(|&i| self.mix.effective_gain(i)).fold(0.0, f32::max));
-            self.synth.set_channel_mix(ch, gain, 0.0);
+            // ponytail: tracks that share a channel share the pan of the first one that sounds.
+            let pan = tracks.and_then(|t| t.iter().find(|&&i| self.mix.is_audible(i))).map_or(0.0, |&i| self.mix.pan(i));
+            self.synth.set_channel_mix(ch, gain, pan);
         }
     }
 
@@ -501,6 +512,9 @@ impl Player {
             let (l, r) = (&mut left[done..n], &mut right[done..n]);
             done += if self.count_in.is_some() { self.render_count_in(l, r) } else { self.render_segment(l, r) };
         }
+        let (gain_l, gain_r) = self.mix.master.gains();
+        left.iter_mut().for_each(|s| *s *= gain_l);
+        right.iter_mut().for_each(|s| *s *= gain_r);
     }
 
     /// Plays count-in clicks until the block or the count-in ends; returns the frames used.

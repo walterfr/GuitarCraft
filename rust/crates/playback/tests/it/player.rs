@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use guitarcraft_playback::{
-    BackingTrack, BarTickRange, MetronomeTickCursor, MidiEvent, PERCUSSION_CHANNEL, PPQ, Player, PluckSynth, SequencedScore, SpeedTrainerConfig,
-    Synth, TrackMixState, sequence, ticks_to_ms,
+    BackingTrack, BarTickRange, MasterMix, MetronomeTickCursor, MidiEvent, PERCUSSION_CHANNEL, PPQ, Player, PluckSynth, SequencedScore,
+    SpeedTrainerConfig, Synth, TrackMixState, sequence, ticks_to_ms,
 };
 
 use crate::common::{bar, beat, guitar, master_bars, note, whole_note_score};
@@ -355,6 +355,44 @@ fn mute_and_solo_map_to_channel_gain() {
 
     rig.player.set_mix_state(TrackMixState { track_volumes: BTreeMap::from([(1, 0.5)]), ..TrackMixState::default() });
     assert_eq!(last_gain(&rig, ch1), Some(0.5));
+}
+
+/// The loudest left and right sample of the first half second of `score` with `mix`.
+fn sides(score: &Score, mix: TrackMixState) -> (f32, f32) {
+    let mut player = Player::new(Box::new(PluckSynth::new(8000)), 8000);
+    player.load(sequence(score));
+    player.set_mix_state(mix);
+    player.play();
+    let (mut left, mut right) = (vec![0.0; 4000], vec![0.0; 4000]);
+    player.render(&mut left, &mut right);
+    let peak = |s: &[f32]| s.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+    (peak(&left), peak(&right))
+}
+
+#[test]
+fn pan_moves_a_track_and_the_master_scales_and_balances_everything() {
+    let score = whole_note_score(master_bars(1));
+    let (left, right) = sides(&score, TrackMixState { track_pans: BTreeMap::from([(0, -1.0)]), ..TrackMixState::default() });
+    assert!(left > 0.0 && right < left * 0.01, "hard left: {left} {right}");
+    let master = |volume, balance| sides(&score, TrackMixState { master: MasterMix { volume, balance }, ..TrackMixState::default() });
+    let (full, half) = (master(1.0, 0.0), master(0.5, 0.0));
+    assert!((half.0 - full.0 / 2.0).abs() < 1e-4 && (half.1 - full.1 / 2.0).abs() < 1e-4, "{full:?} {half:?}");
+    let balanced = master(1.0, 1.0);
+    assert!(balanced.0 == 0.0 && balanced.1 == full.1, "the balance leaves the side it goes to alone");
+    assert_eq!(master(0.0, 0.0), (0.0, 0.0));
+}
+
+#[test]
+fn effects_change_while_the_score_plays_on() {
+    let (seq, ch0, _) = two_track_seq();
+    let mut rig = Rig::new(seq);
+    rig.player.play();
+    rig.run(100, 100);
+    let tick = rig.player.current_tick();
+    let fx = TrackFx { low_db: 6.0, ..TrackFx::default() };
+    rig.player.set_track_fx(BTreeMap::from([(0, fx)]));
+    assert!(rig.calls().iter().any(|(_, c)| *c == Call::Fx(ch0, fx)));
+    assert!(rig.player.is_playing() && rig.player.current_tick() == tick);
 }
 
 #[test]

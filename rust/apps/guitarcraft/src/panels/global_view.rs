@@ -1,7 +1,7 @@
-//! The track bar: one row per track with its visibility, mute, solo and volume, then a cell per bar. The header, the section
-//! row and the controls stay put while the cells scroll.
+//! The track bar: one row per track with its visibility, mute, solo, volume, pan and equaliser, then a cell per bar.
+//! The header, the controls and the last row, with the master and the section names, stay put while the cells scroll.
 
-use super::mixer::{Mix, TrackMix};
+use super::mixer::{Master, Mix, TrackMix};
 use super::{AMBER, INK, Outcome, PAPER, contrast};
 use crate::i18n::{tr, tr_fmt};
 use crate::score_view::ScoreView;
@@ -14,20 +14,29 @@ use egui::{
 };
 use guitarcraft_edit::ScoreEditor;
 use guitarcraft_engine::Document;
-use guitarcraft_model::{Bar, Score, Track};
+use guitarcraft_model::{Bar, Score, Track, TrackFx};
 use std::ops::Range;
 
 /// Height of every row and width of a bar's column; a cell leaves a gap of one point to the next.
 const ROW: f32 = 24.0;
 /// Width of the controls left of the cells, and where each starts in it.
-const LEFT: f32 = 300.0;
+const LEFT: f32 = PAN_X + 2.0 * ROW + 6.0;
 const STRIPE: f32 = 4.0;
 const EYE_X: f32 = 130.0;
 const MUTE_X: f32 = EYE_X + ROW + 1.0;
 const SOLO_X: f32 = MUTE_X + ROW + 1.0;
 const VOLUME_X: f32 = SOLO_X + ROW + 5.0;
 const VOLUME_WIDTH: f32 = 86.0;
-const MAX_VOLUME: f64 = 150.0;
+const PAN_X: f32 = VOLUME_X + VOLUME_WIDTH + 4.0;
+const EQ_X: f32 = PAN_X + ROW + 1.0;
+const MAX_VOLUME: i32 = 150;
+/// The master only turns down: above its full level the sound would clip.
+const MAX_MASTER: i32 = 100;
+/// How far the pan goes each side, and what an arrow key moves it by.
+const MAX_PAN: i32 = 100;
+const PAN_STEP: i32 = 5;
+/// Which way a knob points at the end of its range, from straight up.
+const KNOB_TURN: f32 = 0.75 * std::f32::consts::PI;
 /// A track colour whose brightest channel is below this is hard to tell from an empty cell.
 const DARK_BELOW: u8 = 0x60;
 
@@ -87,6 +96,7 @@ enum Ask {
     ToggleShown(usize),
     ToggleAllTracks,
     AddTrack,
+    Equalize(usize, TrackFx),
 }
 
 /// Where the rows and columns are this frame.
@@ -452,6 +462,111 @@ fn row_button(ui: &mut Ui, at: Pos2, kind: IconKind, (label, tooltip): (&str, &s
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| icon_response(ui, kind, label, tooltip, on.unwrap_or(false), on.is_some())).inner
 }
 
+/// An icon button of a row that only acts; `lit` marks it.
+fn icon_at(ui: &mut Ui, at: Pos2, kind: IconKind, (label, tooltip): (&str, &str), lit: bool) -> Response {
+    let rect = Rect::from_min_size(at, Vec2::splat(ROW));
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| icon_response(ui, kind, label, tooltip, lit, false)).inner
+}
+
+/// `row` tells the sliders of rows of one name apart.
+fn volume_slider(ui: &mut Ui, at: Pos2, (row, label): (usize, &str), percent: &mut i32, max: i32) -> Response {
+    let mut volume = f64::from(*percent);
+    let rect = Rect::from_min_size(at, vec2(VOLUME_WIDTH, ROW - 1.0));
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let slider = ui.scope_builder(UiBuilder::new().max_rect(rect).layout(layout), |ui| {
+        Slider::new(Bind::bound(&mut volume).reset(f64::from(TrackMix::default().volume)), 0.0..=f64::from(max))
+            .id_salt(("volume", row))
+            .label(label.to_owned())
+            .value_text(format!("{percent} %"))
+            .step(1.0)
+            .sizing(Sizing::Fill)
+            .show(ui)
+            .response
+    });
+    *percent = volume.round() as i32;
+    slider.inner
+}
+
+/// Where a pan of `percent` is, in words.
+fn pan_text(percent: i32) -> String {
+    let n = percent.abs().to_string();
+    match percent {
+        0 => tr("Centre"),
+        ..0 => tr_fmt("{n} % left", &[("n", &n)]),
+        _ => tr_fmt("{n} % right", &[("n", &n)]),
+    }
+}
+
+/// The steps the arrow keys and a screen reader ask of the knob that has the focus, and the value a screen reader sets.
+fn knob_keys(ui: &Ui, response: &Response) -> (i32, Option<i32>) {
+    use egui::accesskit::{Action, ActionData};
+    let focused = response.has_focus();
+    if focused {
+        let arrows = EventFilter { horizontal_arrows: true, vertical_arrows: true, ..EventFilter::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
+    }
+    ui.input(|i| {
+        let count = |keys: [Key; 2], action| {
+            let pressed = if focused { keys.map(|key| i.num_presses(key)).iter().sum() } else { 0 };
+            i32::try_from(pressed + i.num_accesskit_action_requests(response.id, action)).unwrap_or(0)
+        };
+        let up = count([Key::ArrowRight, Key::ArrowUp], Action::Increment);
+        let down = count([Key::ArrowLeft, Key::ArrowDown], Action::Decrement);
+        let set = i.accesskit_action_requests(response.id, Action::SetValue).filter_map(|request| match request.data {
+            Some(ActionData::NumericValue(value)) => Some(value.round() as i32),
+            _ => None,
+        });
+        (up - down, set.last())
+    })
+}
+
+/// A knob from left to right: a drag right or up turns it right, a double click puts it back in the middle.
+fn pan_knob(ui: &Ui, at: Pos2, (row, label): (usize, &str), pan: &mut i32) -> Response {
+    let rect = Rect::from_min_size(at, Vec2::splat(ROW - 1.0));
+    let response = ui.interact(rect, ui.scope_id().with(("pan", row)), Sense::click_and_drag());
+    let (steps, set) = knob_keys(ui, &response);
+    let mut value = set.unwrap_or(*pan + steps * PAN_STEP);
+    if response.drag_started() {
+        ui.data_mut(|d| d.insert_temp(response.id, *pan));
+    }
+    if let Some(moved) = response.total_drag_delta().filter(|_| response.dragged()) {
+        value = ui.data(|d| d.get_temp(response.id)).unwrap_or(*pan) + (moved.x - moved.y).round() as i32;
+    }
+    if response.double_clicked() {
+        value = 0;
+    }
+    *pan = value.clamp(-MAX_PAN, MAX_PAN);
+    response.widget_info(|| WidgetInfo::slider(true, f64::from(*pan), label));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        use egui::accesskit::Action;
+        node.set_min_numeric_value(f64::from(-MAX_PAN));
+        node.set_max_numeric_value(f64::from(MAX_PAN));
+        node.set_numeric_value_step(f64::from(PAN_STEP));
+        node.set_value(pan_text(*pan));
+        [Action::SetValue, Action::Increment, Action::Decrement].into_iter().for_each(|action| node.add_action(action));
+    });
+    let (center, radius, line) = (rect.center(), ROW * 0.36, ui.visuals().strong_text_color());
+    let fill = if response.hovered() || response.dragged() { raised(ui, 0.24) } else { raised(ui, 0.12) };
+    ui.painter().circle(center, radius, fill, Stroke::new(1.0, dim_text(ui)));
+    let (sin, cos) = (*pan as f32 / MAX_PAN as f32 * KNOB_TURN).sin_cos();
+    let hand = vec2(sin, -cos);
+    ui.painter().line_segment([center + hand * radius * 0.3, center + hand * radius], Stroke::new(2.0, line));
+    focus_ring(ui, &response, rect);
+    response.on_hover_text(format!("{label}: {}", pan_text(*pan)))
+}
+
+/// The last row's controls: the volume and the balance of all tracks together. Returns whether they changed.
+fn master_controls(ui: &mut Ui, row: Rect, master: &mut Master) -> bool {
+    let before = *master;
+    let (name, at) = (tr("Master"), |x: f32| pos2(row.left() + x, row.top()));
+    ui.painter().rect_filled(row, 0.0, raised(ui, 0.08));
+    let color = ui.visuals().strong_text_color();
+    ui.painter().text(row.left_center() + vec2(STRIPE + 6.0, 0.0), Align2::LEFT_CENTER, &name, FontId::proportional(12.0), color);
+    volume_slider(ui, at(VOLUME_X), (usize::MAX, &format!("{}, {name}", tr("Volume"))), &mut master.volume, MAX_MASTER);
+    pan_knob(ui, at(PAN_X), (usize::MAX, &format!("{}, {name}", tr("Pan"))), &mut master.balance);
+    *master != before
+}
+
 /// The controls of one track. Returns what was asked and whether the mix changed.
 fn track_controls(
     ui: &mut Ui,
@@ -480,21 +595,21 @@ fn track_controls(
     mix.muted ^= mute.clicked();
     let solo = row_button(ui, at(SOLO_X), IconKind::Letter('S'), (&named(&tr("Solo")), &tr("Solo")), Some(mix.solo));
     mix.solo ^= solo.clicked();
-    let mut volume = f64::from(mix.volume);
-    let rect = Rect::from_min_size(at(VOLUME_X), vec2(VOLUME_WIDTH, ROW - 1.0));
-    let layout = egui::Layout::left_to_right(egui::Align::Center);
-    let slider = ui.scope_builder(UiBuilder::new().max_rect(rect).layout(layout), |ui| {
-        Slider::new(Bind::bound(&mut volume).reset(f64::from(TrackMix::default().volume)), 0.0..=MAX_VOLUME)
-            .id_salt(("volume", t))
-            .label(named(&tr("Volume")))
-            .value_text(format!("{} %", mix.volume))
-            .step(1.0)
-            .sizing(Sizing::Fill)
-            .show(ui)
-            .response
-    });
-    mix.volume = volume.round() as i32;
-    if [&name, &eye, &mute, &solo, &slider.inner].iter().any(|r| r.gained_focus()) {
+    let volume = volume_slider(ui, at(VOLUME_X), (t, &named(&tr("Volume"))), &mut mix.volume, MAX_VOLUME);
+    let pan = pan_knob(ui, at(PAN_X), (t, &named(&tr("Pan"))), &mut mix.pan);
+    let (eq, bands) = (tr("Equalizer"), [track.fx.low_db, track.fx.mid_db, track.fx.high_db]);
+    let eq_button = icon_at(ui, at(EQ_X), IconKind::Equalizer, (&named(&eq), &eq), bands != [0.0; 3]);
+    let popup = egui::Popup::from_toggle_button_response(&eq_button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .accessible_name(named(&eq))
+        .show(|ui| {
+            ui.strong(named(&eq));
+            super::inspector::equalizer(ui, track.fx)
+        });
+    if let Some(fx) = popup.and_then(|shown| shown.inner) {
+        ask = Some(Ask::Equalize(t, fx));
+    }
+    if [&name, &eye, &mute, &solo, &volume, &pan, &eq_button].iter().any(|r| r.gained_focus()) {
         grid.reveal(ui, Rect::from_min_size(at(LEFT), Vec2::splat(ROW)));
     }
     (ask, *mix != before)
@@ -505,7 +620,14 @@ fn header_left(ui: &mut Ui, grid: &Grid, view: &ScoreView) -> Option<Ask> {
     let at = |x: f32| pos2(grid.view.left() + x, grid.view.top() + ROW / 2.0);
     let text = tr_fmt("Tracks ({n})", &[("n", &grid.tracks.to_string())]);
     ui.painter().text(at(STRIPE + 6.0), Align2::LEFT_CENTER, text, FontId::proportional(12.0), ui.visuals().strong_text_color());
-    ui.painter().text(at(VOLUME_X + 4.0), Align2::LEFT_CENTER, tr("Volume"), FontId::proportional(11.0), dim_text(ui));
+    let middle = (ROW - 1.0) / 2.0;
+    for (x, align, text) in [
+        (VOLUME_X + 4.0, Align2::LEFT_CENTER, "Volume"),
+        (PAN_X + middle, Align2::CENTER_CENTER, "Pan"),
+        (EQ_X + middle, Align2::CENTER_CENTER, "Eq"),
+    ] {
+        ui.painter().text(at(x), align, tr(text), FontId::proportional(11.0), dim_text(ui));
+    }
     let add = tr("+ Track");
     if row_button(ui, grid.view.min + vec2(EYE_X - ROW - 1.0, 0.0), IconKind::Plus, (&add, &add), None).clicked() {
         return Some(Ask::AddTrack);
@@ -521,7 +643,11 @@ fn header_left(ui: &mut Ui, grid: &Grid, view: &ScoreView) -> Option<Ask> {
 fn apply(ask: Ask, doc: &mut Document, view: &mut ScoreView) -> Outcome {
     if matches!(ask, Ask::AddTrack) {
         let added = guitarcraft_engine::run(doc, "track.add", &serde_json::json!({})).is_ok();
-        return Outcome { edited: added, track: added.then(|| doc.score().tracks.len().saturating_sub(1)) };
+        return Outcome { edited: added, track: added.then(|| doc.score().tracks.len().saturating_sub(1)), ..Outcome::default() };
+    }
+    if let Ask::Equalize(t, fx) = ask {
+        doc.editor_mut().set_track_fx(t, fx);
+        return Outcome { effects: true, ..Outcome::default() };
     }
     let editor = doc.editor_mut();
     let target = match ask {
@@ -539,14 +665,14 @@ fn apply(ask: Ask, doc: &mut Document, view: &mut ScoreView) -> Outcome {
             Some(t)
         }
         Ask::ToggleShown(t) => view.toggle_track_shown(t),
-        Ask::AddTrack => None,
+        Ask::AddTrack | Ask::Equalize(..) => None,
         Ask::ToggleAllTracks => {
             view.toggle_all_tracks();
             None
         }
     };
     // Going to a track stops the playback, so ask for it only when it is another one.
-    Outcome { edited: false, track: target.filter(|t| *t != view.track()) }
+    Outcome { track: target.filter(|t| *t != view.track()), ..Outcome::default() }
 }
 
 /// The panel, with the playback's bar and the loop (from 0). Returns what it did and whether the mix changed.
@@ -585,8 +711,8 @@ pub fn show(
         ask = cells(&clipped(ui, grid.cells()), &grid, &shown, state, mix).or(ask);
         ask = header_bars(&clipped(ui, beside(header)), &grid, &shown).or(ask);
         ask = section_strip(&clipped(ui, beside(sections)), &grid, &shown).or(ask);
-        let at = sections.left_center() + vec2(STRIPE + 6.0, 0.0);
-        ui.painter().text(at, Align2::LEFT_CENTER, tr("Sections"), FontId::proportional(12.0), dim_text(ui));
+        let left = sections.with_max_x(controls.right());
+        mixed |= master_controls(&mut clipped(ui, left), left, &mut mix.master);
     });
     (ask.map_or_else(Outcome::default, |ask| apply(ask, doc, view)), mixed)
 }

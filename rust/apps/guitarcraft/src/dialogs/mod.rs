@@ -193,6 +193,8 @@ pub struct Dialogs {
     pub soundfont_path: Option<String>,
     /// Set when the SoundFont dialog asks for the file picker or the default sound; the app takes it and acts.
     pub soundfont_request: Option<SoundFontRequest>,
+    /// Whether a dialog is open; its answer goes to the score shown, so the score must stay.
+    pub is_open: bool,
 }
 
 /// What [`show`] did to the document.
@@ -250,7 +252,9 @@ pub fn show(cx: &BodyCx<'_>, dialogs: &mut Dialogs, mut doc: Option<&mut Documen
             // The host keeps one dialog of a type, so opening another replaces the first.
             host.open(Modal { id: dialog_id("guitarcraft.dialog"), body, open: true, now: Arc::clone(&now) });
         }
-        host.take::<Modal>()
+        let answered = host.take::<Modal>();
+        dialogs.is_open = host.shows_modal();
+        answered
     });
     outcome.closed = answered.is_some();
     let mut actions: Vec<Action> = std::mem::take(&mut *now.lock().unwrap_or_else(PoisonError::into_inner));

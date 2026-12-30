@@ -3,9 +3,9 @@
 //! Every file dialog and message box goes through `craft-dialogs`: a request is queued with its continuation ([`Then`]),
 //! shown at the end of the frame and answered on a later one, so nothing blocks the event loop.
 
+use crate::State;
 use crate::i18n::{tr, tr_fmt};
 use crate::settings::Prefs;
-use crate::{Open, State};
 use craft_dialogs::{Answer, Dialogs, FileDialog, Message, MessageButtons, MessageLevel, MessageResult, Wake};
 use craft_settings::{Location, SettingsStore};
 use craft_sf2::SoundFont;
@@ -61,12 +61,15 @@ pub enum Then {
     Guard(Action),
 }
 
-/// What discards the open score and so waits for the guard.
+/// What opens a tab, or closes one or all and so waits for the guard.
 #[derive(Clone)]
 pub enum Action {
     New,
     Open,
     Path(PathBuf),
+    /// Closes one tab.
+    CloseTab(u64),
+    /// Closes the window.
     Close,
 }
 
@@ -83,11 +86,15 @@ pub enum Cmd {
     Print,
     SoundFont,
     DefaultSound,
+    CloseTab,
+    /// The next tab, or the one before.
+    StepTab(bool),
 }
 
 /// Dialogs, preferences and the loaded SoundFont.
 pub struct Files {
-    dialogs: Dialogs<Then>,
+    /// What waits for each dialog, with the tab it was asked for (0 with none open).
+    dialogs: Dialogs<(u64, Then)>,
     prefs: SettingsStore<Prefs>,
     ctx: Option<Context>,
     /// The user answered the guard for closing the window.
@@ -213,8 +220,18 @@ impl State {
         }
     }
 
-    fn dirty(&self) -> bool {
-        self.open.as_ref().is_some_and(|o| o.doc.is_dirty())
+    /// The first tab with changes that are neither saved nor given up.
+    fn unsaved(&self) -> Option<u64> {
+        self.documents().find(|o| o.doc.is_dirty() && !o.discard).map(|o| o.id)
+    }
+
+    /// Shows a file dialog; its answer goes to the tab open now.
+    fn ask(&mut self, dialog: FileDialog, then: Then) {
+        self.files.dialogs.ask(dialog, (self.tab(), then));
+    }
+
+    fn tab(&self) -> u64 {
+        self.open.as_ref().map_or(0, |o| o.id)
     }
 
     fn report<T>(&mut self, result: Result<T, String>) -> Option<T> {
@@ -240,6 +257,11 @@ impl State {
 
     /// Opens `path` and remembers it in the recent files.
     pub fn open_file(&mut self, path: &Path) {
+        if let Some(id) = self.tab_of(path) {
+            self.show_tab(id);
+            return;
+        }
+        self.problem = None;
         self.open_path(path);
         if self.problem.is_none() {
             if let Some(open) = &mut self.open {
@@ -264,7 +286,7 @@ impl State {
     /// Asks for an audio file; a file that cannot be decoded shows its error and leaves the current backing track.
     pub fn pick_backing(&mut self) {
         let dialog = FileDialog::open().title(self.tr("Choose backing track")).filter(self.tr("Audio files"), BACKING_EXTENSIONS);
-        self.files.dialogs.ask(dialog, Then::Backing);
+        self.ask(dialog, Then::Backing);
     }
 
     fn load_backing_track(&mut self, path: &Path) {
@@ -279,7 +301,7 @@ impl State {
         }
     }
 
-    /// Routes a dropped file by extension: scores (with unsaved-changes guard), SoundFonts, or backing tracks.
+    /// Routes a dropped file by extension: scores (each in a tab), SoundFonts, or backing tracks.
     pub fn handle_dropped_file(&mut self, path: &Path) {
         match classify_dropped_path(path) {
             Some(DropTarget::Score) => self.request(Action::Path(path.to_path_buf())),
@@ -294,9 +316,15 @@ impl State {
         }
     }
 
-    /// Does `action`, after the guard when the score has unsaved changes.
+    /// Does `action`, after the guard for each tab it would close with unsaved changes.
     pub fn request(&mut self, action: Action) {
-        if self.dirty() {
+        let unsaved = match action {
+            Action::Close => self.unsaved(),
+            Action::CloseTab(id) => self.documents().find(|o| o.id == id && o.doc.is_dirty() && !o.discard).map(|o| o.id),
+            _ => None,
+        };
+        if let Some(id) = unsaved {
+            self.show_tab(id);
             let name = self.open.as_ref().map_or_else(String::new, |o| o.name.clone());
             let message = Message {
                 level: MessageLevel::Warning,
@@ -304,7 +332,7 @@ impl State {
                 description: tr_fmt("Save the changes to {name} before continuing?", &[("name", &name)]),
                 buttons: MessageButtons::YesNoCancelCustom(self.tr("Save"), self.tr("Don't save"), self.tr("Cancel")),
             };
-            self.files.dialogs.ask_message(message, Then::Guard(action));
+            self.files.dialogs.ask_message(message, (id, Then::Guard(action)));
         } else {
             self.perform(action);
         }
@@ -313,20 +341,24 @@ impl State {
     pub(crate) fn perform(&mut self, action: Action) {
         match action {
             Action::New => {
-                self.stop();
                 let untitled = self.tr("Untitled");
                 let doc = Document::new(ScoreEditor::blank_score(&untitled, 120, 4));
-                let view = crate::score_view::ScoreView::new(doc.score(), 0);
-                self.open = Some(Open { name: format!("{untitled}.{SAVE_EXTENSION}"), path: None, doc, track: 0, view });
-                self.problem = None;
+                let mut name = format!("{untitled}.{SAVE_EXTENSION}");
+                let mut n = 2;
+                while self.documents().any(|o| o.name == name) {
+                    name = format!("{untitled} {n}.{SAVE_EXTENSION}");
+                    n += 1;
+                }
+                self.add_tab(name, None, doc);
             }
             Action::Open => {
                 let dir = self.files.prefs().recent.first().and_then(|p| p.parent()).map(Path::to_path_buf);
                 let mut dialog = FileDialog::open().title(self.tr("Open score")).filter(self.tr("Scores"), IMPORT_EXTENSIONS);
                 dialog.directory = dir;
-                self.files.dialogs.ask(dialog, Then::Open);
+                self.ask(dialog, Then::Open);
             }
             Action::Path(path) => self.open_file(&path),
+            Action::CloseTab(id) => self.close_tab(id),
             Action::Close => {
                 self.files.close_confirmed = true;
                 if let Some(ctx) = &self.files.ctx {
@@ -339,7 +371,7 @@ impl State {
     /// Whether the window may close now; otherwise the guard asks.
     pub fn close_requested(&mut self) -> craft_ui::shell::embed::CloseDecision {
         use craft_ui::shell::embed::CloseDecision;
-        if !self.dirty() || self.files.close_confirmed {
+        if self.unsaved().is_none() || self.files.close_confirmed {
             return CloseDecision::Close;
         }
         if !self.files.dialogs.is_open() && self.files.dialogs.queued() == 0 {
@@ -363,13 +395,20 @@ impl State {
         let (title, filter) = (self.tr("Save score"), self.tr("GuitarCraft score"));
         let mut dialog = FileDialog::save().title(title).filter(filter, &[SAVE_EXTENSION]).file_name(format!("{stem}.{SAVE_EXTENSION}"));
         dialog.directory = open.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-        self.files.dialogs.ask(dialog, Then::SaveAs(then));
+        self.ask(dialog, Then::SaveAs(then));
     }
 
     fn write_score(&mut self, path: &Path, then: Option<Action>) {
+        if self.tab_of(path).is_some_and(|id| id != self.tab()) {
+            let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            self.keep_changes();
+            self.problem = Some(tr_fmt("{name} is already open in another tab: close it there or choose another name.", &[("name", &name)]));
+            return;
+        }
         let Some(open) = &mut self.open else { return };
         let written = export(open.doc.score(), SAVE_EXTENSION, &ExportOptions::default()).and_then(|bytes| write_file(path, &bytes));
         if self.report(written).is_none() {
+            self.keep_changes();
             return;
         }
         if let Some(open) = &mut self.open {
@@ -380,8 +419,13 @@ impl State {
         self.problem = None;
         self.change_prefs(|p| p.remember(path));
         if let Some(action) = then {
-            self.perform(action);
+            self.request(action);
         }
+    }
+
+    /// The user stayed: no tab gives its changes up any more.
+    fn keep_changes(&mut self) {
+        self.before.iter_mut().chain(&mut self.open).chain(&mut self.after).for_each(|o| o.discard = false);
     }
 
     fn export_as(&mut self) {
@@ -391,7 +435,7 @@ impl State {
         for ext in EXPORT_EXTENSIONS {
             dialog = dialog.filter(format!(".{ext}"), &[ext]);
         }
-        self.files.dialogs.ask(dialog, Then::Export);
+        self.ask(dialog, Then::Export);
     }
 
     fn write_export(&mut self, path: &Path, filter: Option<usize>) {
@@ -436,12 +480,14 @@ impl State {
             Cmd::Print => self.files.print_requested = true,
             Cmd::SoundFont => {
                 let dialog = FileDialog::open().title(self.tr("Choose SoundFont")).filter(self.tr("SoundFont"), SOUNDFONT_EXTENSIONS);
-                self.files.dialogs.ask(dialog, Then::SoundFont)
+                self.ask(dialog, Then::SoundFont);
             }
             Cmd::DefaultSound => {
                 self.change_prefs(|p| p.soundfont = None);
                 self.stop();
             }
+            Cmd::CloseTab => self.request(Action::CloseTab(self.tab())),
+            Cmd::StepTab(forward) => self.step_tab(forward),
         }
     }
 
@@ -450,6 +496,7 @@ impl State {
             Answer::Paths(paths) => paths.first().map(|p| (p.clone(), None)),
             Answer::Saved { path, filter } => Some((path.clone(), *filter)),
             Answer::Unavailable(why) => {
+                self.keep_changes();
                 self.problem = Some(format!("Dialog unavailable: {why}"));
                 return;
             }
@@ -459,7 +506,10 @@ impl State {
                 }
                 return;
             }
-            Answer::Cancelled => None,
+            Answer::Cancelled => {
+                self.keep_changes();
+                None
+            }
         };
         let Some((path, filter)) = picked else { return };
         match then {
@@ -476,15 +526,24 @@ impl State {
         match result {
             MessageResult::Yes => self.save(Some(action)),
             MessageResult::Custom(label) if *label == self.tr("Save") => self.save(Some(action)),
-            MessageResult::No => self.perform(action),
-            MessageResult::Custom(label) if *label == self.tr("Don't save") => self.perform(action),
-            _ => {}
+            MessageResult::No => self.give_up(action),
+            MessageResult::Custom(label) if *label == self.tr("Don't save") => self.give_up(action),
+            _ => self.keep_changes(),
         }
     }
 
-    /// Ctrl+N / O / S / Shift+S. Not while a dialog is open.
+    /// Goes on with `action` without saving the tab it asked about; the next unsaved one, if any, is asked about in turn.
+    fn give_up(&mut self, action: Action) {
+        if let Some(open) = &mut self.open {
+            open.discard = true;
+        }
+        self.request(action);
+    }
+
+    /// Ctrl+N / O / S / Shift+S / P / W and Ctrl+Tab. Not while a dialog is open.
     fn shortcuts(&mut self, ui: &Ui) {
-        if self.files.dialogs.is_open() {
+        // A window over the score answers for the score under it.
+        if self.files.dialogs.is_open() || self.dialogs.is_open || self.commands.form_open() || self.covered() {
             return;
         }
         let pressed = |ui: &Ui, mods, key| ui.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, key)));
@@ -499,6 +558,12 @@ impl State {
             Some(Cmd::Open)
         } else if pressed(ui, Modifiers::COMMAND, Key::P) {
             Some(Cmd::Print)
+        } else if pressed(ui, Modifiers::COMMAND, Key::W) {
+            Some(Cmd::CloseTab)
+        } else if pressed(ui, Modifiers::COMMAND | Modifiers::SHIFT, Key::Tab) {
+            Some(Cmd::StepTab(false))
+        } else if pressed(ui, Modifiers::COMMAND, Key::Tab) {
+            Some(Cmd::StepTab(true))
         } else {
             None
         };
@@ -536,6 +601,7 @@ impl State {
             item(ui, tr("Save As…"), Some("Ctrl+Shift+S"), open, Cmd::SaveAs);
             item(ui, tr("Export…"), None, open, Cmd::Export);
             item(ui, tr("Print…"), Some("Ctrl+P"), open, Cmd::Print);
+            item(ui, tr("Close"), Some("Ctrl+W"), open, Cmd::CloseTab);
             ui.separator();
             if recent.is_empty() {
                 item(ui, tr("No recent files"), None, false, Cmd::ClearRecent);
@@ -553,8 +619,11 @@ impl State {
     /// Each frame, last: shortcuts, the answers that came in, and the next dialog.
     pub fn files_frame(&mut self, ui: &Ui) {
         self.shortcuts(ui);
-        for (then, answer) in self.files.dialogs.take_answers() {
-            self.answer(then, answer);
+        for ((tab, then), answer) in self.files.dialogs.take_answers() {
+            // The answer is for the tab that asked, whichever is shown by now; a tab closed since needs none.
+            if tab == 0 || self.show_tab(tab) || matches!(then, Then::Open | Then::SoundFont) {
+                self.answer(then, answer);
+            }
         }
         self.files.dialogs.show_pending(None::<&NoParent>);
     }
@@ -616,7 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn handle_dropped_file_reports_unsupported_and_guards_dirty_scores() {
+    fn handle_dropped_file_reports_unsupported_and_leaves_dirty_scores_in_their_tab() {
         let mut state = State::default();
         state.handle_dropped_file(Path::new("notes.txt"));
         let err = state.problem.as_deref().unwrap_or("");
@@ -628,9 +697,68 @@ mod tests {
         open.doc.editor_mut().set_fret(5);
         assert!(open.doc.is_dirty());
 
-        state.handle_dropped_file(Path::new("other.gp5"));
-        assert_eq!(state.files.dialogs.queued(), 1, "dirty score triggers unsaved-changes guard");
+        state.handle_dropped_file(Path::new("missing.gp5"));
+        assert!(state.problem.as_deref().is_some_and(|p| p.contains("missing.gp5")), "{:?}", state.problem);
         assert_eq!(state.open.as_ref().map(|o| o.name.as_str()), Some("sample.gp"));
+
+        let dir = std::env::temp_dir().join(format!("guitarcraft-tabs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let other = dir.join("other.gp");
+        std::fs::write(&other, bytes).expect("write score");
+        state.handle_dropped_file(&other);
+        assert_eq!(state.files.dialogs.queued(), 0, "nothing is lost, so nothing is asked");
+        let tabs = |state: &State| state.documents().map(|o| (o.name.clone(), o.doc.is_dirty())).collect::<Vec<_>>();
+        assert_eq!(tabs(&state), [("sample.gp".to_owned(), true), ("other.gp".to_owned(), false)]);
+        state.show_tab(1);
+        state.handle_dropped_file(&other);
+        assert_eq!((tabs(&state).len(), state.tab()), (2, 2), "a file already open is shown, not opened twice");
+
+        // Saving over a file that another tab holds would lose one of the two.
+        state.show_tab(1);
+        state.write_score(&other, None);
+        assert!(state.problem.is_some() && state.open.as_ref().is_some_and(|o| o.doc.is_dirty()));
+        assert_eq!(std::fs::read(&other).expect("read score"), bytes);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn closing_asks_about_every_unsaved_tab_and_one_cancel_keeps_them_all() {
+        use craft_ui::shell::embed::CloseDecision;
+        let mut state = State::default();
+        for _ in 0..3 {
+            state.perform(Action::New);
+        }
+        for id in [1, 3] {
+            state.show_tab(id);
+            state.open.as_mut().expect("open").doc.editor_mut().set_fret(5);
+        }
+        assert!(matches!(state.close_requested(), CloseDecision::Hold));
+        assert_eq!((state.files.dialogs.queued(), state.tab()), (1, 1), "the first unsaved tab is shown and asked about");
+        state.guard_answer(Action::Close, &MessageResult::No);
+        assert_eq!((state.files.dialogs.queued(), state.tab()), (2, 3), "then the next one");
+        assert!(!state.files.close_confirmed);
+        state.guard_answer(Action::Close, &MessageResult::Cancel);
+        assert_eq!(state.unsaved(), Some(1), "a cancel asks about the first again next time");
+        state.request(Action::Close);
+        state.guard_answer(Action::Close, &MessageResult::No);
+        assert!(state.tab() == 3 && !state.files.close_confirmed);
+        state.guard_answer(Action::Close, &MessageResult::No);
+        assert!(state.files.close_confirmed, "every tab was answered for");
+    }
+
+    #[test]
+    fn a_clean_tab_closes_at_once_and_an_unsaved_one_after_the_answer() {
+        let mut state = State::default();
+        state.perform(Action::New);
+        state.perform(Action::New);
+        assert_eq!(state.documents().map(|o| o.name.clone()).collect::<std::collections::BTreeSet<_>>().len(), 2, "each has its own name");
+        state.run(Cmd::CloseTab);
+        assert_eq!(state.tab(), 1);
+        state.open.as_mut().expect("open").doc.editor_mut().set_fret(5);
+        state.run(Cmd::CloseTab);
+        assert_eq!((state.files.dialogs.queued(), state.tab()), (1, 1));
+        state.guard_answer(Action::CloseTab(1), &MessageResult::No);
+        assert!(state.open.is_none());
     }
 
     #[test]

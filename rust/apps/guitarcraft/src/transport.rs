@@ -10,7 +10,7 @@ use guitarcraft_audio_out::AudioOut;
 use guitarcraft_model::Score;
 use guitarcraft_playback::{
     BackingTrack, BarTickRange, MidiEvent, Player, PluckSynth, Sampler, SequencedScore, SpeedTrainerConfig, Synth, TrackMixState, beat_at,
-    beat_offset, format_playback_time, notes_at, sequence, ticks_to_ms,
+    beat_offset, format_playback_time, notes_at, sequence, ticks_to_ms, track_fx,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -83,6 +83,14 @@ impl Settings {
             player.set_backing_offset_ms(b.offset_ms as i64);
         }
     }
+}
+
+/// What belongs to the score and not to the user's way of practising: it goes with the score's tab.
+pub struct ScoreState {
+    tempo_pct: f64,
+    loop_bars: Option<(i32, i32)>,
+    backing: Option<BackingState>,
+    start_at: Option<(i32, i64)>,
 }
 
 #[derive(Default)]
@@ -174,6 +182,11 @@ impl Transport {
         self.mix = mix;
     }
 
+    /// Gives the player the effects of the tracks of `score`, which plays on.
+    pub fn set_track_fx(&mut self, score: &Score) {
+        self.with_player(|p| p.set_track_fx(track_fx(score)));
+    }
+
     /// Stops and closes the output; the next Play starts at the beginning.
     pub fn stop(&mut self) {
         (self.out, self.player, self.start_at) = (None, None, None);
@@ -188,6 +201,21 @@ impl Transport {
             self.start_at = Some((range.bar_index, tick - range.start_tick));
         }
         (self.out, self.player) = (None, None);
+    }
+
+    /// Closes the output and hands over what belongs to the score, leaving what a score just opened starts with.
+    pub fn take_score_state(&mut self) -> ScoreState {
+        self.interrupt();
+        self.timing = None;
+        self.bars.clear();
+        let s = &mut self.settings;
+        let tempo_pct = std::mem::replace(&mut s.tempo_pct, Settings::default().tempo_pct);
+        ScoreState { tempo_pct, loop_bars: s.loop_bars.take(), backing: s.backing.take(), start_at: self.start_at.take() }
+    }
+
+    pub fn set_score_state(&mut self, state: ScoreState) {
+        let s = &mut self.settings;
+        (s.tempo_pct, s.loop_bars, s.backing, self.start_at) = (state.tempo_pct, state.loop_bars, state.backing, state.start_at);
     }
 
     /// The tick `offset` ticks into the first time a bar plays, kept inside the bar.

@@ -366,7 +366,12 @@ fn track_mix_state_computes_effective_gain_and_audibility() {
     assert_eq!(muted.effective_gain(3), 0.0);
     assert!(!muted.is_audible(3));
 
-    let solo = TrackMixState { muted_tracks: [2].into(), solo_tracks: [1, 2].into(), track_volumes: [(1, 0.8), (2, 1.0)].into() };
+    let solo = TrackMixState {
+        muted_tracks: [2].into(),
+        solo_tracks: [1, 2].into(),
+        track_volumes: [(1, 0.8), (2, 1.0)].into(),
+        ..TrackMixState::default()
+    };
     assert_eq!(solo.effective_gain(0), 0.0);
     assert_eq!(solo.effective_gain(1), 0.8);
     assert_eq!(solo.effective_gain(2), 0.0);

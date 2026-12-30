@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use guitarcraft_formats::load;
 use guitarcraft_model::{BendPoint, Duration, MasterBar, Note, NoteEffects, Score, TimeSignature, TrackFx};
-use guitarcraft_playback::{DEFAULT_SAMPLE_RATE, TrackMixState, render_wav, render_wav_sequence, sequence};
+use guitarcraft_playback::{DEFAULT_SAMPLE_RATE, MasterMix, TrackMixState, render_wav, render_wav_sequence, sequence};
 use guitarcraft_testkit::{fixtures, gpx_fixtures};
 use sha2::{Digest, Sha256};
 
@@ -70,6 +70,21 @@ fn renders_non_silent_audio_for_the_generated_solo_fixture() {
     assert!(peak > 500, "Expected audible peak, got {peak}");
     let non_zero = s.iter().filter(|&&v| v != 0).count();
     assert!(non_zero > 1000, "Expected sustained audio, got {non_zero} non-zero samples");
+}
+
+#[test]
+fn pan_and_master_reach_the_file() {
+    let score = solo();
+    let peaks = |mix: &TrackMixState| {
+        let s = samples(&render_wav(&score, 8000, mix, 1.0));
+        let side = |from: usize| s.iter().skip(from).step_by(2).map(|v| v.abs()).max().unwrap();
+        (side(0), side(1))
+    };
+    let right = peaks(&TrackMixState { track_pans: [(0, 1.0)].into(), ..TrackMixState::default() });
+    assert!(right.1 > 100 && right.0 * 50 < right.1, "{right:?}");
+    let full = peaks(&TrackMixState::default());
+    let half = peaks(&TrackMixState { master: MasterMix { volume: 0.5, balance: 0.0 }, ..TrackMixState::default() });
+    assert!((half.0 * 2 - full.0).abs() <= 2 && (half.1 * 2 - full.1).abs() <= 2, "{full:?} {half:?}");
 }
 
 #[test]

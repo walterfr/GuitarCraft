@@ -36,6 +36,12 @@ impl Document {
         Ok(Self { left_out, ..Self::new(score) })
     }
 
+    /// Takes over what was copied in `other`, so it can be pasted here.
+    pub fn share_clipboard(&mut self, other: &Self) {
+        self.clipboard.clone_from(&other.clipboard);
+        self.bar_clipboard.clone_from(&other.bar_clipboard);
+    }
+
     /// Notes of the file read by [`Self::from_bytes`] that the score does not hold.
     pub fn left_out_notes(&self) -> usize {
         self.left_out
