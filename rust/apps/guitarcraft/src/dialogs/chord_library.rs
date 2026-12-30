@@ -1,6 +1,6 @@
 //! Chord library: pick a diagram to name the chord of the cursor beat, or remove its chord.
 
-use super::{Action, Body, Btn, beat_under_cursor};
+use super::{Action, Body, Btn, beat_under_cursor, escape_closes};
 use crate::i18n::{tr, tr_fmt};
 use craft_ui::buttons::ToggleButton;
 use craft_ui::contract::{Bind, Props as _, Show as _};
@@ -33,6 +33,7 @@ fn shapes(root: &str) -> Vec<&'static ChordDiagramShape> {
 fn card(ui: &mut Ui, shape: &ChordDiagramShape, selected: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(CARD, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, tr_fmt("Chord {name}", &[("name", shape.name)])));
+    escape_closes(&response);
     let visuals = ui.visuals();
     let ink = visuals.text_color();
     // The chosen card has a heavier edge, so it is not colour alone.

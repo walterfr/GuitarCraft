@@ -657,6 +657,9 @@ fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, state: &mut State) {
     // A command or an undo may have moved, added or deleted the current track: the editor's cursor knows where it is.
     open.track = open.doc.editor().cursor().track_index;
     open.view.set_track(open.track);
+    if outcome.closed {
+        open.view.claim_focus();
+    }
     let switched_track = open.view.show(ui, open.doc.editor_mut(), playback, loop_bars);
     if let Some(sources) = open.view.take_renumbered() {
         state.docks.mix.follow(&sources);

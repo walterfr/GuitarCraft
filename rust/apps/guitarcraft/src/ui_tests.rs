@@ -273,6 +273,83 @@ fn tab_walks_the_focus_through_the_options_bar_buttons() {
 }
 
 #[test]
+fn a_dialog_opened_from_the_menu_keeps_the_focus_and_names_its_controls() {
+    let mut wrong = Vec::new();
+    for kind in dialogs::Open::ALL {
+        let (_, mut fixture) = window(true);
+        let name = kind.label();
+        click_label(&mut fixture, "Window");
+        click_label(&mut fixture, name);
+        fixture.idle(3).settle();
+        let Some(dialog) = fixture.by_role(Role::DIALOG).first().map(|d| d.node) else {
+            wrong.push(format!("{name}: did not open"));
+            continue;
+        };
+        for step in 0..12 {
+            let focus = fixture.tree().focused_key();
+            if !within(&fixture, focus, dialog) {
+                wrong.push(format!("{name}: focus outside after {step} Tab, on {:?}", fixture.tree().name_of(focus)));
+            }
+            press(&mut fixture, Key::Tab, Modifiers::NONE);
+        }
+        let mut names = std::collections::HashSet::new();
+        let captions: Vec<_> = fixture.tree().keys().into_iter().flat_map(|k| fixture.tree().labelled_by_key(k)).collect();
+        for key in fixture.tree().keys().into_iter().filter(|k| within(&fixture, *k, dialog)) {
+            let role = fixture.tree().role_of(key);
+            let control = craft_ui::testing::access::is_interactive(fixture.tree(), key)
+                && ![Some(Role::LABEL), Some(Role::SCROLL_BAR)].contains(&role)
+                && !captions.contains(&key);
+            let speaks = control || role == Some(Role::PROGRESS_INDICATOR);
+            if !speaks {
+                continue;
+            }
+            match craft_ui::testing::access::name(fixture.tree(), key) {
+                None if fixture.tree().labelled_by_key(key).is_empty() => wrong.push(format!("{name}: {role:?} without a name")),
+                // The title bar and the footer both close the dialog.
+                Some("Close") => {}
+                Some(said) if !names.insert(said.to_owned()) => wrong.push(format!("{name}: two controls named {said:?}")),
+                _ => {}
+            }
+        }
+        press(&mut fixture, Key::Escape, Modifiers::NONE);
+        if dialog_open(&fixture) {
+            wrong.push(format!("{name}: still open after Escape"));
+        }
+        let back = fixture.tree().name_of(fixture.tree().focused_key()).map(str::to_owned);
+        if !back.as_ref().is_some_and(|b| b.starts_with("Bar 1, beat 1")) {
+            wrong.push(format!("{name}: focus after closing on {back:?}"));
+        }
+    }
+    wrong.dedup();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Whether `node` is `ancestor` or inside it.
+fn within(fixture: &Fixture, node: craft_ui::testing::access::NodeKey, ancestor: craft_ui::testing::access::NodeKey) -> bool {
+    std::iter::successors(Some(node), |n| fixture.tree().parent_of_key(*n)).any(|n| n == ancestor)
+}
+
+#[test]
+fn one_escape_closes_a_dialog_from_any_of_its_controls() {
+    let mut open = Vec::new();
+    for kind in dialogs::Open::ALL {
+        for tabs in 0..14 {
+            let (app, mut fixture) = window(true);
+            dialogs::open(&mut app.borrow_mut().state.dialogs, kind);
+            fixture.idle(3).settle();
+            for _ in 0..tabs {
+                press(&mut fixture, Key::Tab, Modifiers::NONE);
+            }
+            press(&mut fixture, Key::Escape, Modifiers::NONE);
+            if dialog_open(&fixture) {
+                open.push(format!("{} after {tabs} Tab", kind.label()));
+            }
+        }
+    }
+    assert!(open.is_empty(), "{open:#?}");
+}
+
+#[test]
 fn chord_library_closes_with_one_escape() {
     let (app, mut fixture) = window(true);
     dialogs::open(&mut app.borrow_mut().state.dialogs, dialogs::Open::ChordLibrary);

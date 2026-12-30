@@ -760,6 +760,11 @@ impl ScoreView {
         }
     }
 
+    /// Takes the keyboard focus in the next frame it is free, so a screen reader is back on the score.
+    pub fn claim_focus(&self) {
+        self.claims_focus.set(true);
+    }
+
     /// Moves the focus along with the cursor, which a screen reader follows, and announces what changes in the same beat.
     fn focus_cursor(&self, beat: &egui::Response, said: String, string: i32) {
         let ctx = &beat.ctx;

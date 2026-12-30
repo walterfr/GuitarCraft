@@ -1,6 +1,6 @@
 //! A grace note before or on the note under the cursor.
 
-use super::{Action, Body, Btn, int_field, note_under_cursor};
+use super::{Action, Body, Btn, choice, int_field, note_under_cursor};
 use crate::i18n::{tr, tr_fmt};
 use egui::Ui;
 use guitarcraft_engine::Document;
@@ -64,19 +64,19 @@ impl Body for Grace {
         ui.horizontal(|ui| {
             ui.label(tr("Length"));
             for (d, label, _) in DURATIONS {
-                ui.selectable_value(&mut self.duration, d, label);
+                choice(ui, &mut self.duration, d, label.to_owned());
             }
         });
         ui.horizontal(|ui| {
             ui.label(tr("Position"));
-            ui.selectable_value(&mut self.on_beat, false, tr("Before the beat"));
-            ui.selectable_value(&mut self.on_beat, true, tr("On the beat"));
+            choice(ui, &mut self.on_beat, false, tr("Before the beat"));
+            choice(ui, &mut self.on_beat, true, tr("On the beat"));
         });
         ui.horizontal(|ui| {
             ui.label(tr("Joined by"));
-            ui.selectable_value(&mut self.transition, Transition::Normal, tr("Nothing"));
-            ui.selectable_value(&mut self.transition, Transition::Slide, tr("Slide"));
-            ui.selectable_value(&mut self.transition, Transition::HammerOn, tr("Hammer-on or pull-off"));
+            choice(ui, &mut self.transition, Transition::Normal, tr("Nothing"));
+            choice(ui, &mut self.transition, Transition::Slide, tr("Slide"));
+            choice(ui, &mut self.transition, Transition::HammerOn, tr("Hammer-on or pull-off"));
         });
     }
 

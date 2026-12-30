@@ -218,10 +218,10 @@ impl Body for CurveBody {
             ui.push_id(i, |ui| {
                 ui.horizontal(|ui| {
                     let (mut position, mut value) = (point.position, point.value);
-                    ui.label(tr_fmt("Point {n}", &[("n", &(i + 1).to_string())]));
-                    int_field(ui, &tr("Position (%)"), &mut position, 0, 100);
-                    int_field(ui, &tr("Value (1/100 tone)"), &mut value, min, max);
-                    if Button::new(tr("Remove point")).show(ui).clicked() {
+                    let n = (i + 1).to_string();
+                    int_field(ui, &tr_fmt("Position of point {n} (%)", &[("n", &n)]), &mut position, 0, 100);
+                    int_field(ui, &tr_fmt("Value of point {n} (1/100 tone)", &[("n", &n)]), &mut value, min, max);
+                    if Button::new(tr_fmt("Remove point {n}", &[("n", &n)])).show(ui).clicked() {
                         remove = Some(i);
                     }
                     if (position, value) != (point.position, point.value) {

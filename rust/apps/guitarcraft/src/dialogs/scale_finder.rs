@@ -32,7 +32,7 @@ impl Body for ScaleFinder {
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             for m in &self.matches {
                 let percent = (m.coverage.clamp(0.0, 1.0) * 100.0).round();
-                ui.label(tr_fmt(
+                let label = ui.label(tr_fmt(
                     "{root} {scale}: {matched} of {total} notes, {percent}%",
                     &[
                         ("root", m.root_name),
@@ -42,7 +42,7 @@ impl Body for ScaleFinder {
                         ("percent", &percent.to_string()),
                     ],
                 ));
-                ui.add(egui::ProgressBar::new(m.coverage.clamp(0.0, 1.0)).desired_height(6.0));
+                ui.add(egui::ProgressBar::new(m.coverage.clamp(0.0, 1.0)).desired_height(6.0)).labelled_by(label.id);
             }
         });
     }

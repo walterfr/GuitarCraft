@@ -21,6 +21,7 @@ use crate::panels::labelled;
 use craft_ui::choice::Checkbox;
 use craft_ui::contract::{Bind, BodyCx, FieldLayout, Props as _, Show as _, ShowContainer as _};
 use craft_ui::dialog::{Dialog, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
+use craft_ui::runtime::focus::Initial;
 use craft_ui::sections::{DialogRole, FooterButton};
 use craft_ui::shell::ShellDialogsCx as _;
 use craft_ui::text::{NumberField, TextField};
@@ -158,14 +159,21 @@ impl StackDialog for Modal {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Vec<Action>>> {
-        let buttons = self.body.buttons().into_iter().map(|b| FooterButton::new(b.label, b.role).enabled(b.enabled));
+        let buttons = self.body.buttons();
+        // With neither a field nor an accepting button to start on, the focus would stay in the window behind.
+        let initial = if buttons.iter().any(|b| b.role == DialogRole::Accept) { Initial::FirstField } else { Initial::First };
+        let buttons = buttons.into_iter().map(|b| FooterButton::new(b.label, b.role).enabled(b.enabled));
         let mut now = Vec::new();
         let body = &mut self.body;
-        let shown = Dialog::new(body.title())
-            .close_on_enter(true)
-            .buttons(buttons)
-            .opened(Bind::bound(&mut self.open))
-            .show(ui, |ui, _| body.ui(ui, &mut now));
+        let shown = Dialog::new(body.title()).close_on_enter(true).buttons(buttons).initial_focus(initial).opened(Bind::bound(&mut self.open)).show(
+            ui,
+            |ui, cx| {
+                body.ui(ui, &mut now);
+                if ui.data_mut(|d| d.remove_temp::<bool>(escaped_key())).is_some() {
+                    cx.request_close();
+                }
+            },
+        );
         if !now.is_empty() {
             self.now.lock().unwrap_or_else(PoisonError::into_inner).append(&mut now);
         }
@@ -194,6 +202,8 @@ pub struct Outcome {
     pub changed: bool,
     /// Why something could not open or run.
     pub problem: Option<String>,
+    /// A dialog closed: the focus goes back to the score, unless another control had it.
+    pub closed: bool,
 }
 
 /// Asks for a dialog; the next [`show`] opens it.
@@ -240,10 +250,11 @@ pub fn show(cx: &BodyCx<'_>, dialogs: &mut Dialogs, mut doc: Option<&mut Documen
             // The host keeps one dialog of a type, so opening another replaces the first.
             host.open(Modal { id: dialog_id("guitarcraft.dialog"), body, open: true, now: Arc::clone(&now) });
         }
-        host.take::<Modal>().and_then(DialogResult::ok)
+        host.take::<Modal>()
     });
+    outcome.closed = answered.is_some();
     let mut actions: Vec<Action> = std::mem::take(&mut *now.lock().unwrap_or_else(PoisonError::into_inner));
-    actions.extend(answered.unwrap_or_default());
+    actions.extend(answered.and_then(DialogResult::ok).unwrap_or_default());
     for action in actions {
         match action {
             Action::SoundFont(request) => dialogs.soundfont_request = Some(request),
@@ -276,6 +287,27 @@ pub(crate) fn decimal(text: &str) -> String {
         Some((whole, frac)) => tr_fmt("{whole}.{frac}", &[("whole", whole), ("frac", frac)]),
         None => text.to_owned(),
     }
+}
+
+/// Set in the pass Escape is pressed on an egui control of a dialog.
+fn escaped_key() -> egui::Id {
+    egui::Id::unique("guitarcraft.dialog.escaped")
+}
+
+/// Lets Escape on this egui control close the dialog; by itself egui only drops the focus, and the dialog leaves the key to it.
+pub(crate) fn escape_closes(control: &egui::Response) {
+    if control.has_focus() {
+        let filter = egui::EventFilter { escape: true, ..egui::EventFilter::default() };
+        control.ctx.memory_mut(|m| m.set_focus_lock_filter(control.id, filter));
+        if control.ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            control.ctx.data_mut(|d| d.insert_temp(escaped_key(), true));
+        }
+    }
+}
+
+/// One choice of a row.
+pub(crate) fn choice<T: PartialEq>(ui: &mut Ui, current: &mut T, value: T, label: String) {
+    escape_closes(&ui.selectable_value(current, value, label));
 }
 
 /// A whole-number field named `label`, kept in `min..=max`.

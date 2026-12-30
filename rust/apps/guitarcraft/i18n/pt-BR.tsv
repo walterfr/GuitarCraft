@@ -714,10 +714,9 @@
 	Curve editor, {count} points, peak {peak}	Editor de curva, {count} pontos, pico {peak}
 	{value} tone	{value} tom
 	Peak: {peak}. Click the grid to add a point, drag a point to move it, or use the fields below.	Pico: {peak}. Clique na grade para adicionar um ponto, arraste um ponto para movê-lo ou use os campos abaixo.
-	Point {n}	Ponto {n}
-	Position (%)	Posição (%)
-	Value (1/100 tone)	Valor (1/100 de tom)
-	Remove point	Remover ponto
+	Position of point {n} (%)	Posição do ponto {n} (%)
+	Value of point {n} (1/100 tone)	Valor do ponto {n} (1/100 de tom)
+	Remove point {n}	Remover ponto {n}
 	Add point	Adicionar ponto
 	Fret (0-{max})	Casa (0-{max})
 	Length	Duração
