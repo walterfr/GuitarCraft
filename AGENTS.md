@@ -309,7 +309,7 @@ Set environment variable `GUITARCRAFT_CORPUS_DIR` (in PowerShell: `$env:GUITARCR
 - [x] **Phases 0–4:** workspace/xtask/lints; byte-identical `testkit`, `gp-format`, `formats`; `notation`, `render`, `export` (SVG, PDF, PNG, TXT, MIDI, WAV); `edit`, `engine` (99 commands) and `guitarcraft-cli`; `playback`, `audio-out`, `tuner`.
 - [~] **Phase 5 (desktop UI), in progress:** score view (multi-track, focus, horizontal, drum staff, chord diagrams, multi-bar rests, loop highlight, drag selection), editing palette, inspector with custom tunings, docks, dialogs, command palette, printing, drag and drop, `F11`, EN/pt-BR, `egui_kittest` tests; voices 2 to 4 and dynamics drawn.
 - [~] **Phase 6 (packaging):** Windows MSI/ZIP, Linux and macOS scripts, `release.yml`, `craft-update` check; tags `v2.4.0-alpha.1` to `v2.4.0-alpha.9`. No signing.
-- [ ] **Open:** Bravura loaded but not drawn (`storytold/craft-fonts#84`); code signing; Narrator audit; macOS/Linux checks; `craft-i18n` TSV migration; new-app RFC in `craft-contrib`; Android stays on the Kotlin app (`docs/CLAUDE_HANDOFF.md`).
+- [ ] **Open:** Bravura loaded but not drawn (`storytold/craft-fonts#84`); code signing; Narrator audit; macOS/Linux checks; `craft-i18n` TSV migration; application to the Craft Beta programme; Android stays on the Kotlin app (`docs/CLAUDE_HANDOFF.md`).
 
 ---
 

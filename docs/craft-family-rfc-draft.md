@@ -1,6 +1,7 @@
 # RFC-NNNN: Add GuitarCraft to the Craft apps (draft)
 
 > Sent on 2026-12-07 as https://github.com/storytold/craft-contrib/pull/115 (RFC-0115). The text in that pull request is the current one; this draft is kept for history.
+> Closed on 2026-12-09: a Kotlin app cannot share code with the family. The desktop app is in Rust on `craft-libs` since then, and new apps now join through the Beta programme (<https://getartcraft.com/beta>), not through an RFC.
 > When it is opened as a pull request in `storytold/craft-contrib`, it becomes `rfcs/NNNN-add-guitarcraft.md`, where NNNN is that pull request's number (RFC-0000 §1.1). Adding an app has a 7-day comment period (RFC-0000 §3.1).
 
 ## 1. Summary

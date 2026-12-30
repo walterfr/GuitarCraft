@@ -61,10 +61,10 @@ $env:GUITARCRAFT_CORPUS_DIR = "path\to\corpus"; .\gradlew.bat :core:jvmTest
 
 **Rust (`docs/rust-migration-plan.md` section 9):**
 - Bravura is loaded from `CRAFT_FONTS_DIR` but not drawn: waits on `storytold/craft-fonts#84`.
-- Code signing, Narrator and keyboard audit, macOS and Linux checks, `craft-i18n` TSV migration, new-app RFC in `craft-contrib`.
+- Code signing, Narrator and keyboard audit, macOS and Linux checks, `craft-i18n` TSV migration, application to the Craft Beta programme (<https://getartcraft.com/beta>).
 
 **Kotlin and Android:**
 - Production signing: `androidApp/build.gradle.kts` and `.github/workflows/release.yml` are ready; the keystore and the four secrets in `CONTRIBUTING.md` (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are the owner's to create.
 - Manual checks not done by tests: pinch zoom, audio quality, SAF save, tuner with microphone, tablet landscape, `connectedDebugAndroidTest` (needs a device or emulator), macOS Finder render of `.icns`, Guitar Pro 8 tolerance of `<Gc*>`.
 - Not done: cross-staff beams.
-- Owner decisions: git history rewrite, new-app RFC, trademark search (`docs/craft-family-rfc-draft.md`, `docs/community-app-readiness.md`).
+- Owner decisions: git history rewrite, Beta application, trademark search (`docs/craft-family-rfc-draft.md`, `docs/community-app-readiness.md`).

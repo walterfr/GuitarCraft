@@ -139,7 +139,7 @@ Each phase ends green on `cargo xtask ci` and its exit check. Phases 1–4 are h
 | 4. Playback + tuner | `playback` (sequencer, SF2 sampler on `craft-sf2`, Karplus-Strong, fx, metronome, count-in, loop, speed ramp, backing track), WAV render, `tuner` | sequence dumps equal; WAV renderer tests ported; latency and CPU measured on Windows/macOS/Linux | L |
 | 5. Desktop UI | eframe app on craft-ui: score canvas with AccessKit nodes per bar/beat/note, palette, inspector, fretboard/piano/drums docks, mixer, command palette, all dialogs, menus/keymap from commands, settings, drag and drop, i18n via craft-i18n (pt-BR TSV) | kittest tests for each panel; keyboard-only walkthrough; contrast checks in both themes; side-by-side with Kotlin app | XL |
 | 6. Packaging & release | `craft-common-actions/release.yml`: MSI + ZIP (Windows), dmg (macOS), AppImage/deb/rpm/tar.gz; `craft-update`; file associations | signed artefacts install and open the sample; Kotlin `.gp` files open unchanged | M |
-| 7. Admission | new-app RFC in craft-contrib (7-day period); register with artcraft-services when accepted | RFC merged | S |
+| 7. Admission | application to the Craft Beta programme (<https://getartcraft.com/beta>), which replaced the new-app RFC (craft-contrib#64 to #68, #129); register with artcraft-services when accepted | app accepted | S |
 | 8. Android (only if D1 = b) | eframe android-activity, cpal AAudio, SAF file access, touch UI | APK runs on the Lenovo tablet and AVD | L |
 | 9. Kotlin sunset | last Kotlin release with a notice; archive or keep Android-only (per D1); user notes (settings do not migrate automatically, files do) | — | S |
 
@@ -174,6 +174,6 @@ Sizes are relative (S < M < L < XL); Phase 5 is the largest because the Compose 
 - Bravura is loaded from `CRAFT_FONTS_DIR` (`fonts.rs`) but not drawn (`storytold/craft-fonts#84`).
 - SVG, PDF (both apps), the Rust screen, PNG and print share one drawing, with lyrics, grace notes, fingerings and the drum staff. The `.txt` tab export merges voices 1 to 4, the lowest voice winning a shared string.
 - Code signing; Narrator and keyboard audit; macOS and Linux checks (playback, packages, app).
-- `craft-i18n` TSV migration (the pt-BR catalog is still in `apps/guitarcraft/i18n/`), new-app RFC in `craft-contrib` (Phase 7).
+- `craft-i18n` TSV migration (the pt-BR catalog is still in `apps/guitarcraft/i18n/`), application to the Craft Beta programme (<https://getartcraft.com/beta>) (Phase 7).
 - Phase 9 (Kotlin sunset): done for the desktop on 2026-12-26. Its JVM target stays, unreleased, because the tests of the interface shared with Android run on it. Open: whether the Kotlin `:cli` follows.
 - Android: Kotlin app on maintenance (D1 = a).
